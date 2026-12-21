@@ -5,7 +5,7 @@
 - [x] Reset the repository
 - [x] Write the README, CLAUDE.md and the docs structure
 - [x] Choose the language and runtime: C# / .NET ([0003](decisions/0003-csharp-dotnet.md))
-- [x] Choose the first front end: a console simulator that takes commands, and a separate console renderer ([0004](decisions/0004-console-front-end.md))
+- [x] Choose the first front end: a console simulator that takes commands, and a separate console renderer ([0004](decisions/0004-console-front-end.md), superseded by [0014](decisions/0014-renderer-view-controls.md))
 - [x] Decide how the simulator sends state to the renderer: through an interface, using named pipes first ([0005](decisions/0005-render-channel.md))
 - [x] Decide how the renderer is started: by hand, in a second terminal ([0005](decisions/0005-render-channel.md))
 - [x] Choose the simulation approach: a shared world, with agent-based simulation first ([0008](decisions/0008-simulation-approach.md))

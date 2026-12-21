@@ -36,4 +36,4 @@ These still need deciding, each in its own record:
 
 - **How the simulator sends state to the renderer.** Decided in [0005](0005-render-channel.md): through an interface, using named pipes first.
 - **How the renderer is started.** Decided in [0005](0005-render-channel.md): by hand, in a second terminal.
-- **What gets sent.** Still open in [0005](0005-render-channel.md). To be decided once work on the simulation model has started.
+- **What gets sent.** Still open in [0005](0005-render-channel.md). To be decided once work on the simulation model has started. Settled later by [0010](0010-snapshot-contents.md).

@@ -30,7 +30,7 @@ To keep the graph connected, adding a road has to find where it meets existing r
 - A segment that is split is **removed, and every piece gets a new ID**. `AddRoad` returns the new road's segments, each split segment with its pieces, and the nodes it added.
 - A road that would **lie along** an existing road at the same height for more than the snap distance is **refused**, and nothing changes.
 - Pieces of a split segment are polylines. Interior points go to the piece they lie on.
-- For now every new road is checked against every existing segment. A spatial index comes later, when maps get big enough to need it.
+- For now every new road is checked against every existing segment. A spatial index comes later, when maps get big enough to need it. (Added by [0016](0016-road-index-and-self-crossings.md).)
 
 ## Consequences
 
@@ -38,5 +38,5 @@ To keep the graph connected, adding a road has to find where it meets existing r
 - Bridges and tunnels keep working with no special case: a road more than 1 m above or below another doesn't meet it.
 - Segment IDs change when a road is split. Anything that holds a segment ID has to handle `RoadSplit`, or look it up again.
 - Removing a segment doesn't merge the two pieces around a junction back together. A node with two segments stays in the graph.
-- Not handled yet: a road that crosses itself, two different nodes at the same place (they aren't merged), and splitting spline segments when they arrive (0009).
+- Not handled yet: a road that crosses itself, two different nodes at the same place (they aren't merged), and splitting spline segments when they arrive (0009). ([0016](0016-road-index-and-self-crossings.md) has since handled the first two.)
 - Adding a road costs time proportional to the number of segment pieces in the map, until the spatial index is added.

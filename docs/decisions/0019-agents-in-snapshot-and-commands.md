@@ -60,6 +60,6 @@ This was decided autonomously, during an experiment while the owner was away. Th
 - The simulator is unresponsive while `run` is running, apart from Ctrl+C. If that gets in the way, the loop will need to read commands on another thread, and the interpreter will then need to guard the simulation against being changed while a tick runs.
 - `run` doesn't make up for time spent publishing or stepping, so a slow publish makes it run slower than the speed asked for. Fine for watching, but not a clock to rely on. The simulation itself is exact, because a tick is a fixed 1 s ([0017](0017-routing-and-agents.md)).
 - A `p` or `v` can hide the road, building or node under it, so some of the map is covered at a glance while agents are on it. Zooming in separates them. The agent count and time on the info line don't depend on that.
-- Agents don't see each other yet, so two can share a character and a spot ([0017](0017-routing-and-agents.md)).
+- Agents don't see each other yet, so two can share a character and a spot ([0017](0017-routing-and-agents.md)). (Vehicles keep apart since [0021](0021-vehicle-collision-and-queueing.md); people can still share a spot.)
 - The snapshot's size now grows with the agents. A city with many thousands of them would justify sending positions alone between full snapshots, which would be a new decision.
 - `AgentSnapshotKind` and `AgentSnapshotState` have to be kept in step with the core's, which `SnapshotBuilder` enforces with an exhaustive switch that throws on an unmapped value.

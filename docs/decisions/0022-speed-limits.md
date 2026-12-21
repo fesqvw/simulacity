@@ -36,7 +36,7 @@ Routing ([0017](0017-routing-and-agents.md)) minimises length and agents move at
 - **What a route records.** `RouteStep` has an optional `Seconds` (`null` for a route found by length), and `Route.TravelSeconds` is their sum, or `null` if any step has none (a route with no steps takes 0 s). Validity ([0017](0017-routing-and-agents.md)) is unchanged: it is about segments still existing and joining the same nodes. A limit that changes later doesn't invalidate a route, only perhaps makes it no longer the quickest. Whoever cares reroutes.
 - **Simulator.** `limit <segment> <km/h|none>` sets or clears a limit, from above 0 up to 500 km/h, and publishes only if it changed. `road <from> <to> [points…] limit=<km/h>` sets the limit on the new road's segments (not on roads it splits, which keep theirs). `roads` shows `, limit 30 km/h` on a limited segment. km/h is on the command line and m/s inside.
 - **Starting map.** The downtown grid is 30 km/h and the long road over the hill 80 km/h, both with `limit=` on their `road` lines. A `## Speed limits` section adds an 80 km/h bypass south of downtown that is longer than the street beside it but quicker for a vehicle.
-- **Not changed yet.** The snapshot and renderer don't carry or show limits. Agents and commuters still route by length and move at their own speed; the orchestrator wires them to `RouteCost.TravelTime` and the limits afterwards.
+- **Not changed yet.** The snapshot and renderer don't carry or show limits. Agents and commuters still route by length and move at their own speed; the orchestrator wires them to `RouteCost.TravelTime` and the limits afterwards (done in [0023](0023-agents-use-speed-limits.md)).
 
 ## Consequences
 
