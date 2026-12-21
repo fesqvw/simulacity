@@ -1,0 +1,142 @@
+using Simulacity.Core.Geometry;
+using Simulacity.Core.Roads;
+
+namespace Simulacity.Core.Routing;
+
+/// <summary>
+/// Finds shortest routes over the road graph and the nodes nearest to a position (decision 0017).
+/// Roads are bidirectional and cost their length along their shape. It uses only the public API of
+/// <see cref="RoadNetwork"/> and keeps nothing between calls.
+/// </summary>
+public static class Router
+{
+    /// <summary>
+    /// Lengths closer than this, in metres, count as equal when breaking ties between routes. It
+    /// absorbs floating-point rounding when the same total is summed in a different order.
+    /// </summary>
+    private const double TieTolerance = 1e-9;
+
+    /// <summary>
+    /// The shortest route between two nodes by length (Dijkstra), or <see langword="null"/> if there
+    /// is none: the nodes aren't connected, or one doesn't exist. Going from a node to itself gives a
+    /// route with no steps.
+    /// </summary>
+    /// <remarks>
+    /// The result is deterministic. Nodes are settled in order of (distance, node ID). Among equally
+    /// long ways into a node, the one arriving from the lowest node ID wins, then the lowest
+    /// segment ID (this also picks between parallel segments).
+    /// </remarks>
+    public static Route? FindRoute(RoadNetwork roads, NodeId from, NodeId to)
+    {
+        ArgumentNullException.ThrowIfNull(roads);
+
+        if (!roads.ContainsNode(from) || !roads.ContainsNode(to))
+        {
+            return null;
+        }
+
+        var distance = new Dictionary<NodeId, double> { [from] = 0 };
+        var arrival = new Dictionary<NodeId, (NodeId Previous, SegmentId Segment, double Length)>();
+        var settled = new HashSet<NodeId>();
+        var queue = new PriorityQueue<NodeId, (double Distance, int Node)>();
+        queue.Enqueue(from, (0, from.Value));
+
+        while (queue.TryDequeue(out NodeId current, out _))
+        {
+            if (!settled.Add(current))
+            {
+                continue;
+            }
+
+            if (current == to)
+            {
+                break;
+            }
+
+            foreach (SegmentId segmentId in roads.SegmentsAt(current))
+            {
+                RoadSegment segment = roads.GetSegment(segmentId);
+                NodeId next = segment.Start == current ? segment.End : segment.Start;
+                if (settled.Contains(next))
+                {
+                    continue;
+                }
+
+                double length = roads.LengthOf(segmentId);
+                double candidate = distance[current] + length;
+                bool improves;
+                if (!distance.TryGetValue(next, out double known) || candidate < known - TieTolerance)
+                {
+                    improves = true;
+                }
+                else
+                {
+                    var existing = arrival[next];
+                    improves = Math.Abs(candidate - known) <= TieTolerance
+                        && (current.Value < existing.Previous.Value
+                            || (current == existing.Previous && segmentId.Value < existing.Segment.Value));
+                }
+
+                if (improves)
+                {
+                    double best = distance.TryGetValue(next, out known) ? Math.Min(known, candidate) : candidate;
+                    distance[next] = best;
+                    arrival[next] = (current, segmentId, length);
+                    queue.Enqueue(next, (best, next.Value));
+                }
+            }
+        }
+
+        if (!settled.Contains(to))
+        {
+            return null;
+        }
+
+        var steps = new List<RouteStep>();
+        for (NodeId at = to; at != from;)
+        {
+            var (previous, segment, length) = arrival[at];
+            steps.Add(new RouteStep(segment, previous, at, length, roads.GetSegment(segment).Start == previous));
+            at = previous;
+        }
+
+        steps.Reverse();
+        return new Route(from, steps);
+    }
+
+    /// <summary>
+    /// The node nearest to a position in plan (x and y, ignoring height) and no further than
+    /// <paramref name="maxDistance"/> metres away, or <see langword="null"/> if there is none. The
+    /// node with the lowest ID wins a tie. The search looks at every node (a spatial index is a
+    /// separate TODO, decision 0011).
+    /// </summary>
+    public static NodeId? FindNearestNode(RoadNetwork roads, Point3 position, double maxDistance = double.PositiveInfinity)
+    {
+        ArgumentNullException.ThrowIfNull(roads);
+        if (double.IsNaN(maxDistance) || maxDistance < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(maxDistance), "The maximum distance must be zero or more.");
+        }
+
+        NodeId? best = null;
+        double bestSquared = double.PositiveInfinity;
+        double limitSquared = maxDistance * maxDistance;
+        foreach (RoadNode node in roads.Nodes)
+        {
+            double dx = node.Position.X - position.X, dy = node.Position.Y - position.Y;
+            double squared = (dx * dx) + (dy * dy);
+            if (squared > limitSquared)
+            {
+                continue;
+            }
+
+            if (squared < bestSquared || (squared == bestSquared && best is { } current && node.Id.Value < current.Value))
+            {
+                best = node.Id;
+                bestSquared = squared;
+            }
+        }
+
+        return best;
+    }
+}
