@@ -27,6 +27,8 @@ namespace Simulacity.Core.Demand;
 /// <b>Robustness.</b> Nothing here throws because the world changed. A commuter with no way to work
 /// stays at home and tries again in an hour of simulated time. One stuck on the road tries to carry
 /// on, then to go home, and after two hours is put back home. One whose workplace has gone is sent home.
+/// "Stuck" means the agent stopped because its way was cut. A vehicle waiting in a queue is still
+/// travelling (decision 0021), so it is never stuck, however long it waits.
 /// </para>
 /// The agents belong to this system: don't remove them or send them elsewhere.
 /// </remarks>
