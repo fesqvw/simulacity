@@ -91,6 +91,8 @@ road 50,100 250,100
 road 150,40 150,200
 ```
 
+Buildings are residential, commercial or industrial, and each takes one cell of dry ground: `building residential 12 5` adds one, `buildings` lists them and `remove-building b1` removes one. They can stand beside a road, but not on water or on a road at ground level, so `road` and `land` are refused if they would put a road or water under a building ([decision 0018](docs/decisions/0018-buildings.md)). The renderer draws them as `R`, `C` and `I`, with a colour key under the map.
+
 The terrain can be shaped with `height` (one corner, or a rectangle of corners) and `hill`. `load <file>` runs a map script, `new <width> <height>` starts an empty map, and `help` lists every command.
 
 ## Project layout
