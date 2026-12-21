@@ -1,4 +1,5 @@
 using Simulacity.Core.Agents;
+using Simulacity.Core.Demand;
 using Simulacity.Core.Roads;
 
 namespace Simulacity.Core;
@@ -52,6 +53,37 @@ public sealed class Simulation
     {
         Technique.Step(World, TickSeconds);
         Tick++;
+        Commuters?.Update(TickSeconds);
+    }
+
+    /// <summary>
+    /// Commuting between homes and jobs (decision 0020), or <see langword="null"/> until
+    /// <see cref="EnableCommuters"/> is called. Its agents are in <see cref="Agents"/> while they travel.
+    /// </summary>
+    public CommuterSystem? Commuters { get; private set; }
+
+    /// <summary>
+    /// Switches commuting on: residents travel from their homes to jobs and back on a daily schedule,
+    /// stepped along with the agents. A simulation doesn't commute until this is called. Calling it
+    /// again starts over with the new options.
+    /// </summary>
+    /// <param name="options">The settings, or the defaults.</param>
+    /// <exception cref="InvalidOperationException">The technique isn't agent-based.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The options are out of range.</exception>
+    public CommuterSystem EnableCommuters(CommuterOptions? options = null)
+    {
+        AgentTechnique agents = AgentTechniqueOrThrow();
+        var system = new CommuterSystem(World, agents, options);
+        DisableCommuters();
+        Commuters = system;
+        return system;
+    }
+
+    /// <summary>Switches commuting off and takes the commuters' agents off the roads.</summary>
+    public void DisableCommuters()
+    {
+        Commuters?.Stop();
+        Commuters = null;
     }
 
     /// <summary>Puts a new, idle agent at a node (see <see cref="AgentTechnique.AddAgent"/>).</summary>

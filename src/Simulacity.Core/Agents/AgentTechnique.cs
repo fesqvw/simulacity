@@ -43,6 +43,17 @@ public sealed class AgentTechnique : ISimulationTechnique
     }
 
     /// <summary>
+    /// Takes an agent out of the simulation, wherever it is. Its ID is never used again.
+    /// </summary>
+    /// <returns><see langword="false"/> if the agent isn't in this technique.</returns>
+    public bool RemoveAgent(Agent agent)
+    {
+        ArgumentNullException.ThrowIfNull(agent);
+
+        return _agents.Remove(agent);
+    }
+
+    /// <summary>
     /// Sends an agent to a node along the shortest route. An idle or arrived agent starts from the
     /// node it is at. An agent already travelling finishes its current segment first and carries on
     /// from the node at its end. An agent left off the network starts from the node nearest to it.
