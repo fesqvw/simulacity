@@ -127,7 +127,7 @@ public class NamedPipeChannelTests
         await publisher.PublishAsync(Snapshot(2));
     }
 
-    /// <summary>A small but complete snapshot: a 2 × 1 grid with a water cell, one bridge and two buildings.</summary>
+    /// <summary>A small but complete snapshot: a 2 × 1 grid with a water cell, one bridge, two buildings and two agents.</summary>
     private static SimulationSnapshot Snapshot(long tick) =>
         new(
             tick,
@@ -147,6 +147,12 @@ public class NamedPipeChannelTests
                 ]))
         {
             Buildings = [new BuildingSnapshot(3, BuildingKind.Industrial, 0, 0), new BuildingSnapshot(5, BuildingKind.Residential, 1, 0)],
+            Agents =
+            [
+                new AgentSnapshot(1, AgentSnapshotKind.Person, new Position(4, 5, 2.5), -1.5, AgentSnapshotState.Travelling),
+                new AgentSnapshot(2, AgentSnapshotKind.Vehicle, new Position(20, 5, 3), 3.14, AgentSnapshotState.Arrived),
+            ],
+            TickSeconds = 0.5,
         };
 
     private static async Task<SimulationSnapshot> NextAsync(IAsyncEnumerator<SimulationSnapshot> snapshots)

@@ -11,12 +11,14 @@ namespace Simulacity.Contracts;
 /// <param name="Land">The land under the city.</param>
 /// <param name="Roads">The road graph.</param>
 /// <remarks>
-/// <see cref="Buildings"/> was added after the first snapshots (decision 0018). It isn't a constructor
-/// parameter, so code and data from before it still work: a snapshot without buildings has none.
+/// <see cref="Buildings"/> (decision 0018), <see cref="Agents"/> and <see cref="TickSeconds"/> (decision 0019)
+/// were added after the first snapshots. They aren't constructor parameters, so code and data from before
+/// them still work: a snapshot without buildings or agents has none, and one without a tick length has ticks of 1 s.
 /// </remarks>
 public sealed record SimulationSnapshot(long Tick, LandSnapshot Land, RoadsSnapshot Roads)
 {
     private readonly IReadOnlyList<BuildingSnapshot> _buildings = [];
+    private readonly IReadOnlyList<AgentSnapshot> _agents = [];
 
     /// <summary>The buildings, sorted by ID. Empty if there are none, or if the sender predates buildings.</summary>
     public IReadOnlyList<BuildingSnapshot> Buildings
@@ -24,6 +26,19 @@ public sealed record SimulationSnapshot(long Tick, LandSnapshot Land, RoadsSnaps
         get => _buildings;
         init => _buildings = value ?? [];
     }
+
+    /// <summary>The agents (people and vehicles), sorted by ID. Empty if there are none, or if the sender predates agents.</summary>
+    public IReadOnlyList<AgentSnapshot> Agents
+    {
+        get => _agents;
+        init => _agents = value ?? [];
+    }
+
+    /// <summary>
+    /// How much simulated time one tick covers, in seconds, so a renderer can show the time that has passed
+    /// as <see cref="Tick"/> × <see cref="TickSeconds"/>. A sender that predates it always used 1 s.
+    /// </summary>
+    public double TickSeconds { get; init; } = 1;
 }
 
 /// <summary>A position in world coordinates, in metres: x east, y north and z up (decision 0009).</summary>
@@ -113,3 +128,34 @@ public enum BuildingKind
 /// <param name="X">The column of its cell, counted from the west.</param>
 /// <param name="Y">The row of its cell, counted from the south.</param>
 public sealed record BuildingSnapshot(int Id, BuildingKind Kind, int X, int Y);
+
+/// <summary>What an agent is. Named apart from the simulation's own kind of agent, which this mirrors.</summary>
+public enum AgentSnapshotKind
+{
+    /// <summary>A person on foot.</summary>
+    Person,
+
+    /// <summary>A road vehicle.</summary>
+    Vehicle,
+}
+
+/// <summary>What an agent is doing.</summary>
+public enum AgentSnapshotState
+{
+    /// <summary>At a node, or stopped, with nowhere to go.</summary>
+    Idle,
+
+    /// <summary>Moving along its route.</summary>
+    Travelling,
+
+    /// <summary>Reached its destination, and stays there until sent somewhere else.</summary>
+    Arrived,
+}
+
+/// <summary>A person or vehicle moving through the road network (decision 0019).</summary>
+/// <param name="Id">The agent's ID.</param>
+/// <param name="Kind">What the agent is.</param>
+/// <param name="Position">Where it is: x and y in plan, and its height z, in metres.</param>
+/// <param name="Heading">The direction it faces in plan, in radians counter-clockwise from east, in (-π, π].</param>
+/// <param name="State">What it is doing.</param>
+public sealed record AgentSnapshot(int Id, AgentSnapshotKind Kind, Position Position, double Heading, AgentSnapshotState State);

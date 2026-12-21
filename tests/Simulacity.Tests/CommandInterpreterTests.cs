@@ -21,7 +21,7 @@ public class CommandInterpreterTests
         CommandResult result = await _interpreter.ExecuteAsync("step");
 
         Assert.Equal(1, _simulation.Tick);
-        Assert.Equal("Tick 1", result.Output);
+        Assert.Equal("Tick 1 (1 s), 0 agents", result.Output);
         Assert.Equal(1, Assert.Single(_publisher.Published).Tick);
     }
 
@@ -49,13 +49,13 @@ public class CommandInterpreterTests
     }
 
     [Fact]
-    public async Task Status_reports_the_tick_without_changing_anything()
+    public async Task Status_reports_the_tick_the_time_and_the_agents_without_changing_anything()
     {
         await _interpreter.ExecuteAsync("step 3");
 
         CommandResult result = await _interpreter.ExecuteAsync("status");
 
-        Assert.Equal("Tick 3", result.Output);
+        Assert.Equal("Tick 3 (3 s), 0 agents", result.Output);
         Assert.Equal(3, _simulation.Tick);
         Assert.Single(_publisher.Published);
     }
