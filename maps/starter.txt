@@ -28,15 +28,16 @@ hill 1250 600 200 30
 
 ## Downtown grid
 # Four streets and five avenues, 100 m apart. Where they cross, they meet at junctions (decision 0011).
-road 100,100 500,100
-road 100,200 500,200
-road 100,300 500,300
-road 100,400 500,400
-road 100,100 100,400
-road 200,100 200,400
-road 300,100 300,400
-road 400,100 400,400
-road 500,100 500,400
+# Vehicles are held to 30 km/h on all of them (limit=, decision 0022). A split road keeps its limit on both pieces.
+road 100,100 500,100 limit=30
+road 100,200 500,200 limit=30
+road 100,300 500,300 limit=30
+road 100,400 500,400 limit=30
+road 100,100 100,400 limit=30
+road 200,100 200,400 limit=30
+road 300,100 300,400 limit=30
+road 400,100 400,400 limit=30
+road 500,100 500,400 limit=30
 
 ## River crossings
 # A bridge: the road climbs to an 8 m deck over the river (decision 0012).
@@ -59,8 +60,8 @@ road 900,100 1300,100 980,100,6 1240,100,6
 road 900,210 1300,210
 
 ## Hill
-# A road at ground level all the way, so it follows the hill up and down through these points.
-road 900,680 1590,680 1050,680 1075,680 1100,680 1125,680 1150,680 1175,680 1200,680 1225,680 1250,680 1275,680 1300,680 1325,680 1350,680 1375,680 1400,680 1425,680 1450,680
+# A road at ground level all the way, so it follows the hill up and down through these points. It is a fast road: 80 km/h.
+road 900,680 1590,680 1050,680 1075,680 1100,680 1125,680 1150,680 1175,680 1200,680 1225,680 1250,680 1275,680 1300,680 1325,680 1350,680 1375,680 1400,680 1425,680 1450,680 limit=80
 # A straight, level road through the hill. Where the hill rises more than 1 m above it, it becomes a tunnel.
 road 900,520 1590,520
 
@@ -137,3 +138,11 @@ send a6 1590,520
 # minutes and starts at 06:00, so the first commuters leave after about 60 steps. Their agents exist only while
 # they are on the road.
 commuters on
+
+## Speed limits (decision 0022)
+# Most limits are set where a road is added, with limit=<km/h>, so they don't depend on segment numbers: the downtown
+# grid above is 30 km/h and the long road over the hill is 80 km/h. Roads without a limit let vehicles go at their own speed.
+# A bypass south of downtown, 120 m longer than the street it runs beside (520 m against 400 m) but at 80 km/h, so a vehicle
+# going from one end of that street to the other is quicker on it when routing by time: about 37 s, as a vehicle goes
+# 50 km/h at the most, against 48 s on the 30 km/h street.
+road 100,100 500,100 100,40 500,40 limit=80

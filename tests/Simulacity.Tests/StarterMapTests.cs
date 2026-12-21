@@ -4,6 +4,7 @@ using Simulacity.Core.Agents;
 using Simulacity.Core.Buildings;
 using Simulacity.Core.Land;
 using Simulacity.Core.Roads;
+using Simulacity.Core.Routing;
 using Simulacity.Simulator;
 
 namespace Simulacity.Tests;
@@ -134,6 +135,58 @@ public class StarterMapTests
         Assert.InRange(vehicle.Position.X, 580, 660);
         Assert.Equal(300, vehicle.Position.Y);
         Assert.Equal(8, vehicle.Position.Z, 1);
+    }
+
+    [Fact]
+    public async Task The_downtown_grid_is_30_km_per_h_on_every_piece_even_where_roads_were_split()
+    {
+        await LoadAsync();
+
+        RoadSegment[] downtown = [.. World.Roads.Segments.Where(segment =>
+            World.Roads.PolylineOf(segment.Id).All(point => point is { X: >= 100 and <= 500, Y: >= 100 and <= 400 }))];
+
+        Assert.True(downtown.Length > 30); // 9 roads cut into pieces at the junctions. The bypass runs below y = 100.
+        Assert.All(downtown, segment => Assert.Equal(30, SpeedLimits.ToKilometresPerHour(segment.SpeedLimit!.Value), 9));
+    }
+
+    [Fact]
+    public async Task The_long_road_over_the_hill_is_80_km_per_h_and_the_road_through_it_has_no_limit()
+    {
+        await LoadAsync();
+
+        RoadSegment Along(double y) => World.Roads.Segments.Single(segment =>
+            World.Roads.PolylineOf(segment.Id) is var points && points[0].Y == y && points[^1].Y == y && points[^1].X == 1590);
+
+        Assert.Equal(80, SpeedLimits.ToKilometresPerHour(Along(680).SpeedLimit!.Value), 9);
+        Assert.Null(Along(520).SpeedLimit);
+    }
+
+    [Fact]
+    public async Task A_vehicle_going_across_downtown_is_quicker_on_the_80_km_per_h_bypass_though_the_street_is_shorter()
+    {
+        await LoadAsync();
+        NodeId west = World.Roads.Nodes.Single(node => node.Position is { X: 100, Y: 100 }).Id;
+        NodeId east = World.Roads.Nodes.Single(node => node.Position is { X: 500, Y: 100 }).Id;
+
+        Route byLength = Router.FindRoute(World.Roads, west, east)!;
+        Route byTime = Router.FindRoute(World.Roads, west, east, RouteCost.TravelTime(Agent.DefaultVehicleSpeed))!;
+
+        Assert.Equal(400, byLength.TotalLength, 6);
+        Assert.Equal(520, byTime.TotalLength, 6);
+        Assert.All(byTime.Steps, step => Assert.Equal(80, SpeedLimits.ToKilometresPerHour(World.Roads.SpeedLimitOf(step.Segment)!.Value), 9));
+        Assert.InRange(byTime.TravelSeconds!.Value, 37, 38); // At 50 km/h: the 80 km/h limit is no hindrance.
+        Assert.InRange(byLength.Steps.Sum(step => step.Length / SpeedLimits.FromKilometresPerHour(30)), 47, 49);
+    }
+
+    [Fact]
+    public async Task The_roads_listing_of_the_starting_map_shows_its_limits()
+    {
+        await LoadAsync();
+
+        string listing = (await _interpreter.ExecuteAsync("roads")).Output;
+
+        Assert.Contains("limit 30 km/h", listing);
+        Assert.Contains("limit 80 km/h", listing);
     }
 
     private async Task<ScriptResult> LoadAsync() =>

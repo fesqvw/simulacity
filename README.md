@@ -91,6 +91,8 @@ road 50,100 250,100
 road 150,40 150,200
 ```
 
+A road can have a speed limit for vehicles: `road 100,100 500,100 limit=30` adds one at 30 km/h, `limit s3 50` sets one on an existing segment and `limit s3 none` clears it. `roads` shows them. People on foot aren't held to a limit ([decision 0022](docs/decisions/0022-speed-limits.md)).
+
 Buildings are residential, commercial or industrial, and each takes one cell of dry ground: `building residential 12 5` adds one, `buildings` lists them and `remove-building b1` removes one. They can stand beside a road, but not on water or on a road at ground level, so `road` and `land` are refused if they would put a road or water under a building ([decision 0018](docs/decisions/0018-buildings.md)). The renderer draws them as `R`, `C` and `I`, with a colour key under the map.
 
 People and vehicles are agents that move along the roads. `agent person 100,100` puts one on the road node at that position (or `n1`), `send a1 300,300` sends it to another node by the shortest route, and `agents` lists what each one is doing. Nothing moves until time passes: `step 20` advances 20 s of simulated time, and `run 60 10` runs 60 s of it in real time at 10 times speed, sending the renderer a new picture every tenth of a second at most, until it's done or you press Ctrl+C. The renderer draws people as `p` and vehicles as `v` over everything else, and shows the simulated time and the number of agents above the map. Agents are in the starting map, and start moving when you `step` or `run` ([decision 0019](docs/decisions/0019-agents-in-snapshot-and-commands.md)).
