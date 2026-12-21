@@ -55,7 +55,7 @@ This was decided autonomously by Claude during an experiment, while the owner wa
 - `RoadNetwork`'s public API is the same. `AddRoad` can now return more segments and nodes (loop pieces and a halfway node), and it can throw in one more case. `RoadAddition` is unchanged.
 - The graph never contains a segment whose two ends are the same node, which keeps routing simpler.
 - A halfway node on a loop is a node nobody asked for. It isn't a junction, just a degree-two node.
-- Two nodes added at the same place with `AddNode` can't be joined by a road. The `node` command could refuse to add a node where one is already, and a later change can add that.
+- Two nodes added at the same place with `AddNode` can't be joined by a road. The `node` command could refuse to add a node where one is already, and a later change can add that. (Done: the `node` command now refuses it.)
 - The 0011 consequence "Adding a road costs time proportional to the number of segment pieces in the map" no longer holds, and neither does "two different nodes at the same place (they aren't merged)" or "a road that crosses itself". Splitting spline segments (0009) is still open.
 - `Simulacity.Core` lets `Simulacity.Tests` see its internals, so tests can build a network without the index and compare.
 - The same grid can serve land and height checks on roads later (0012).

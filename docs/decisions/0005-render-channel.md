@@ -32,4 +32,4 @@ The simulator and the renderer are separate processes, and data flows only from 
 ## Still open
 
 - ~~**What gets sent, and in what format.**~~ Settled by [0010](0010-snapshot-contents.md): full snapshots of the drawable state, as JSON.
-- **The interface's exact shape and name.** Settled when the code is written.
+- **The interface's exact shape and name.** Settled when the code was written: `IStatePublisher` and `IStateReceiver` in `Simulacity.Contracts` ([0006](0006-solution-layout.md)).

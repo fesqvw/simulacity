@@ -2,7 +2,7 @@
 
 A city simulation: roads, buildings, land and the people and vehicles moving through them.
 
-> **Status:** starting over from scratch. Nothing is implemented yet. The previous attempt is still in the git history (commits before `9e0210f`).
+> **Status:** a restart that is now playable in the console: a 3D map with roads, bridges and tunnels, buildings, and people and vehicles that follow routes, queue and commute. Transport beyond foot and car, and everything else under *Planned features*, is not built yet. The previous attempt is still in the git history (commits before `9e0210f`).
 
 ## Vision
 
