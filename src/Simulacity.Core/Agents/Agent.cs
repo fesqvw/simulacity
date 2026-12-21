@@ -1,0 +1,124 @@
+using Simulacity.Core.Geometry;
+using Simulacity.Core.Roads;
+using Simulacity.Core.Routing;
+
+namespace Simulacity.Core.Agents;
+
+/// <summary>What an agent is. It decides the default speed; later it will decide which roads it may use.</summary>
+public enum AgentKind
+{
+    /// <summary>A person on foot.</summary>
+    Person,
+
+    /// <summary>A road vehicle.</summary>
+    Vehicle,
+}
+
+/// <summary>What an agent is doing.</summary>
+public enum AgentState
+{
+    /// <summary>At a node (or stopped), with nowhere to go.</summary>
+    Idle,
+
+    /// <summary>Moving along its route.</summary>
+    Travelling,
+
+    /// <summary>Reached the destination of its last route. It stays at the node until sent somewhere else.</summary>
+    Arrived,
+}
+
+/// <summary>
+/// A person or a vehicle moving through the road network (decision 0017). The agent's own state
+/// lives here; <see cref="AgentTechnique"/> changes it.
+/// </summary>
+public sealed class Agent
+{
+    /// <summary>Walking speed, in metres per second (about 5 km/h).</summary>
+    public const double DefaultPersonSpeed = 1.4;
+
+    /// <summary>Vehicle speed, in metres per second (50 km/h).</summary>
+    public const double DefaultVehicleSpeed = 50 / 3.6;
+
+    private double _speed;
+
+    internal Agent(AgentId id, AgentKind kind, double speed, RoadNode at)
+    {
+        Id = id;
+        Kind = kind;
+        Speed = speed;
+        Node = at.Id;
+        Position = at.Position;
+    }
+
+    /// <summary>The agent's stable ID.</summary>
+    public AgentId Id { get; }
+
+    /// <summary>What the agent is.</summary>
+    public AgentKind Kind { get; }
+
+    /// <summary>How fast the agent travels along roads, in metres per second. Zero or more.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The speed is negative or not a finite number.</exception>
+    public double Speed
+    {
+        get => _speed;
+        set
+        {
+            if (!double.IsFinite(value) || value < 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), "The speed must be a finite number of metres per second, zero or more.");
+            }
+
+            _speed = value;
+        }
+    }
+
+    /// <summary>What the agent is doing.</summary>
+    public AgentState State { get; internal set; } = AgentState.Idle;
+
+    /// <summary>
+    /// The node the agent is at while <see cref="AgentState.Idle"/> or <see cref="AgentState.Arrived"/>.
+    /// <see langword="null"/> while travelling, or if the agent was left off the network because the
+    /// roads under it were removed.
+    /// </summary>
+    public NodeId? Node { get; internal set; }
+
+    /// <summary>The route being followed. <see langword="null"/> when not travelling.</summary>
+    public Route? Route { get; internal set; }
+
+    /// <summary>The node the agent is heading for. <see langword="null"/> when not travelling.</summary>
+    public NodeId? Destination => State == AgentState.Travelling ? Route?.End : null;
+
+    /// <summary>
+    /// Set when the road ahead was removed and there was no other way to the destination, so the
+    /// route only goes as far as the end of the current segment. The agent idles there instead of arriving.
+    /// </summary>
+    internal bool RouteCutShort { get; set; }
+
+    /// <summary>The index in <see cref="Route"/> of the step being travelled.</summary>
+    public int StepIndex { get; internal set; }
+
+    /// <summary>How far along the current step the agent is, in metres, in its direction of travel.</summary>
+    public double DistanceOnStep { get; internal set; }
+
+    /// <summary>How far along its whole route the agent is, in metres. Zero when not travelling.</summary>
+    public double Progress => State == AgentState.Travelling && Route is { } route
+        ? route.Steps.Take(StepIndex).Sum(step => step.Length) + DistanceOnStep
+        : 0;
+
+    /// <summary>Where the agent is, in world coordinates.</summary>
+    public Point3 Position { get; internal set; }
+
+    /// <summary>
+    /// The direction the agent faces in plan: radians counter-clockwise from east, in (-π, π]
+    /// (see <see cref="PolylineSample.Heading"/>). It keeps its last value when it stops.
+    /// </summary>
+    public double Heading { get; internal set; }
+
+    /// <summary>The default speed for a kind of agent, in metres per second.</summary>
+    public static double DefaultSpeedOf(AgentKind kind) => kind switch
+    {
+        AgentKind.Person => DefaultPersonSpeed,
+        AgentKind.Vehicle => DefaultVehicleSpeed,
+        _ => throw new ArgumentOutOfRangeException(nameof(kind)),
+    };
+}
