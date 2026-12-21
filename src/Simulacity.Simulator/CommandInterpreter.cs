@@ -42,7 +42,7 @@ public sealed class CommandInterpreter(
           step [n]                     advance the simulation by n steps of 1 s each (default 1)
           run <seconds> [speed]        run for that many simulated seconds in real time, or
                                        speed times faster (default 1). Ctrl+C stops it
-          status                      show the current state
+          status                       show the current state
           new <width> <height> [cell]  start an empty map of width × height cells
                                        (cell size in metres, default 10)
           load <file>                  run the commands in a map script
@@ -82,7 +82,7 @@ public sealed class CommandInterpreter(
         or below the ground or water. Roads become bridges and tunnels by their height.
         A building takes one cell of dry ground, and no road can run through it at ground level.
         A speed limit holds vehicles back, not people on foot, and splitting a road keeps it on both pieces.
-        Agents move along roads, one second of simulated time per step, and pass through each other.
+        Agents move along roads, one second of simulated time per step. Vehicles queue behind each other and people pass through each other.
         Nodes are written n1, n2…, segments s1, s2…, buildings b1, b2… and agents a1, a2… (the letter is optional).
         An agent command can name a node by its position instead, as x,y[,z], where a node already is.
         'run' only works when typed, not in a map script. Map scripts shouldn't 'step' either, so the city starts at tick 0.
