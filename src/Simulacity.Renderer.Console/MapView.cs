@@ -98,6 +98,7 @@ public sealed record MapViewport(double West, double North, double MetresPerRow)
 /// Heights can't be shown top-down. The simulator says which stretches of road are bridges and
 /// tunnels (decision 0012), and where roads overlap the one on top wins. A building fills the
 /// characters whose middle is on its cell (decision 0018), under bridges and nodes but over roads on the ground.
+/// An agent is one character at its position, over everything else (decision 0019), including when it's in a tunnel.
 /// </remarks>
 public static class MapView
 {
@@ -128,10 +129,16 @@ public static class MapView
     /// <summary>The character for an industrial building.</summary>
     public const char Industrial = 'I';
 
+    /// <summary>The character for a person (decision 0019).</summary>
+    public const char Person = 'p';
+
+    /// <summary>The character for a vehicle (decision 0019).</summary>
+    public const char Vehicle = 'v';
+
     /// <summary>The character for anything off the map.</summary>
     public const char OffMap = ' ';
 
-    /// <summary>The key to the characters, to print under the map. The buildings have a key of their own, <see cref="BuildingColours.Legend"/>.</summary>
+    /// <summary>The key to the characters, to print under the map. The buildings and the agents have keys of their own, <see cref="BuildingColours.Legend"/> and <see cref="AgentColours.Legend"/>.</summary>
     public const string Legend = ". ground   ~ water   # road   = bridge   : tunnel   o node";
 
     // Lowest to highest priority: what's drawn later only replaces what's drawn earlier if it ranks higher.
@@ -141,6 +148,8 @@ public static class MapView
     private const int BuildingLayer = 3;
     private const int BridgeLayer = 4;
     private const int NodeLayer = 5;
+    private const int PersonLayer = 6;
+    private const int VehicleLayer = 7;
 
     /// <summary>
     /// Draws the whole map, scaled to fit in at most <paramref name="maxColumns"/> by
@@ -194,6 +203,14 @@ public static class MapView
         foreach (RoadNodeSnapshot node in snapshot.Roads.Nodes)
         {
             canvas.Plot(node.Position.X, node.Position.Y, Node, NodeLayer);
+        }
+
+        // Agents are on top of everything. Where a person and a vehicle share a character, the vehicle
+        // shows; of two of a kind, the one with the higher ID.
+        foreach (AgentSnapshot agent in snapshot.Agents)
+        {
+            (char symbol, int layer) = agent.Kind == AgentSnapshotKind.Vehicle ? (Vehicle, VehicleLayer) : (Person, PersonLayer);
+            canvas.Plot(agent.Position.X, agent.Position.Y, symbol, layer);
         }
 
         return canvas.Picture();
