@@ -68,7 +68,7 @@ public sealed class HeightShading
 
     /// <summary>
     /// A drawn row with colour codes: each character on the ground gets its band's background, and
-    /// each building its own colours (decision 0018).
+    /// each building and each agent its own colours (decisions 0018 and 0019).
     /// </summary>
     public string Colour(MapPicture picture, int row)
     {
@@ -82,6 +82,7 @@ public sealed class HeightShading
             (int Background, int Foreground)? colours = picture.LandUnder[row, column] switch
             {
                 null => null,
+                _ when AgentColours.Of(text[column]) is { } agent => agent,
                 _ when BuildingColours.Of(text[column]) is { } building => building,
                 LandKind.Water => (WaterBackground, text[column] == MapView.Water ? WaterForeground : LightText),
                 _ => GroundColours(picture.Elevations[row, column]),

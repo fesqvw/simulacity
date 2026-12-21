@@ -110,3 +110,24 @@ building industrial 97 21
 building residential 65 32
 building residential 65 33
 building residential 65 34
+
+## Agents (decision 0019)
+# People and vehicles start on road nodes and are sent to others along the shortest route. Both commands name
+# a node by its position, as roads do, so they don't depend on node numbers. Nothing moves until the simulator
+# is told to 'step' or 'run': a map script starts at tick 0 and shouldn't step the clock itself.
+# A person walks across the downtown grid.
+agent person 100,100
+send a1 300,300
+# A vehicle drives over the river bridge, and another through the river tunnel and on to the lake.
+agent vehicle 100,100
+send a2 740,300
+agent vehicle 500,100
+send a3 900,100
+# A person walks north from the grid to the east–west road.
+agent person 300,400
+send a4 100,600
+# Two vehicles drive east along the road over the hill and the one through it.
+agent vehicle 900,680
+send a5 1590,680
+agent vehicle 900,520
+send a6 1590,520

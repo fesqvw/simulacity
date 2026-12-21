@@ -51,6 +51,27 @@ if (mapPath is not null)
 
 await interpreter.PublishAsync();
 
+// Ctrl+C stops a 'run' that is in progress (decision 0019). At the prompt it exits, as usual.
+CancellationTokenSource? running = null;
+Console.CancelKeyPress += (_, e) =>
+{
+    CancellationTokenSource? current = Volatile.Read(ref running);
+    if (current is null)
+    {
+        return;
+    }
+
+    e.Cancel = true;
+    try
+    {
+        current.Cancel();
+    }
+    catch (ObjectDisposedException)
+    {
+        // The run finished just now.
+    }
+};
+
 while (true)
 {
     Console.Write("> ");
@@ -60,7 +81,18 @@ while (true)
         break; // End of input.
     }
 
-    CommandResult result = await interpreter.ExecuteAsync(line);
+    using var stop = new CancellationTokenSource();
+    Volatile.Write(ref running, stop);
+    CommandResult result;
+    try
+    {
+        result = await interpreter.ExecuteAsync(line, stop.Token);
+    }
+    finally
+    {
+        Volatile.Write(ref running, null);
+    }
+
     if (result.Output.Length > 0)
     {
         Console.WriteLine(result.Output);
