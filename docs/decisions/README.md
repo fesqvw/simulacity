@@ -35,3 +35,6 @@ Don't edit an accepted decision to change it. Write a new record and set the old
 | [0018](0018-buildings.md) | Buildings take one cell, stay off water and roads, and are drawn as letters | Accepted |
 | [0019](0019-agents-in-snapshot-and-commands.md) | Agents in the snapshot, simulator commands to add and move them, and drawing them | Accepted |
 | [0020](0020-commuters.md) | Commuters: residents travel between homes and jobs on a daily schedule | Accepted |
+| [0021](0021-vehicle-collision-and-queueing.md) | Vehicles queue behind each other and keep a minimum spacing | Accepted |
+| [0022](0022-speed-limits.md) | Speed limits on road segments, and routing by travel time | Accepted |
+| [0023](0023-agents-use-speed-limits.md) | Vehicles obey speed limits and route by travel time | Accepted |

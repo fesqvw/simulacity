@@ -96,7 +96,7 @@ public sealed class AgentTechnique : ISimulationTechnique
         {
             // Finish the current segment, then carry on.
             RouteStep now = current.Steps[agent.StepIndex];
-            Route? onward = Router.FindRoute(roads, now.To, destination);
+            Route? onward = FindRoute(roads, agent, now.To, destination);
             if (onward is null)
             {
                 return false;
@@ -121,7 +121,7 @@ public sealed class AgentTechnique : ISimulationTechnique
             return false;
         }
 
-        Route? route = Router.FindRoute(roads, from, destination);
+        Route? route = FindRoute(roads, agent, from, destination);
         if (route is null)
         {
             return false;
@@ -158,7 +158,7 @@ public sealed class AgentTechnique : ISimulationTechnique
             }
             else
             {
-                Walk(roads, agent, DesiredSpeed(agent, agent.Route!.Steps[agent.StepIndex]) * deltaSeconds, double.PositiveInfinity, deltaSeconds);
+                Walk(roads, agent, DesiredSpeed(roads, agent, agent.Route!.Steps[agent.StepIndex]) * deltaSeconds, double.PositiveInfinity, deltaSeconds);
             }
         }
 
@@ -167,9 +167,22 @@ public sealed class AgentTechnique : ISimulationTechnique
 
     /// <summary>
     /// The speed an agent would like to travel at along a step, in metres per second. The one place
-    /// that decides it, so something like a speed limit on the segment is a change to this method only.
+    /// that decides it. A vehicle is held to the segment's speed limit if it has one; people on foot
+    /// ignore limits (decision 0022).
     /// </summary>
-    private static double DesiredSpeed(Agent agent, RouteStep step) => agent.Speed;
+    private static double DesiredSpeed(RoadNetwork roads, Agent agent, RouteStep step) =>
+        agent.Kind == AgentKind.Vehicle && agent.Speed > 0 && roads.ContainsSegment(step.Segment)
+            ? roads.SpeedOn(step.Segment, agent.Speed)
+            : agent.Speed;
+
+    /// <summary>
+    /// The shortest route for a person, and the quickest for a vehicle at its own speed, allowing for
+    /// the speed limits on the way (decision 0022).
+    /// </summary>
+    private static Route? FindRoute(RoadNetwork roads, Agent agent, NodeId from, NodeId to) =>
+        agent.Kind == AgentKind.Vehicle && agent.Speed > 0
+            ? Router.FindRoute(roads, from, to, RouteCost.TravelTime(agent.Speed))
+            : Router.FindRoute(roads, from, to);
 
     /// <summary>A lane: a segment, travelled in one direction.</summary>
     private readonly record struct LaneKey(int Segment, bool Forward)
@@ -265,7 +278,7 @@ public sealed class AgentTechnique : ISimulationTechnique
             Lane lane = lanes[key];
             int slot = lane.Cursor++;
 
-            double budget = DesiredSpeed(agent, step) * deltaSeconds;
+            double budget = DesiredSpeed(roads, agent, step) * deltaSeconds;
             double room = Math.Max(0, RoomAhead(lanes, lane, slot, agent, step, agent.Speed * deltaSeconds, spacing));
             agent.IsBlocked = room < budget - BlockedTolerance;
 
@@ -330,7 +343,7 @@ public sealed class AgentTechnique : ISimulationTechnique
     {
         Route route = agent.Route!;
         double moved = 0;
-        double speed = DesiredSpeed(agent, route.Steps[agent.StepIndex]);
+        double speed = DesiredSpeed(roads, agent, route.Steps[agent.StepIndex]);
 
         while (agent.State == AgentState.Travelling)
         {
@@ -356,7 +369,7 @@ public sealed class AgentTechnique : ISimulationTechnique
             }
 
             // The rest of the step's time is spent at the next segment's pace.
-            double next = DesiredSpeed(agent, route.Steps[agent.StepIndex]);
+            double next = DesiredSpeed(roads, agent, route.Steps[agent.StepIndex]);
             if (next != speed)
             {
                 budget = speed > 0 ? budget * next / speed : 0;
@@ -395,7 +408,7 @@ public sealed class AgentTechnique : ISimulationTechnique
         if (broken > agent.StepIndex)
         {
             RouteStep now = route.Steps[agent.StepIndex];
-            Route? onward = Router.FindRoute(roads, now.To, destination);
+            Route? onward = FindRoute(roads, agent, now.To, destination);
             agent.Route = new Route(now.From, [now, .. onward?.Steps ?? []]);
             agent.RouteCutShort = onward is null;
             agent.StepIndex = 0;
@@ -411,7 +424,7 @@ public sealed class AgentTechnique : ISimulationTechnique
             return false;
         }
 
-        Route? rerouted = Router.FindRoute(roads, node, destination);
+        Route? rerouted = FindRoute(roads, agent, node, destination);
         if (rerouted is null)
         {
             Stop(roads, agent, AgentState.Idle, node);
