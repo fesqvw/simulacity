@@ -4,8 +4,8 @@ using Simulacity.Core.Roads;
 namespace Simulacity.Core.Routing;
 
 /// <summary>
-/// Finds shortest routes over the road graph and the nodes nearest to a position (decision 0017).
-/// Roads are bidirectional and cost their length along their shape. It uses only the public API of
+/// Finds the best routes over the road graph and the nodes nearest to a position (decisions 0017 and 0022).
+/// Roads are bidirectional and cost their length along their shape, or the time it takes to drive it. It uses only the public API of
 /// <see cref="RoadNetwork"/> and keeps nothing between calls.
 /// </summary>
 public static class Router
@@ -26,7 +26,21 @@ public static class Router
     /// long ways into a node, the one arriving from the lowest node ID wins, then the lowest
     /// segment ID (this also picks between parallel segments).
     /// </remarks>
-    public static Route? FindRoute(RoadNetwork roads, NodeId from, NodeId to)
+    public static Route? FindRoute(RoadNetwork roads, NodeId from, NodeId to) =>
+        FindRoute(roads, from, to, RouteCost.Length);
+
+    /// <summary>
+    /// The cheapest route between two nodes (Dijkstra) by the given cost: the shortest, or the quickest
+    /// for a free-flow speed with segments' speed limits applied (decision 0022). The result is
+    /// <see langword="null"/> if there is none: the nodes aren't connected, or one doesn't exist.
+    /// </summary>
+    /// <remarks>
+    /// The tie-breaking is the same as for <see cref="FindRoute(RoadNetwork, NodeId, NodeId)"/>, on the
+    /// cost: costs within 1e-9 are equal, and then the lowest previous node ID wins, then the lowest
+    /// segment ID. With <see cref="RouteCost.Length"/> this is exactly that method. With
+    /// <see cref="RouteCost.TravelTime"/> each step records its time in <see cref="RouteStep.Seconds"/>.
+    /// </remarks>
+    public static Route? FindRoute(RoadNetwork roads, NodeId from, NodeId to, RouteCost cost)
     {
         ArgumentNullException.ThrowIfNull(roads);
 
@@ -36,7 +50,7 @@ public static class Router
         }
 
         var distance = new Dictionary<NodeId, double> { [from] = 0 };
-        var arrival = new Dictionary<NodeId, (NodeId Previous, SegmentId Segment, double Length)>();
+        var arrival = new Dictionary<NodeId, (NodeId Previous, SegmentId Segment, double Length, double Cost)>();
         var settled = new HashSet<NodeId>();
         var queue = new PriorityQueue<NodeId, (double Distance, int Node)>();
         queue.Enqueue(from, (0, from.Value));
@@ -63,7 +77,8 @@ public static class Router
                 }
 
                 double length = roads.LengthOf(segmentId);
-                double candidate = distance[current] + length;
+                double edge = cost.Of(length, segment.SpeedLimit);
+                double candidate = distance[current] + edge;
                 bool improves;
                 if (!distance.TryGetValue(next, out double known) || candidate < known - TieTolerance)
                 {
@@ -81,7 +96,7 @@ public static class Router
                 {
                     double best = distance.TryGetValue(next, out known) ? Math.Min(known, candidate) : candidate;
                     distance[next] = best;
-                    arrival[next] = (current, segmentId, length);
+                    arrival[next] = (current, segmentId, length, edge);
                     queue.Enqueue(next, (best, next.Value));
                 }
             }
@@ -95,8 +110,9 @@ public static class Router
         var steps = new List<RouteStep>();
         for (NodeId at = to; at != from;)
         {
-            var (previous, segment, length) = arrival[at];
-            steps.Add(new RouteStep(segment, previous, at, length, roads.GetSegment(segment).Start == previous));
+            var (previous, segment, length, edge) = arrival[at];
+            steps.Add(new RouteStep(
+                segment, previous, at, length, roads.GetSegment(segment).Start == previous, cost.IsTravelTime ? edge : null));
             at = previous;
         }
 

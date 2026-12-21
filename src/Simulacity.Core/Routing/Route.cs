@@ -13,7 +13,11 @@ namespace Simulacity.Core.Routing;
 /// Whether the step goes from the segment's start node to its end node (along its polyline), rather
 /// than from its end to its start.
 /// </param>
-public readonly record struct RouteStep(SegmentId Segment, NodeId From, NodeId To, double Length, bool Forward)
+/// <param name="Seconds">
+/// The time the step takes at the route's free-flow speed, within the segment's speed limit as it was when the
+/// route was found (decision 0022), or <see langword="null"/> for a route found by length.
+/// </param>
+public readonly record struct RouteStep(SegmentId Segment, NodeId From, NodeId To, double Length, bool Forward, double? Seconds = null)
 {
     /// <summary>
     /// Whether the segment still exists in the network, joining the same two nodes as when the route
@@ -52,6 +56,8 @@ public sealed class Route
         Steps = [.. steps];
         Start = start;
         End = start;
+        double seconds = 0;
+        bool timed = true;
         foreach (RouteStep step in Steps)
         {
             if (step.From != End)
@@ -61,7 +67,17 @@ public sealed class Route
 
             End = step.To;
             TotalLength += step.Length;
+            if (step.Seconds is { } stepSeconds)
+            {
+                seconds += stepSeconds;
+            }
+            else
+            {
+                timed = false;
+            }
         }
+
+        TravelSeconds = timed ? seconds : null;
     }
 
     /// <summary>The node the route starts at.</summary>
@@ -75,6 +91,14 @@ public sealed class Route
 
     /// <summary>The sum of the steps' lengths, in metres.</summary>
     public double TotalLength { get; }
+
+    /// <summary>
+    /// The sum of the steps' travel times in seconds, when the route was found by travel time
+    /// (<see cref="RouteCost.TravelTime"/>); <see langword="null"/> if any step has no time. A route with no
+    /// steps takes no time. Like the lengths it is what the route cost when found: a speed limit that changes
+    /// later doesn't make the route invalid (<see cref="IsValidIn"/>), only possibly no longer the quickest.
+    /// </summary>
+    public double? TravelSeconds { get; }
 
     /// <summary>
     /// Whether every step's segment still exists, joining the same nodes, from the given step on.
