@@ -12,4 +12,9 @@ public sealed record RoadNode(NodeId Id, Point3 Position);
 /// <param name="Start">The node the segment starts at.</param>
 /// <param name="End">The node the segment ends at.</param>
 /// <param name="Shape">The segment's shape between its two nodes.</param>
-public sealed record RoadSegment(SegmentId Id, NodeId Start, NodeId End, SegmentShape Shape);
+/// <param name="SpeedLimit">
+/// The speed limit for vehicles in metres per second, or <see langword="null"/> if none is set, in which
+/// case a vehicle goes at its own speed (decision 0022). It is set with <see cref="RoadNetwork.SetSpeedLimit"/>
+/// and passed on to the pieces when the segment is split.
+/// </param>
+public sealed record RoadSegment(SegmentId Id, NodeId Start, NodeId End, SegmentShape Shape, double? SpeedLimit = null);

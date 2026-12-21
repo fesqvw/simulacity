@@ -167,16 +167,17 @@ public sealed class RoadNetwork
             }
 
             RemoveSegment(id);
-            splits.Add(new RoadSplit(id, AddPieces(other.Start, other.End, geometry.Polyline, geometry.PlanDistances, inner, newNodes)));
+            splits.Add(new RoadSplit(
+                id, AddPieces(other.Start, other.End, geometry.Polyline, geometry.PlanDistances, inner, newNodes, other.SpeedLimit)));
         }
 
-        List<RoadSegment> segments = AddPieces(start, end, road, roadDistances, InnerCuts(roadCuts, roadLength), newNodes);
+        List<RoadSegment> segments = AddPieces(start, end, road, roadDistances, InnerCuts(roadCuts, roadLength), newNodes, speedLimit: null);
         return new RoadAddition(segments, splits, newNodes);
     }
 
-    private RoadSegment AddSegmentUnchecked(NodeId start, NodeId end, SegmentShape shape)
+    private RoadSegment AddSegmentUnchecked(NodeId start, NodeId end, SegmentShape shape, double? speedLimit = null)
     {
-        var segment = new RoadSegment(new SegmentId(_nextSegmentId++), start, end, shape);
+        var segment = new RoadSegment(new SegmentId(_nextSegmentId++), start, end, shape, speedLimit);
         _segments.Add(segment.Id, segment);
         _segmentsAtNode[start].Add(segment.Id);
         _segmentsAtNode[end].Add(segment.Id);
@@ -282,6 +283,46 @@ public sealed class RoadNetwork
     /// <summary>A segment's length along its shape, in metres.</summary>
     /// <exception cref="KeyNotFoundException">There is no such segment.</exception>
     public double LengthOf(SegmentId id) => Polyline.Length(PolylineOf(id));
+
+    /// <summary>
+    /// A segment's speed limit for vehicles in metres per second, or <see langword="null"/> if none is set
+    /// (decision 0022).
+    /// </summary>
+    /// <exception cref="KeyNotFoundException">There is no such segment.</exception>
+    public double? SpeedLimitOf(SegmentId id) => GetSegment(id).SpeedLimit;
+
+    /// <summary>
+    /// How fast a vehicle that would otherwise go at <paramref name="freeFlowSpeed"/> can go along a segment,
+    /// in metres per second: that speed, or the segment's limit if that is lower (decision 0022).
+    /// </summary>
+    /// <exception cref="KeyNotFoundException">There is no such segment.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The speed isn't a finite number above zero.</exception>
+    public double SpeedOn(SegmentId id, double freeFlowSpeed)
+    {
+        SpeedLimits.RequireSpeed(freeFlowSpeed, nameof(freeFlowSpeed));
+        return SpeedLimitOf(id) is { } limit ? Math.Min(freeFlowSpeed, limit) : freeFlowSpeed;
+    }
+
+    /// <summary>
+    /// Sets or clears a segment's speed limit for vehicles (decision 0022). People on foot aren't limited.
+    /// Splitting the segment later passes the limit on to every piece.
+    /// </summary>
+    /// <param name="id">The segment.</param>
+    /// <param name="metresPerSecond">The limit in metres per second, finite and above zero, or <see langword="null"/> to clear it.</param>
+    /// <returns>The segment, as it is now.</returns>
+    /// <exception cref="KeyNotFoundException">There is no such segment.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The limit isn't a finite number above zero.</exception>
+    public RoadSegment SetSpeedLimit(SegmentId id, double? metresPerSecond)
+    {
+        RoadSegment segment = GetSegment(id);
+        if (metresPerSecond is { } limit)
+        {
+            SpeedLimits.RequireSpeed(limit, nameof(metresPerSecond));
+        }
+
+        // Segments are immutable records, so the stored one is replaced. Everything else keys on the ID.
+        return _segments[id] = segment with { SpeedLimit = metresPerSecond };
+    }
 
     /// <summary>Every place where existing segments meet the new road at the same height.</summary>
     private List<Meeting> FindMeetings(IReadOnlyList<Point3> road, double[] roadDistances)
@@ -431,9 +472,13 @@ public sealed class RoadNetwork
         return added.Id;
     }
 
-    /// <summary>Adds the pieces of a polyline between its end nodes and the cuts, in order.</summary>
+    /// <summary>
+    /// Adds the pieces of a polyline between its end nodes and the cuts, in order. Every piece gets the
+    /// speed limit given, which is the limit of the segment being split, if any (decision 0022).
+    /// </summary>
     private List<RoadSegment> AddPieces(
-        NodeId start, NodeId end, IReadOnlyList<Point3> polyline, double[] distances, List<Cut> cuts, List<RoadNode> newNodes)
+        NodeId start, NodeId end, IReadOnlyList<Point3> polyline, double[] distances, List<Cut> cuts, List<RoadNode> newNodes,
+        double? speedLimit)
     {
         List<Cut> stops = [new Cut(0, start), .. cuts, new Cut(distances[^1], end)];
         var pieces = new List<RoadSegment>();
@@ -473,7 +518,8 @@ public sealed class RoadNetwork
                 }
             }
 
-            return AddSegmentUnchecked(from.Node, to.Node, points.Count == 0 ? PolylineShape.Straight : new PolylineShape(points));
+            return AddSegmentUnchecked(
+                from.Node, to.Node, points.Count == 0 ? PolylineShape.Straight : new PolylineShape(points), speedLimit);
         }
     }
 

@@ -48,11 +48,14 @@ public sealed class CommandInterpreter(
           load <file>                  run the commands in a map script
           node <x> <y> [z]             add a road node at a world position, in metres
                                        (z defaults to the ground height there)
-          road <from> <to> [x,y[,z]]…  add a road, optionally through points. The ends are
+          road <from> <to> [x,y[,z]]… [limit=<km/h>]
+                                       add a road, optionally through points. The ends are
                                        nodes such as n1, or points x,y[,z], which use the node
-                                       there or add one. It joins roads it crosses at the same height
+                                       there or add one. It joins roads it crosses at the same height.
+                                       With limit=, vehicles are held to that speed on it
+          limit <segment> <km/h|none>  set, or with none clear, a road segment's speed limit for vehicles
           remove <segment>             remove a road segment (its nodes stay)
-          roads                        list the road nodes and segments
+          roads                        list the road nodes and segments, with their speed limits
           building <type> <x> <y>      add a residential, commercial or industrial building
                                        on a land cell
           remove-building <building>   remove a building
@@ -78,6 +81,7 @@ public sealed class CommandInterpreter(
         Water can only be crossed on a bridge or in a tunnel: a road more than 1 m above
         or below the ground or water. Roads become bridges and tunnels by their height.
         A building takes one cell of dry ground, and no road can run through it at ground level.
+        A speed limit holds vehicles back, not people on foot, and splitting a road keeps it on both pieces.
         Agents move along roads, one second of simulated time per step, and pass through each other.
         Nodes are written n1, n2…, segments s1, s2…, buildings b1, b2… and agents a1, a2… (the letter is optional).
         An agent command can name a node by its position instead, as x,y[,z], where a node already is.
@@ -89,6 +93,7 @@ public sealed class CommandInterpreter(
     private const int MaxScriptDepth = 8;
     private const double MaxRunSeconds = 86400;
     private const double MaxRunSpeed = 1000;
+    private const double MaxSpeedLimitKmh = 500;
     private const double FrameSeconds = 0.1; // How often 'run' sends a frame at the most, in real time.
 
     private int _scriptDepth;
@@ -165,6 +170,7 @@ public sealed class CommandInterpreter(
             "load" => Load(arguments),
             "node" => AddNode(arguments),
             "road" => AddRoad(arguments),
+            "limit" => SetLimit(arguments),
             "remove" => RemoveRoad(arguments),
             "roads" => Ok(ListRoads()),
             "building" => AddBuilding(arguments),
@@ -423,15 +429,27 @@ public sealed class CommandInterpreter(
 
     private Outcome AddRoad(string[] arguments)
     {
-        const string usage = "Usage: road <from> <to> [x,y[,z]]…, where <from> and <to> are nodes such as n1, or points x,y[,z].";
+        const string usage = "Usage: road <from> <to> [x,y[,z]]… [limit=<km/h>], where <from> and <to> are nodes such as n1, or points x,y[,z].";
         if (arguments.Length < 2)
         {
             return Fail(usage);
         }
 
+        double? speedLimit = null;
         var points = new List<Point3>();
         foreach (string argument in arguments[2..])
         {
+            if (argument.StartsWith("limit=", StringComparison.OrdinalIgnoreCase))
+            {
+                if (speedLimit is not null || !TryParseSpeedLimit(argument["limit=".Length..], out double limit))
+                {
+                    return Fail($"Give the limit once, as limit=<km/h>, above 0 and up to {MaxSpeedLimitKmh} km/h.");
+                }
+
+                speedLimit = limit;
+                continue;
+            }
+
             if (!TryParsePoint(argument, out Point3 point, out string? error))
             {
                 return Fail(error);
@@ -455,6 +473,13 @@ public sealed class CommandInterpreter(
             try
             {
                 addition = World.AddRoad(start, end, new PolylineShape(points));
+                if (speedLimit is { } limit)
+                {
+                    foreach (RoadSegment segment in addition.Segments)
+                    {
+                        World.Roads.SetSpeedLimit(segment.Id, limit);
+                    }
+                }
             }
             catch (ArgumentException exception)
             {
@@ -480,6 +505,11 @@ public sealed class CommandInterpreter(
         }
 
         text.Append(DescribeAddition(start, end, addition!));
+        if (speedLimit is { } set)
+        {
+            text.AppendLine().Append(CultureInfo.InvariantCulture, $"Speed limit {FormatLimit(set)} for vehicles on the new road.");
+        }
+
         return Ok(text.ToString(), changed: true);
     }
 
@@ -556,6 +586,57 @@ public sealed class CommandInterpreter(
             : Fail($"There is no road {id}. Type 'roads' to list them.");
     }
 
+    private Outcome SetLimit(string[] arguments)
+    {
+        const string usage = "Usage: limit <segment> <km/h|none>, such as limit s3 30.";
+        if (arguments.Length != 2 || !TryParseId(arguments[0], 's', out int value))
+        {
+            return Fail(usage);
+        }
+
+        double? limit = null;
+        if (!arguments[1].Equals("none", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!TryParseSpeedLimit(arguments[1], out double parsed))
+            {
+                return Fail($"{usage} The limit is above 0 and up to {MaxSpeedLimitKmh} km/h.");
+            }
+
+            limit = parsed;
+        }
+
+        var id = new SegmentId(value);
+        if (!World.Roads.ContainsSegment(id))
+        {
+            return Fail($"There is no road {id}. Type 'roads' to list them.");
+        }
+
+        if (World.Roads.SpeedLimitOf(id) == limit)
+        {
+            return Ok(limit is { } same ? $"Road {id} already has a speed limit of {FormatLimit(same)}." : $"Road {id} has no speed limit.");
+        }
+
+        World.Roads.SetSpeedLimit(id, limit);
+        return Ok(
+            limit is { } now ? $"Set the speed limit of road {id} to {FormatLimit(now)}." : $"Cleared the speed limit of road {id}.",
+            changed: true);
+    }
+
+    /// <summary>Parses a speed limit in km/h into metres per second.</summary>
+    private static bool TryParseSpeedLimit(string text, out double metresPerSecond)
+    {
+        metresPerSecond = 0;
+        if (!TryParseNumber(text, out double kmh) || kmh <= 0 || kmh > MaxSpeedLimitKmh)
+        {
+            return false;
+        }
+
+        metresPerSecond = SpeedLimits.FromKilometresPerHour(kmh);
+        return true;
+    }
+
+    private static string FormatLimit(double metresPerSecond) => $"{Format(SpeedLimits.ToKilometresPerHour(metresPerSecond))} km/h";
+
     private string ListRoads()
     {
         RoadNetwork roads = World.Roads;
@@ -574,9 +655,10 @@ public sealed class CommandInterpreter(
         text.AppendLine().Append(CultureInfo.InvariantCulture, $"Roads ({roads.Segments.Count}):");
         foreach (RoadSegment segment in roads.Segments.OrderBy(segment => segment.Id.Value))
         {
+            string limit = segment.SpeedLimit is { } speed ? $", limit {FormatLimit(speed)}" : string.Empty;
             text.AppendLine().Append(
                 CultureInfo.InvariantCulture,
-                $"  {segment.Id} from {segment.Start} to {segment.End}, {Format(roads.LengthOf(segment.Id))} m");
+                $"  {segment.Id} from {segment.Start} to {segment.End}, {Format(roads.LengthOf(segment.Id))} m{limit}");
         }
 
         return text.ToString();
