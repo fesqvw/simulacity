@@ -33,3 +33,4 @@ Don't edit an accepted decision to change it. Write a new record and set the old
 | [0016](0016-road-index-and-self-crossings.md) | A spatial index for roads, roads that cross themselves, and nodes in the same place | Accepted |
 | [0017](0017-routing-and-agents.md) | Routing over the road graph, and agents behind a minimal simulation-technique interface | Accepted |
 | [0018](0018-buildings.md) | Buildings take one cell, stay off water and roads, and are drawn as letters | Accepted |
+| [0019](0019-agents-in-snapshot-and-commands.md) | Agents in the snapshot, simulator commands to add and move them, and drawing them | Accepted |
