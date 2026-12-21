@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using Simulacity.Contracts;
 using Simulacity.Core;
+using Simulacity.Core.Buildings;
 using Simulacity.Core.Geometry;
 using Simulacity.Core.Land;
 using Simulacity.Core.Roads;
@@ -42,6 +43,10 @@ public sealed class CommandInterpreter(Simulation simulation, IStatePublisher pu
                                        there or add one. It joins roads it crosses at the same height
           remove <segment>             remove a road segment (its nodes stay)
           roads                        list the road nodes and segments
+          building <type> <x> <y>      add a residential, commercial or industrial building
+                                       on a land cell
+          remove-building <building>   remove a building
+          buildings                    list the buildings
           land <type> <x> <y> [<x2> <y2>]
                                        set a land cell, or a rectangle of cells, to ground or water
           height <i> <j> [<i2> <j2>] <z>
@@ -55,7 +60,8 @@ public sealed class CommandInterpreter(Simulation simulation, IStatePublisher pu
 
         Water can only be crossed on a bridge or in a tunnel: a road more than 1 m above
         or below the ground or water. Roads become bridges and tunnels by their height.
-        Nodes are written n1, n2…, and segments s1, s2… (the letter is optional).
+        A building takes one cell of dry ground, and no road can run through it at ground level.
+        Nodes are written n1, n2…, segments s1, s2… and buildings b1, b2… (the letter is optional).
         Land cells and corners are counted from 0 at the south-west corner of the map.
         In a map script, each line is a command, and everything after # is a comment.
         """;
@@ -131,6 +137,9 @@ public sealed class CommandInterpreter(Simulation simulation, IStatePublisher pu
             "road" => AddRoad(arguments),
             "remove" => RemoveRoad(arguments),
             "roads" => Ok(ListRoads()),
+            "building" => AddBuilding(arguments),
+            "remove-building" => RemoveBuilding(arguments),
+            "buildings" => Ok(ListBuildings()),
             "land" => PaintLand(arguments),
             "height" => SetHeight(arguments),
             "hill" => RaiseHill(arguments),
@@ -433,6 +442,72 @@ public sealed class CommandInterpreter(Simulation simulation, IStatePublisher pu
 
         return text.ToString();
     }
+
+    private Outcome AddBuilding(string[] arguments)
+    {
+        const string usage = "Usage: building <residential|commercial|industrial> <x> <y>, where x and y are cell numbers.";
+        if (arguments.Length != 3
+            || !Enum.TryParse(arguments[0], ignoreCase: true, out BuildingType type)
+            || !Enum.IsDefined(type)
+            || int.TryParse(arguments[0], out _)
+            || !TryParseInt(arguments[1], out int x)
+            || !TryParseInt(arguments[2], out int y))
+        {
+            return Fail(usage);
+        }
+
+        LandGrid land = World.Land;
+        if (!land.Contains(x, y))
+        {
+            return Fail($"The map's cells go from (0, 0) to ({land.Width - 1}, {land.Height - 1}).");
+        }
+
+        try
+        {
+            Building building = World.AddBuilding(type, x, y);
+            return Ok($"Added {type.ToString().ToLowerInvariant()} building {building.Id} on cell ({x}, {y}).", changed: true);
+        }
+        catch (ArgumentException exception)
+        {
+            return Fail(exception.Message);
+        }
+    }
+
+    private Outcome RemoveBuilding(string[] arguments)
+    {
+        if (arguments.Length != 1 || !TryParseId(arguments[0], 'b', out int value))
+        {
+            return Fail("Usage: remove-building <building>, such as remove-building b1.");
+        }
+
+        var id = new BuildingId(value);
+        return World.RemoveBuilding(id)
+            ? Ok($"Removed building {id}.", changed: true)
+            : Fail($"There is no building {id}. Type 'buildings' to list them.");
+    }
+
+    private string ListBuildings()
+    {
+        BuildingRegistry buildings = World.Buildings;
+        if (buildings.Count == 0)
+        {
+            return "There are no buildings yet. Add one with 'building'.";
+        }
+
+        var text = new StringBuilder();
+        text.Append(CultureInfo.InvariantCulture, $"Buildings ({buildings.Count}):");
+        foreach (Building building in buildings.All.OrderBy(building => building.Id.Value))
+        {
+            text.AppendLine().Append(
+                CultureInfo.InvariantCulture,
+                $"  {building.Id} {building.Type.ToString().ToLowerInvariant()} on cell ({building.X}, {building.Y}), {Describe(building)}");
+        }
+
+        return text.ToString();
+    }
+
+    private static string Describe(Building building) =>
+        building.Residents > 0 ? $"{building.Residents} residents" : $"{building.Jobs} jobs";
 
     private Outcome PaintLand(string[] arguments)
     {

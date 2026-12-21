@@ -1,5 +1,6 @@
 using Simulacity.Contracts;
 using Simulacity.Core;
+using Simulacity.Core.Buildings;
 using Simulacity.Core.Geometry;
 using Simulacity.Core.Land;
 using Simulacity.Core.Roads;
@@ -24,6 +25,26 @@ public class SnapshotBuilderTests
         Assert.Equal(12, snapshot.Land.CornerElevations.Count);
         Assert.Empty(snapshot.Roads.Nodes);
         Assert.Empty(snapshot.Roads.Segments);
+        Assert.Empty(snapshot.Buildings);
+    }
+
+    [Fact]
+    public void Buildings_are_sent_with_their_kind_and_cell_sorted_by_id()
+    {
+        World world = _simulation.World;
+        Building removed = world.AddBuilding(BuildingType.Industrial, 0, 0);
+        world.AddBuilding(BuildingType.Commercial, 2, 1);
+        world.AddBuilding(BuildingType.Residential, 1, 0);
+        world.RemoveBuilding(removed.Id);
+        world.AddBuilding(BuildingType.Industrial, 0, 0);
+
+        Assert.Equal(
+            [
+                new BuildingSnapshot(2, BuildingKind.Commercial, 2, 1),
+                new BuildingSnapshot(3, BuildingKind.Residential, 1, 0),
+                new BuildingSnapshot(4, BuildingKind.Industrial, 0, 0),
+            ],
+            SnapshotBuilder.From(_simulation).Buildings);
     }
 
     [Fact]
@@ -114,5 +135,8 @@ public class SnapshotBuilderTests
 
         Assert.Equal(LandKind.Ground, before.Land.Cells[0]);
         Assert.Empty(before.Roads.Nodes);
+
+        _simulation.World.AddBuilding(BuildingType.Residential, 1, 1);
+        Assert.Empty(before.Buildings);
     }
 }

@@ -1,5 +1,6 @@
 using Simulacity.Contracts;
 using Simulacity.Core;
+using Simulacity.Core.Buildings;
 using Simulacity.Core.Land;
 using Simulacity.Core.Roads;
 using Simulacity.Simulator;
@@ -56,6 +57,23 @@ public class StarterMapTests
         Assert.Equal(
             [RoadLevel.Ground, RoadLevel.Tunnel, RoadLevel.Ground],
             World.StretchesOf(Along(520).Id).Select(stretch => stretch.Level));
+    }
+
+    [Fact]
+    public async Task The_starting_map_has_every_type_of_building_beside_roads_and_never_on_them_or_on_water()
+    {
+        await LoadAsync();
+
+        foreach (BuildingType type in Enum.GetValues<BuildingType>())
+        {
+            Assert.Contains(World.Buildings.All, building => building.Type == type);
+        }
+
+        Assert.All(World.Buildings.All, building => Assert.Equal(LandType.Ground, World.Land[building.X, building.Y]));
+        Assert.All(
+            World.Buildings.All,
+            building => Assert.NotNull(World.AccessNodeOf(building.Id, 400))); // Each one has a junction or road end within reach.
+        Assert.Equal(_publisher.Published[^1].Buildings.Count, World.Buildings.Count);
     }
 
     private async Task<ScriptResult> LoadAsync() =>

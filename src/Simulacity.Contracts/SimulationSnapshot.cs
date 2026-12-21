@@ -10,7 +10,21 @@ namespace Simulacity.Contracts;
 /// <param name="Tick">The number of steps simulated so far.</param>
 /// <param name="Land">The land under the city.</param>
 /// <param name="Roads">The road graph.</param>
-public sealed record SimulationSnapshot(long Tick, LandSnapshot Land, RoadsSnapshot Roads);
+/// <remarks>
+/// <see cref="Buildings"/> was added after the first snapshots (decision 0018). It isn't a constructor
+/// parameter, so code and data from before it still work: a snapshot without buildings has none.
+/// </remarks>
+public sealed record SimulationSnapshot(long Tick, LandSnapshot Land, RoadsSnapshot Roads)
+{
+    private readonly IReadOnlyList<BuildingSnapshot> _buildings = [];
+
+    /// <summary>The buildings, sorted by ID. Empty if there are none, or if the sender predates buildings.</summary>
+    public IReadOnlyList<BuildingSnapshot> Buildings
+    {
+        get => _buildings;
+        init => _buildings = value ?? [];
+    }
+}
 
 /// <summary>A position in world coordinates, in metres: x east, y north and z up (decision 0009).</summary>
 public readonly record struct Position(double X, double Y, double Z);
@@ -79,3 +93,23 @@ public enum RoadLevelKind
 
 /// <summary>A stretch of a road segment at one level, as a polyline to draw.</summary>
 public sealed record RoadStretchSnapshot(RoadLevelKind Level, IReadOnlyList<Position> Points);
+
+/// <summary>What a building is for.</summary>
+public enum BuildingKind
+{
+    /// <summary>Homes.</summary>
+    Residential,
+
+    /// <summary>Shops and offices.</summary>
+    Commercial,
+
+    /// <summary>Factories and warehouses.</summary>
+    Industrial,
+}
+
+/// <summary>A building, which stands on one cell of the land grid (decision 0018).</summary>
+/// <param name="Id">The building's ID.</param>
+/// <param name="Kind">What the building is for.</param>
+/// <param name="X">The column of its cell, counted from the west.</param>
+/// <param name="Y">The row of its cell, counted from the south.</param>
+public sealed record BuildingSnapshot(int Id, BuildingKind Kind, int X, int Y);

@@ -66,7 +66,10 @@ public sealed class HeightShading
     /// <summary>The elevation where a band starts, in metres.</summary>
     public double BandStart(int band) => Lowest + ((Highest - Lowest) * band / Bands);
 
-    /// <summary>A drawn row with colour codes: each character on the ground gets its band's background.</summary>
+    /// <summary>
+    /// A drawn row with colour codes: each character on the ground gets its band's background, and
+    /// each building its own colours (decision 0018).
+    /// </summary>
     public string Colour(MapPicture picture, int row)
     {
         ArgumentNullException.ThrowIfNull(picture);
@@ -79,6 +82,7 @@ public sealed class HeightShading
             (int Background, int Foreground)? colours = picture.LandUnder[row, column] switch
             {
                 null => null,
+                _ when BuildingColours.Of(text[column]) is { } building => building,
                 LandKind.Water => (WaterBackground, text[column] == MapView.Water ? WaterForeground : LightText),
                 _ => GroundColours(picture.Elevations[row, column]),
             };

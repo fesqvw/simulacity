@@ -73,3 +73,40 @@ road 300,450 300,750 300,520,7 300,680,7
 road 200,600 200,750
 # A curved road, as a polyline through several points.
 road 400,450 550,760 470,470 520,540 540,640
+
+## Buildings (decision 0018)
+# Each building takes one 10 m cell, and cells are counted from 0 at the south-west corner, so cell (11, 11)
+# is the square from (110, 110) to (120, 120). The roads here run along cell edges, so buildings stand
+# right beside them. They can't be on a road at ground level, or on water.
+# Homes in the first blocks of the downtown grid.
+building residential 11 11
+building residential 12 11
+building residential 13 11
+building residential 11 12
+building residential 12 12
+building residential 13 12
+building residential 21 11
+building residential 22 11
+building residential 23 11
+building residential 21 12
+building residential 22 12
+building residential 23 12
+# Shops on both sides of the avenue at x = 300 m.
+building commercial 29 15
+building commercial 29 16
+building commercial 30 15
+building commercial 30 16
+building commercial 29 25
+building commercial 30 25
+# Factories out east, beside the road to the river crossing and along the lake's north shore.
+building industrial 80 30
+building industrial 81 30
+building industrial 82 30
+building industrial 83 30
+building industrial 95 21
+building industrial 96 21
+building industrial 97 21
+# A few homes near the east bank road, across the river from downtown.
+building residential 65 32
+building residential 65 33
+building residential 65 34

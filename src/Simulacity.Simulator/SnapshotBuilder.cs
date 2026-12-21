@@ -1,5 +1,6 @@
 using Simulacity.Contracts;
 using Simulacity.Core;
+using Simulacity.Core.Buildings;
 using Simulacity.Core.Geometry;
 using Simulacity.Core.Land;
 using Simulacity.Core.Roads;
@@ -16,8 +17,24 @@ public static class SnapshotBuilder
     {
         ArgumentNullException.ThrowIfNull(simulation);
 
-        return new SimulationSnapshot(simulation.Tick, From(simulation.World.Land), From(simulation.World));
+        return new SimulationSnapshot(simulation.Tick, From(simulation.World.Land), From(simulation.World))
+        {
+            Buildings = [.. simulation.World.Buildings.All.OrderBy(building => building.Id.Value).Select(ToBuilding)],
+        };
     }
+
+    private static BuildingSnapshot ToBuilding(Building building) =>
+        new(
+            building.Id.Value,
+            building.Type switch
+            {
+                BuildingType.Residential => BuildingKind.Residential,
+                BuildingType.Commercial => BuildingKind.Commercial,
+                BuildingType.Industrial => BuildingKind.Industrial,
+                BuildingType other => throw new InvalidOperationException($"Building type {other} has no snapshot equivalent."),
+            },
+            building.X,
+            building.Y);
 
     private static LandSnapshot From(LandGrid land)
     {
