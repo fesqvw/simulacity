@@ -28,6 +28,8 @@
 - [x] Handle a road that crosses itself, and decide whether two nodes in the same place should be merged: they aren't merged, the road is refused (0016)
 - [x] Make the simulator's `node` command refuse to add a node where one already is (0016)
 - [x] Render the map: land, roads, bridges, tunnels and nodes, top-down and scaled to fit the console (`MapView`)
+- [ ] Fix the bugs confirmed in the 2026-12-21 review, A1-A3, R1-R4, C1-C4, S1-S6, starting with A1, R1, R2 and S1 ([review](reviews/2026-12-21-code-review.md)). Remove the `Skip` from each repro test as its bug is fixed
+- [ ] Decide which simplifications from the review to apply (the review lists them with risks)
 
 ## Later
 
