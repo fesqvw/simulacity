@@ -1,5 +1,7 @@
 using Simulacity.Contracts;
 using Simulacity.Core;
+using Simulacity.Core.Agents;
+using Simulacity.Core.Buildings;
 using Simulacity.Core.Geometry;
 using Simulacity.Core.Land;
 using Simulacity.Core.Roads;
@@ -16,8 +18,45 @@ public static class SnapshotBuilder
     {
         ArgumentNullException.ThrowIfNull(simulation);
 
-        return new SimulationSnapshot(simulation.Tick, From(simulation.World.Land), From(simulation.World));
+        return new SimulationSnapshot(simulation.Tick, From(simulation.World.Land), From(simulation.World))
+        {
+            Buildings = [.. simulation.World.Buildings.All.OrderBy(building => building.Id.Value).Select(ToBuilding)],
+            Agents = [.. simulation.Agents.OrderBy(agent => agent.Id.Value).Select(ToAgent)],
+            TickSeconds = Simulation.TickSeconds,
+        };
     }
+
+    private static AgentSnapshot ToAgent(Agent agent) =>
+        new(
+            agent.Id.Value,
+            agent.Kind switch
+            {
+                AgentKind.Person => AgentSnapshotKind.Person,
+                AgentKind.Vehicle => AgentSnapshotKind.Vehicle,
+                AgentKind other => throw new InvalidOperationException($"Agent kind {other} has no snapshot equivalent."),
+            },
+            ToPosition(agent.Position),
+            agent.Heading,
+            agent.State switch
+            {
+                AgentState.Idle => AgentSnapshotState.Idle,
+                AgentState.Travelling => AgentSnapshotState.Travelling,
+                AgentState.Arrived => AgentSnapshotState.Arrived,
+                AgentState other => throw new InvalidOperationException($"Agent state {other} has no snapshot equivalent."),
+            });
+
+    private static BuildingSnapshot ToBuilding(Building building) =>
+        new(
+            building.Id.Value,
+            building.Type switch
+            {
+                BuildingType.Residential => BuildingKind.Residential,
+                BuildingType.Commercial => BuildingKind.Commercial,
+                BuildingType.Industrial => BuildingKind.Industrial,
+                BuildingType other => throw new InvalidOperationException($"Building type {other} has no snapshot equivalent."),
+            },
+            building.X,
+            building.Y);
 
     private static LandSnapshot From(LandGrid land)
     {

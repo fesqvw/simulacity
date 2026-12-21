@@ -73,3 +73,67 @@ road 300,450 300,750 300,520,7 300,680,7
 road 200,600 200,750
 # A curved road, as a polyline through several points.
 road 400,450 550,760 470,470 520,540 540,640
+
+## Buildings (decision 0018)
+# Each building takes one 10 m cell, and cells are counted from 0 at the south-west corner, so cell (11, 11)
+# is the square from (110, 110) to (120, 120). The roads here run along cell edges, so buildings stand
+# right beside them. They can't be on a road at ground level, or on water.
+# Homes in the first blocks of the downtown grid.
+building residential 11 11
+building residential 12 11
+building residential 13 11
+building residential 11 12
+building residential 12 12
+building residential 13 12
+building residential 21 11
+building residential 22 11
+building residential 23 11
+building residential 21 12
+building residential 22 12
+building residential 23 12
+# Shops on both sides of the avenue at x = 300 m.
+building commercial 29 15
+building commercial 29 16
+building commercial 30 15
+building commercial 30 16
+building commercial 29 25
+building commercial 30 25
+# Factories out east, beside the road to the river crossing and along the lake's north shore.
+building industrial 80 30
+building industrial 81 30
+building industrial 82 30
+building industrial 83 30
+building industrial 95 21
+building industrial 96 21
+building industrial 97 21
+# A few homes near the east bank road, across the river from downtown.
+building residential 65 32
+building residential 65 33
+building residential 65 34
+
+## Agents (decision 0019)
+# People and vehicles start on road nodes and are sent to others along the shortest route. Both commands name
+# a node by its position, as roads do, so they don't depend on node numbers. Nothing moves until the simulator
+# is told to 'step' or 'run': a map script starts at tick 0 and shouldn't step the clock itself.
+# A person walks across the downtown grid.
+agent person 100,100
+send a1 300,300
+# A vehicle drives over the river bridge, and another through the river tunnel and on to the lake.
+agent vehicle 100,100
+send a2 740,300
+agent vehicle 500,100
+send a3 900,100
+# A person walks north from the grid to the east–west road.
+agent person 300,400
+send a4 100,600
+# Two vehicles drive east along the road over the hill and the one through it.
+agent vehicle 900,680
+send a5 1590,680
+agent vehicle 900,520
+send a6 1590,520
+
+## Commuters (decision 0020)
+# Residents go from the homes to the jobs in the shops and factories, and back, once a day. A day is 24 simulated
+# minutes and starts at 06:00, so the first commuters leave after about 60 steps. Their agents exist only while
+# they are on the road.
+commuters on

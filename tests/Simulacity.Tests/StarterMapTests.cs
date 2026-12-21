@@ -1,5 +1,7 @@
 using Simulacity.Contracts;
 using Simulacity.Core;
+using Simulacity.Core.Agents;
+using Simulacity.Core.Buildings;
 using Simulacity.Core.Land;
 using Simulacity.Core.Roads;
 using Simulacity.Simulator;
@@ -26,6 +28,25 @@ public class StarterMapTests
         Assert.True(result.Succeeded, result.Message);
         Assert.Single(_publisher.Published);
         Assert.Equal((160, 80), (World.Land.Width, World.Land.Height));
+    }
+
+    [Fact]
+    public async Task The_starting_map_turns_commuters_on_and_residents_reach_their_jobs()
+    {
+        await LoadAsync();
+        Simulation simulation = _interpreter.Simulation;
+
+        Assert.NotNull(simulation.Commuters);
+        Assert.True(simulation.Commuters.Statistics.Employed > 0);
+
+        int mostTravelling = 0;
+        for (int tick = 0; tick < 400; tick++)
+        {
+            simulation.Step();
+            mostTravelling = Math.Max(mostTravelling, simulation.Commuters.Statistics.Travelling);
+        }
+
+        Assert.True(mostTravelling > 0, "No commuter ever left home in the first 400 steps.");
     }
 
     [Fact]
@@ -56,6 +77,63 @@ public class StarterMapTests
         Assert.Equal(
             [RoadLevel.Ground, RoadLevel.Tunnel, RoadLevel.Ground],
             World.StretchesOf(Along(520).Id).Select(stretch => stretch.Level));
+    }
+
+    [Fact]
+    public async Task The_starting_map_has_every_type_of_building_beside_roads_and_never_on_them_or_on_water()
+    {
+        await LoadAsync();
+
+        foreach (BuildingType type in Enum.GetValues<BuildingType>())
+        {
+            Assert.Contains(World.Buildings.All, building => building.Type == type);
+        }
+
+        Assert.All(World.Buildings.All, building => Assert.Equal(LandType.Ground, World.Land[building.X, building.Y]));
+        Assert.All(
+            World.Buildings.All,
+            building => Assert.NotNull(World.AccessNodeOf(building.Id, 400))); // Each one has a junction or road end within reach.
+        Assert.Equal(_publisher.Published[^1].Buildings.Count, World.Buildings.Count);
+    }
+
+    [Fact]
+    public async Task The_starting_map_has_people_and_vehicles_that_are_all_on_their_way_at_tick_zero()
+    {
+        await LoadAsync();
+
+        Agent[] agents = [.. _interpreter.Simulation.Agents];
+        Assert.Equal(0, _interpreter.Simulation.Tick);
+        Assert.Contains(agents, agent => agent.Kind == AgentKind.Person);
+        Assert.Contains(agents, agent => agent.Kind == AgentKind.Vehicle);
+        Assert.All(agents, agent => Assert.Equal(AgentState.Travelling, agent.State));
+        Assert.Equal(agents.Length, _publisher.Published[^1].Agents.Count);
+        Assert.All(_publisher.Published[^1].Agents, agent => Assert.Equal(AgentSnapshotState.Travelling, agent.State));
+    }
+
+    [Fact]
+    public async Task Every_agent_in_the_starting_map_gets_where_it_was_sent_given_time()
+    {
+        await LoadAsync();
+        NodeId[] destinations = [.. _interpreter.Simulation.Agents.Select(agent => agent.Destination!.Value)];
+
+        await _interpreter.ExecuteAsync("step 600");
+
+        Agent[] agents = [.. _interpreter.Simulation.Agents];
+        Assert.All(agents, agent => Assert.Equal(AgentState.Arrived, agent.State));
+        Assert.Equal(destinations, agents.Select(agent => agent.Node!.Value));
+    }
+
+    [Fact]
+    public async Task The_vehicle_sent_over_the_river_bridge_is_on_the_deck_after_driving_there()
+    {
+        await LoadAsync();
+
+        await _interpreter.ExecuteAsync("step 50"); // About 690 m at 50 km/h: past the start of the bridge at x = 580 m.
+
+        AgentSnapshot vehicle = _publisher.Published[^1].Agents.Single(agent => agent.Id == 2);
+        Assert.InRange(vehicle.Position.X, 580, 660);
+        Assert.Equal(300, vehicle.Position.Y);
+        Assert.Equal(8, vehicle.Position.Z, 1);
     }
 
     private async Task<ScriptResult> LoadAsync() =>

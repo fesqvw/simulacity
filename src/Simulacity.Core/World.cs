@@ -1,3 +1,4 @@
+using Simulacity.Core.Buildings;
 using Simulacity.Core.Geometry;
 using Simulacity.Core.Land;
 using Simulacity.Core.Roads;
@@ -5,13 +6,14 @@ using Simulacity.Core.Roads;
 namespace Simulacity.Core;
 
 /// <summary>
-/// The city being simulated: its land and roads, and later its buildings. It doesn't know which
-/// simulation technique is running (decision 0008).
+/// The city being simulated: its land, roads and buildings. It doesn't know which simulation
+/// technique is running (decision 0008).
 /// </summary>
 /// <remarks>
-/// Change the world through its own methods, which keep the rules that involve both land and roads:
-/// water can only be crossed on a bridge or in a tunnel (decision 0012). <see cref="Land"/> and
-/// <see cref="Roads"/> can be changed directly, but then nothing checks those rules.
+/// Change the world through its own methods, which keep the rules that involve land, roads and
+/// buildings: water can only be crossed on a bridge or in a tunnel (decision 0012), and a building
+/// stands on dry ground with no road running through it (decision 0018). <see cref="Land"/>,
+/// <see cref="Roads"/> and <see cref="Buildings"/> can be changed directly, but then nothing checks those rules.
 /// </remarks>
 public sealed class World(LandGrid land)
 {
@@ -20,6 +22,9 @@ public sealed class World(LandGrid land)
 
     /// <summary>The road graph.</summary>
     public RoadNetwork Roads { get; } = new();
+
+    /// <summary>The buildings.</summary>
+    public BuildingRegistry Buildings { get; } = new();
 
     /// <summary>
     /// Adds a road and joins it to the roads it crosses at the same height (decision 0011). Where it
@@ -41,9 +46,82 @@ public sealed class World(LandGrid land)
                     $"Raise it more than {RoadProfile.GradeTolerance} m above the water for a bridge, " +
                     $"or lower it more than {RoadProfile.GradeTolerance} m below the bed for a tunnel.");
             }
+
+            foreach (Building building in Buildings.All.OrderBy(building => building.Id.Value))
+            {
+                if (BuildingRules.RunsThroughCellAtGround(Land, polyline, building.X, building.Y))
+                {
+                    throw new ArgumentException(
+                        $"The road would run through building {building.Id} on cell ({building.X}, {building.Y}). " +
+                        "Route it around the building, or remove the building first.");
+                }
+            }
         }
 
         return Roads.AddRoad(start, end, shape);
+    }
+
+    /// <summary>
+    /// Adds a building on one cell (decision 0018). It needs dry ground, a cell with no other
+    /// building, and no road running through the cell at ground level. A road along the cell's edge,
+    /// a bridge above it or a tunnel below it is fine.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The cell is outside the grid, or the type isn't a building type.</exception>
+    /// <exception cref="ArgumentException">
+    /// The cell is water, has a building, or has a road through it. Nothing is changed.
+    /// </exception>
+    public Building AddBuilding(BuildingType type, int x, int y)
+    {
+        if (!Enum.IsDefined(type))
+        {
+            throw new ArgumentOutOfRangeException(nameof(type), type, "That isn't a building type.");
+        }
+
+        if (!Land.Contains(x, y))
+        {
+            throw new ArgumentOutOfRangeException(null, $"The grid's cells go from (0, 0) to ({Land.Width - 1}, {Land.Height - 1}).");
+        }
+
+        if (Buildings.TryGetAt(x, y, out Building? existing))
+        {
+            throw new ArgumentException($"Cell ({x}, {y}) already has building {existing.Id}.");
+        }
+
+        if (Land[x, y] == LandType.Water)
+        {
+            throw new ArgumentException($"Cell ({x}, {y}) is water. Buildings need dry ground.");
+        }
+
+        if (BuildingRules.TryFindRoadThroughCell(Land, Roads, x, y, out SegmentId road))
+        {
+            throw new ArgumentException($"Road {road} runs through cell ({x}, {y}). Buildings can stand beside a road, not on it.");
+        }
+
+        return Buildings.Add(type, x, y);
+    }
+
+    /// <summary>Removes a building.</summary>
+    /// <returns><see langword="false"/> if there was no such building.</returns>
+    public bool RemoveBuilding(BuildingId id) => Buildings.Remove(id);
+
+    /// <summary>
+    /// Finds the road node a building opens onto: the nearest node on the ground that has a road,
+    /// measured in plan from the middle of the building's cell (decision 0018). Nothing about it is
+    /// stored, so it follows roads as they're added and removed.
+    /// </summary>
+    /// <param name="id">The building.</param>
+    /// <param name="maxDistance">How far away the node can be, in metres.</param>
+    /// <returns>The node, or <see langword="null"/> if none is that close.</returns>
+    /// <exception cref="KeyNotFoundException">There is no such building.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The distance isn't a finite number of at least 0.</exception>
+    public NodeId? AccessNodeOf(BuildingId id, double maxDistance)
+    {
+        if (!double.IsFinite(maxDistance) || maxDistance < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(maxDistance), maxDistance, "The distance must be a finite number of metres, 0 or more.");
+        }
+
+        return BuildingRules.NearestAccessNode(Land, Roads, Buildings.Get(id), maxDistance);
     }
 
     /// <summary>A segment split into stretches on the ground, on bridges and in tunnels (decision 0012).</summary>
@@ -76,7 +154,7 @@ public sealed class World(LandGrid land)
             }
         }
 
-        RevertIfRoadInWater(() =>
+        void Revert()
         {
             for (int y = south; y <= north; y++)
             {
@@ -85,7 +163,20 @@ public sealed class World(LandGrid land)
                     Land[x, y] = previous[x - west, y - south];
                 }
             }
-        });
+        }
+
+        RevertIfRoadInWater(Revert);
+        foreach (Building building in Buildings.All.OrderBy(building => building.Id.Value))
+        {
+            if (building.X >= west && building.X <= east && building.Y >= south && building.Y <= north
+                && Land[building.X, building.Y] == LandType.Water)
+            {
+                Revert();
+                throw new InvalidOperationException(
+                    $"Building {building.Id} on cell ({building.X}, {building.Y}) would then stand in water. " +
+                    "Remove the building first.");
+            }
+        }
     }
 
     /// <summary>Sets the ground elevation at a cell corner, in metres.</summary>
@@ -134,6 +225,29 @@ public sealed class World(LandGrid land)
         }
 
         RevertIfRoadInWater(Revert);
+
+        // Where the ground moves, a bridge can come down to ground level inside a building's cell.
+        // A cell only depends on its own four corners.
+        var cells = new HashSet<(int X, int Y)>();
+        foreach ((int i, int j, _) in previous)
+        {
+            foreach ((int x, int y) in (ReadOnlySpan<(int, int)>)[(i - 1, j - 1), (i, j - 1), (i - 1, j), (i, j)])
+            {
+                cells.Add((x, y));
+            }
+        }
+
+        foreach ((int x, int y) in cells.OrderBy(cell => cell.Y).ThenBy(cell => cell.X))
+        {
+            if (Buildings.TryGetAt(x, y, out Building? building)
+                && BuildingRules.TryFindRoadThroughCell(Land, Roads, x, y, out SegmentId road))
+            {
+                Revert();
+                throw new InvalidOperationException(
+                    $"Road {road} would then run at ground level through building {building.Id} on cell ({x}, {y}). " +
+                    "Remove the building, or keep the road on a bridge or in a tunnel.");
+            }
+        }
     }
 
     private void RevertIfRoadInWater(Action revert)

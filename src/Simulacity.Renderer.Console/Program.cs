@@ -55,8 +55,9 @@ internal sealed class Screen
     private const string Title = "Simulacity renderer";
     private const string Controls = "WASD or arrows: move   + -: zoom   F: fit the map   H: heights on/off   Q or Ctrl+C: exit";
 
-    // The title, the info line, the legends, the controls and the blank lines between them.
-    private const int LinesAroundMap = 9;
+    // The title, the info line, the three legends (buildings, agents, height) and the key to the characters,
+    // the controls and the blank lines between them, and the one line a console keeps free at the bottom.
+    private const int LinesAroundMap = 11;
 
     private readonly Lock _lock = new();
     private SimulationSnapshot? _snapshot;
@@ -181,16 +182,15 @@ internal sealed class Screen
 
         LandSnapshot land = _snapshot.Land;
         (double centreX, double centreY) = _view.Centre(_space.Columns, _space.Rows);
-        string info =
-            $"Tick {_snapshot.Tick}   Map {land.Width} × {land.Height} cells of {land.CellSize} m   "
-            + $"Roads: {_snapshot.Roads.Nodes.Count} nodes, {_snapshot.Roads.Segments.Count} segments   "
-            + $"View centre ({centreX:0}, {centreY:0}) m, {_view.MetresPerRow:0.##} m per row";
+        string info = InfoLine.Describe(_snapshot, centreX, centreY, _view.MetresPerRow);
         MapPicture picture = MapView.Render(_snapshot, _view, _space.Columns, _space.Rows);
 
         // Colours only make sense in a terminal. Height is shown as the background of the land (decision 0015).
         bool colour = _showHeights && !Console.IsOutputRedirected;
         HeightShading shading = HeightShading.For(land);
         (string legendText, string legendColoured) = shading.Legend();
+        (string buildingsText, string buildingsColoured) = BuildingColours.Legend();
+        (string agentsText, string agentsColoured) = AgentColours.Legend();
         var lines = new List<Line> { new(info), new(string.Empty) };
         for (int row = 0; row < picture.Rows.Count; row++)
         {
@@ -199,6 +199,8 @@ internal sealed class Screen
 
         lines.Add(new Line(string.Empty));
         lines.Add(new Line(MapView.Legend));
+        lines.Add(new Line(buildingsText, colour ? buildingsColoured : null));
+        lines.Add(new Line(agentsText, colour ? agentsColoured : null));
         lines.Add(_showHeights ? new Line(legendText, colour ? legendColoured : null) : new Line("Height: hidden (press H)"));
         lines.Add(new Line(Controls));
         Write(lines);

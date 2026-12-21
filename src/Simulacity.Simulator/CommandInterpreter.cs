@@ -2,6 +2,8 @@ using System.Globalization;
 using System.Text;
 using Simulacity.Contracts;
 using Simulacity.Core;
+using Simulacity.Core.Agents;
+using Simulacity.Core.Buildings;
 using Simulacity.Core.Geometry;
 using Simulacity.Core.Land;
 using Simulacity.Core.Roads;
@@ -24,14 +26,23 @@ public readonly record struct ScriptResult(bool Succeeded, int Commands, string 
 /// Runs the simulator's commands (decision 0004). This is the only place the simulation changes,
 /// and every change is published to the renderers.
 /// </summary>
-public sealed class CommandInterpreter(Simulation simulation, IStatePublisher publisher)
+/// <param name="simulation">The simulation to run.</param>
+/// <param name="publisher">Where the state is sent after every change.</param>
+/// <param name="delay">
+/// How <c>run</c> waits between frames. It defaults to <see cref="Task.Delay(TimeSpan, CancellationToken)"/>;
+/// tests pass one that returns at once.
+/// </param>
+public sealed class CommandInterpreter(
+    Simulation simulation, IStatePublisher publisher, Func<TimeSpan, CancellationToken, Task>? delay = null)
 {
     /// <summary>The help text listing the available commands.</summary>
     public const string HelpText =
         """
         Commands:
-          step [n]                     advance the simulation by n steps (default 1)
-          status                       show the current state
+          step [n]                     advance the simulation by n steps of 1 s each (default 1)
+          run <seconds> [speed]        run for that many simulated seconds in real time, or
+                                       speed times faster (default 1). Ctrl+C stops it
+          status                      show the current state
           new <width> <height> [cell]  start an empty map of width × height cells
                                        (cell size in metres, default 10)
           load <file>                  run the commands in a map script
@@ -42,6 +53,17 @@ public sealed class CommandInterpreter(Simulation simulation, IStatePublisher pu
                                        there or add one. It joins roads it crosses at the same height
           remove <segment>             remove a road segment (its nodes stay)
           roads                        list the road nodes and segments
+          building <type> <x> <y>      add a residential, commercial or industrial building
+                                       on a land cell
+          remove-building <building>   remove a building
+          buildings                    list the buildings
+          agent <person|vehicle> <node>
+                                       put an agent on a road node: n1, or a point x,y[,z]
+          agents                       list the agents, what they are doing and where
+          send <agent> <node>          send an agent to a road node by the shortest route
+          commuters [on|off]           send residents from homes to jobs and back each day, or
+                                       show the statistics (a day is 24 simulated minutes,
+                                       and starts at 06:00)
           land <type> <x> <y> [<x2> <y2>]
                                        set a land cell, or a rectangle of cells, to ground or water
           height <i> <j> [<i2> <j2>] <z>
@@ -55,12 +77,19 @@ public sealed class CommandInterpreter(Simulation simulation, IStatePublisher pu
 
         Water can only be crossed on a bridge or in a tunnel: a road more than 1 m above
         or below the ground or water. Roads become bridges and tunnels by their height.
-        Nodes are written n1, n2…, and segments s1, s2… (the letter is optional).
+        A building takes one cell of dry ground, and no road can run through it at ground level.
+        Agents move along roads, one second of simulated time per step, and pass through each other.
+        Nodes are written n1, n2…, segments s1, s2…, buildings b1, b2… and agents a1, a2… (the letter is optional).
+        An agent command can name a node by its position instead, as x,y[,z], where a node already is.
+        'run' only works when typed, not in a map script. Map scripts shouldn't 'step' either, so the city starts at tick 0.
         Land cells and corners are counted from 0 at the south-west corner of the map.
         In a map script, each line is a command, and everything after # is a comment.
         """;
 
     private const int MaxScriptDepth = 8;
+    private const double MaxRunSeconds = 86400;
+    private const double MaxRunSpeed = 1000;
+    private const double FrameSeconds = 0.1; // How often 'run' sends a frame at the most, in real time.
 
     private int _scriptDepth;
 
@@ -73,6 +102,13 @@ public sealed class CommandInterpreter(Simulation simulation, IStatePublisher pu
     public async Task<CommandResult> ExecuteAsync(string line, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(line);
+
+        // 'run' waits between steps, so it's the one command that can't be run by the synchronous Execute.
+        string[] words = Words(line);
+        if (words.Length > 0 && words[0].Equals("run", StringComparison.OrdinalIgnoreCase))
+        {
+            return await RunAsync(words[1..], cancellationToken).ConfigureAwait(false);
+        }
 
         (Outcome outcome, bool quit) = Execute(line);
         if (outcome.Changed)
@@ -111,8 +147,7 @@ public sealed class CommandInterpreter(Simulation simulation, IStatePublisher pu
 
     private (Outcome Outcome, bool Quit) Execute(string line)
     {
-        int comment = line.IndexOf('#', StringComparison.Ordinal);
-        string[] words = (comment >= 0 ? line[..comment] : line).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        string[] words = Words(line);
         if (words.Length == 0)
         {
             return (Ok(string.Empty), false);
@@ -124,6 +159,7 @@ public sealed class CommandInterpreter(Simulation simulation, IStatePublisher pu
         Outcome outcome = command switch
         {
             "step" => Step(arguments),
+            "run" => Fail("'run' only works when typed at the prompt, not in a map script."),
             "status" => Ok(Status()),
             "new" => NewMap(arguments),
             "load" => Load(arguments),
@@ -131,6 +167,13 @@ public sealed class CommandInterpreter(Simulation simulation, IStatePublisher pu
             "road" => AddRoad(arguments),
             "remove" => RemoveRoad(arguments),
             "roads" => Ok(ListRoads()),
+            "building" => AddBuilding(arguments),
+            "remove-building" => RemoveBuilding(arguments),
+            "buildings" => Ok(ListBuildings()),
+            "agent" => AddAgent(arguments),
+            "agents" => Ok(ListAgents()),
+            "send" => SendAgent(arguments),
+            "commuters" => Commuters(arguments),
             "land" => PaintLand(arguments),
             "height" => SetHeight(arguments),
             "hill" => RaiseHill(arguments),
@@ -201,7 +244,64 @@ public sealed class CommandInterpreter(Simulation simulation, IStatePublisher pu
         return Ok(Status(), changed: true);
     }
 
-    private string Status() => $"Tick {Simulation.Tick}";
+    /// <summary>
+    /// Steps for a number of simulated seconds, at a speed relative to real time (decision 0019). It
+    /// publishes a frame after every few steps, never more than about ten times a second, and once at the end.
+    /// Cancelling the token stops it early, which is not a failure.
+    /// </summary>
+    private async Task<CommandResult> RunAsync(string[] arguments, CancellationToken cancellationToken)
+    {
+        double speed = 1;
+        if (arguments.Length is < 1 or > 2
+            || !TryParseNumber(arguments[0], out double seconds)
+            || seconds is <= 0 or > MaxRunSeconds
+            || (arguments.Length == 2 && (!TryParseNumber(arguments[1], out speed) || speed is <= 0 or > MaxRunSpeed)))
+        {
+            return new CommandResult(
+                $"Usage: run <seconds> [speed], with up to {MaxRunSeconds} seconds of simulated time and a speed above 0 and up to {MaxRunSpeed}.",
+                Succeeded: false);
+        }
+
+        long ticks = (long)Math.Ceiling(seconds / Simulation.TickSeconds);
+        long perFrame = Math.Max(1, (long)Math.Round(speed * FrameSeconds / Simulation.TickSeconds));
+        TimeSpan frameTime = TimeSpan.FromSeconds(perFrame * Simulation.TickSeconds / speed);
+        Func<TimeSpan, CancellationToken, Task> wait = delay ?? Task.Delay;
+        long start = Simulation.Tick;
+        bool stopped = false;
+
+        try
+        {
+            for (long done = 0; done < ticks;)
+            {
+                long frame = Math.Min(perFrame, ticks - done);
+                for (long i = 0; i < frame; i++)
+                {
+                    Simulation.Step();
+                }
+
+                done += frame;
+                await PublishAsync(cancellationToken).ConfigureAwait(false);
+                if (done < ticks)
+                {
+                    await wait(frameTime, cancellationToken).ConfigureAwait(false);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            stopped = true;
+            await PublishAsync(CancellationToken.None).ConfigureAwait(false); // Whatever was stepped but not yet sent.
+        }
+
+        double simulated = (Simulation.Tick - start) * Simulation.TickSeconds;
+        return new CommandResult($"{(stopped ? "Stopped after" : "Ran")} {Format(simulated)} s of simulated time. {Status()}");
+    }
+
+    private string Status()
+    {
+        int agents = Simulation.Agents.Count;
+        return $"Tick {Simulation.Tick} ({Format(Simulation.ElapsedSeconds)} s), {agents} {(agents == 1 ? "agent" : "agents")}";
+    }
 
     private Outcome NewMap(string[] arguments)
     {
@@ -269,8 +369,56 @@ public sealed class CommandInterpreter(Simulation simulation, IStatePublisher pu
             return Fail($"({Format(x)}, {Format(y)}) is off the map, so there is no ground height there. Give a z.");
         }
 
-        RoadNode node = World.Roads.AddNode(new Point3(x, y, z));
+        var position = new Point3(x, y, z);
+        if (World.Roads.TryFindNode(position, out RoadNode? existing))
+        {
+            return Fail($"Node {existing.Id} is already at {FormatPoint(existing.Position)}. Two nodes in the same place can't be joined by a road (decision 0016).");
+        }
+
+        RoadNode node = World.Roads.AddNode(position);
         return Ok($"Added node {node.Id} at {FormatPoint(node.Position)}.", changed: true);
+    }
+
+    private Outcome Commuters(string[] arguments)
+    {
+        const string usage = "Usage: commuters [on|off]. With no argument it shows the statistics.";
+        if (arguments.Length > 1)
+        {
+            return Fail(usage);
+        }
+
+        string mode = arguments.Length == 0 ? "show" : arguments[0].ToLowerInvariant();
+        switch (mode)
+        {
+            case "on":
+                Simulation.EnableCommuters();
+                return Ok($"Commuters are on. {DescribeCommuters()}", changed: true);
+            case "off":
+                if (Simulation.Commuters is null)
+                {
+                    return Ok("Commuters were already off.");
+                }
+
+                Simulation.DisableCommuters();
+                return Ok("Commuters are off.", changed: true);
+            case "show":
+                return Ok(DescribeCommuters());
+            default:
+                return Fail(usage);
+        }
+    }
+
+    private string DescribeCommuters()
+    {
+        if (Simulation.Commuters is not { } system)
+        {
+            return "Commuters are off. Type 'commuters on' to send residents to work and back.";
+        }
+
+        Core.Demand.CommuterStatistics s = system.Statistics;
+        return $"Day {s.Day}, {Format(s.TimeOfDayHours)} h. Residents {s.Residents}: {s.Employed} employed, {s.Unemployed} unemployed " +
+               $"({s.UnconnectedResidents} not on a road). Jobs {s.Jobs}, {s.Vacancies} vacant. " +
+               $"{s.Commuters} commuter groups: {s.AtHome} at home, {s.AtWork} at work, {s.Travelling} travelling.";
     }
 
     private Outcome AddRoad(string[] arguments)
@@ -432,6 +580,188 @@ public sealed class CommandInterpreter(Simulation simulation, IStatePublisher pu
         }
 
         return text.ToString();
+    }
+
+    private Outcome AddBuilding(string[] arguments)
+    {
+        const string usage = "Usage: building <residential|commercial|industrial> <x> <y>, where x and y are cell numbers.";
+        if (arguments.Length != 3
+            || !Enum.TryParse(arguments[0], ignoreCase: true, out BuildingType type)
+            || !Enum.IsDefined(type)
+            || int.TryParse(arguments[0], out _)
+            || !TryParseInt(arguments[1], out int x)
+            || !TryParseInt(arguments[2], out int y))
+        {
+            return Fail(usage);
+        }
+
+        LandGrid land = World.Land;
+        if (!land.Contains(x, y))
+        {
+            return Fail($"The map's cells go from (0, 0) to ({land.Width - 1}, {land.Height - 1}).");
+        }
+
+        try
+        {
+            Building building = World.AddBuilding(type, x, y);
+            return Ok($"Added {type.ToString().ToLowerInvariant()} building {building.Id} on cell ({x}, {y}).", changed: true);
+        }
+        catch (ArgumentException exception)
+        {
+            return Fail(exception.Message);
+        }
+    }
+
+    private Outcome RemoveBuilding(string[] arguments)
+    {
+        if (arguments.Length != 1 || !TryParseId(arguments[0], 'b', out int value))
+        {
+            return Fail("Usage: remove-building <building>, such as remove-building b1.");
+        }
+
+        var id = new BuildingId(value);
+        return World.RemoveBuilding(id)
+            ? Ok($"Removed building {id}.", changed: true)
+            : Fail($"There is no building {id}. Type 'buildings' to list them.");
+    }
+
+    private string ListBuildings()
+    {
+        BuildingRegistry buildings = World.Buildings;
+        if (buildings.Count == 0)
+        {
+            return "There are no buildings yet. Add one with 'building'.";
+        }
+
+        var text = new StringBuilder();
+        text.Append(CultureInfo.InvariantCulture, $"Buildings ({buildings.Count}):");
+        foreach (Building building in buildings.All.OrderBy(building => building.Id.Value))
+        {
+            text.AppendLine().Append(
+                CultureInfo.InvariantCulture,
+                $"  {building.Id} {building.Type.ToString().ToLowerInvariant()} on cell ({building.X}, {building.Y}), {Describe(building)}");
+        }
+
+        return text.ToString();
+    }
+
+    private static string Describe(Building building) =>
+        building.Residents > 0 ? $"{building.Residents} residents" : $"{building.Jobs} jobs";
+
+    private Outcome AddAgent(string[] arguments)
+    {
+        const string usage = "Usage: agent <person|vehicle> <node>, where the node is such as n1, or a point x,y[,z] where a node is.";
+        if (arguments.Length != 2
+            || !Enum.TryParse(arguments[0], ignoreCase: true, out AgentKind kind)
+            || !Enum.IsDefined(kind)
+            || int.TryParse(arguments[0], out _))
+        {
+            return Fail(usage);
+        }
+
+        if (FindNode(arguments[1], out NodeId at) is { } failure)
+        {
+            return failure;
+        }
+
+        Agent agent = Simulation.AddAgent(kind, at);
+        return Ok($"Added {KindName(agent)} agent {agent.Id} at node {at}.", changed: true);
+    }
+
+    private Outcome SendAgent(string[] arguments)
+    {
+        if (arguments.Length != 2 || !TryParseId(arguments[0], 'a', out int value))
+        {
+            return Fail("Usage: send <agent> <node>, such as send a1 n3, or a point x,y[,z] where a node is.");
+        }
+
+        var id = new AgentId(value);
+        Agent? agent = Simulation.Agents.FirstOrDefault(candidate => candidate.Id == id);
+        if (agent is null)
+        {
+            return Fail($"There is no agent {id}. Type 'agents' to list them.");
+        }
+
+        if (FindNode(arguments[1], out NodeId destination) is { } failure)
+        {
+            return failure;
+        }
+
+        if (!Simulation.SendAgent(agent, destination))
+        {
+            return Fail($"There is no road route for {id} to {destination}.");
+        }
+
+        return Ok(
+            agent.State == AgentState.Travelling
+                ? $"Sent {KindName(agent)} {id} to node {destination}, {Format(agent.Route!.TotalLength)} m by road."
+                : $"Agent {id} is already at node {destination}.",
+            changed: true);
+    }
+
+    private string ListAgents()
+    {
+        IReadOnlyList<Agent> agents = Simulation.Agents;
+        if (agents.Count == 0)
+        {
+            return "There are no agents yet. Add one with 'agent'.";
+        }
+
+        var text = new StringBuilder();
+        text.Append(CultureInfo.InvariantCulture, $"Agents ({agents.Count}):");
+        foreach (Agent agent in agents.OrderBy(agent => agent.Id.Value))
+        {
+            text.AppendLine().Append(CultureInfo.InvariantCulture, $"  {agent.Id} {KindName(agent)} {DescribeActivity(agent)}");
+        }
+
+        return text.ToString();
+    }
+
+    private static string DescribeActivity(Agent agent) => agent.State switch
+    {
+        AgentState.Travelling =>
+            $"travelling to node {agent.Destination}, {Format(agent.Progress)} of {Format(agent.Route!.TotalLength)} m, now at {FormatPoint(agent.Position)}",
+        AgentState.Arrived when agent.Node is { } node => $"arrived at node {node}",
+        _ when agent.Node is { } node => $"idle at node {node}",
+        _ => $"idle off the roads at {FormatPoint(agent.Position)}",
+    };
+
+    private static string KindName(Agent agent) => agent.Kind.ToString().ToLowerInvariant();
+
+    /// <summary>Finds the node an agent command names: a node ID, or a point where a node already is. It never adds nodes.</summary>
+    /// <returns>A failure, or null if the node was found.</returns>
+    private Outcome? FindNode(string text, out NodeId id)
+    {
+        id = default;
+        if (!text.Contains(',', StringComparison.Ordinal))
+        {
+            if (!TryParseId(text, 'n', out int value))
+            {
+                return Fail($"'{text}' isn't a node or a point. Write nodes as n1, and points as x,y or x,y,z.");
+            }
+
+            id = new NodeId(value);
+            return World.Roads.ContainsNode(id) ? null : Fail($"There is no node {id}. Type 'roads' to list them.");
+        }
+
+        if (!TryParsePoint(text, out Point3 point, out string? error))
+        {
+            return Fail(error);
+        }
+
+        if (!World.Roads.TryFindNode(point, out RoadNode? node))
+        {
+            return Fail($"There is no road node at {FormatPoint(point)}. Type 'roads' to list them.");
+        }
+
+        id = node.Id;
+        return null;
+    }
+
+    private static string[] Words(string line)
+    {
+        int comment = line.IndexOf('#', StringComparison.Ordinal);
+        return (comment >= 0 ? line[..comment] : line).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
     }
 
     private Outcome PaintLand(string[] arguments)

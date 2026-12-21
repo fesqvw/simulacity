@@ -1,5 +1,7 @@
 using Simulacity.Contracts;
 using Simulacity.Core;
+using Simulacity.Core.Agents;
+using Simulacity.Core.Buildings;
 using Simulacity.Core.Geometry;
 using Simulacity.Core.Land;
 using Simulacity.Core.Roads;
@@ -24,6 +26,81 @@ public class SnapshotBuilderTests
         Assert.Equal(12, snapshot.Land.CornerElevations.Count);
         Assert.Empty(snapshot.Roads.Nodes);
         Assert.Empty(snapshot.Roads.Segments);
+        Assert.Empty(snapshot.Buildings);
+    }
+
+    [Fact]
+    public void An_empty_world_has_no_agents_and_ticks_of_the_simulations_length()
+    {
+        SimulationSnapshot snapshot = SnapshotBuilder.From(_simulation);
+
+        Assert.Empty(snapshot.Agents);
+        Assert.Equal(Simulation.TickSeconds, snapshot.TickSeconds);
+    }
+
+    [Fact]
+    public void Agents_are_sent_with_their_kind_position_heading_and_state_sorted_by_id()
+    {
+        RoadNetwork roads = _simulation.World.Roads;
+        NodeId west = roads.AddNode(new Point3(0, 0, 0)).Id;
+        NodeId east = roads.AddNode(new Point3(20, 0, 0)).Id;
+        NodeId north = roads.AddNode(new Point3(20, 20, 0)).Id;
+        roads.AddSegment(west, east);
+        roads.AddSegment(east, north);
+        Agent person = _simulation.AddAgent(AgentKind.Person, west, speed: 5);
+        Agent vehicle = _simulation.AddAgent(AgentKind.Vehicle, west, speed: 10);
+        Agent waiting = _simulation.AddAgent(AgentKind.Person, east);
+        Assert.True(_simulation.SendAgent(person, north));
+        Assert.True(_simulation.SendAgent(vehicle, east));
+        _simulation.Step();
+        _simulation.Step(); // The vehicle has arrived at 20 m; the person has walked 10 m.
+
+        SimulationSnapshot snapshot = SnapshotBuilder.From(_simulation);
+
+        Assert.Equal(
+            [
+                new AgentSnapshot(person.Id.Value, AgentSnapshotKind.Person, new Position(10, 0, 0), 0, AgentSnapshotState.Travelling),
+                new AgentSnapshot(vehicle.Id.Value, AgentSnapshotKind.Vehicle, new Position(20, 0, 0), 0, AgentSnapshotState.Arrived),
+                new AgentSnapshot(waiting.Id.Value, AgentSnapshotKind.Person, new Position(20, 0, 0), 0, AgentSnapshotState.Idle),
+            ],
+            snapshot.Agents);
+        Assert.Equal(2, snapshot.Tick);
+    }
+
+    [Fact]
+    public void An_agent_heading_north_is_sent_with_a_heading_of_a_quarter_turn()
+    {
+        RoadNetwork roads = _simulation.World.Roads;
+        NodeId south = roads.AddNode(new Point3(5, 0, 0)).Id;
+        NodeId north = roads.AddNode(new Point3(5, 20, 0)).Id;
+        roads.AddSegment(south, north);
+        Agent agent = _simulation.AddAgent(AgentKind.Person, south, speed: 5);
+        Assert.True(_simulation.SendAgent(agent, north));
+        _simulation.Step();
+
+        AgentSnapshot sent = Assert.Single(SnapshotBuilder.From(_simulation).Agents);
+
+        Assert.Equal(new Position(5, 5, 0), sent.Position);
+        Assert.Equal(Math.PI / 2, sent.Heading, 9);
+    }
+
+    [Fact]
+    public void Buildings_are_sent_with_their_kind_and_cell_sorted_by_id()
+    {
+        World world = _simulation.World;
+        Building removed = world.AddBuilding(BuildingType.Industrial, 0, 0);
+        world.AddBuilding(BuildingType.Commercial, 2, 1);
+        world.AddBuilding(BuildingType.Residential, 1, 0);
+        world.RemoveBuilding(removed.Id);
+        world.AddBuilding(BuildingType.Industrial, 0, 0);
+
+        Assert.Equal(
+            [
+                new BuildingSnapshot(2, BuildingKind.Commercial, 2, 1),
+                new BuildingSnapshot(3, BuildingKind.Residential, 1, 0),
+                new BuildingSnapshot(4, BuildingKind.Industrial, 0, 0),
+            ],
+            SnapshotBuilder.From(_simulation).Buildings);
     }
 
     [Fact]
@@ -114,5 +191,8 @@ public class SnapshotBuilderTests
 
         Assert.Equal(LandKind.Ground, before.Land.Cells[0]);
         Assert.Empty(before.Roads.Nodes);
+
+        _simulation.World.AddBuilding(BuildingType.Residential, 1, 1);
+        Assert.Empty(before.Buildings);
     }
 }
