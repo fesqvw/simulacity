@@ -105,6 +105,19 @@ public sealed class Agent
         ? route.Steps.Take(StepIndex).Sum(step => step.Length) + DistanceOnStep
         : 0;
 
+    /// <summary>
+    /// How fast the agent actually travelled in the last step, in metres per second: the distance it
+    /// moved divided by the step's length. Zero when it was held up completely, and for an agent that
+    /// isn't travelling (decision 0021).
+    /// </summary>
+    public double CurrentSpeed { get; internal set; }
+
+    /// <summary>
+    /// Whether, in the last step, a vehicle ahead kept the agent from travelling as far as it wanted
+    /// to (decision 0021). Always <see langword="false"/> for people, and for an agent that isn't travelling.
+    /// </summary>
+    public bool IsBlocked { get; internal set; }
+
     /// <summary>Where the agent is, in world coordinates.</summary>
     public Point3 Position { get; internal set; }
 
