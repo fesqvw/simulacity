@@ -30,3 +30,6 @@ Don't edit an accepted decision to change it. Write a new record and set the old
 | [0013](0013-map-scripts.md) | Maps are command scripts, and the simulator starts with a starting map | Accepted |
 | [0014](0014-renderer-view-controls.md) | The renderer can move its view around the map | Accepted |
 | [0015](0015-height-as-colour.md) | The console renderer shows height as colour bands | Accepted |
+| [0016](0016-road-index-and-self-crossings.md) | A spatial index for roads, roads that cross themselves, and nodes in the same place | Accepted |
+| [0017](0017-routing-and-agents.md) | Routing over the road graph, and agents behind a minimal simulation-technique interface | Accepted |
+| [0018](0018-buildings.md) | Buildings take one cell, stay off water and roads, and are drawn as letters | Accepted |

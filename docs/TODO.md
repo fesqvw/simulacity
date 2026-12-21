@@ -24,15 +24,24 @@
 - [x] Make the world 3D: z elevation on every point, and a terrain heightmap on the land grid ([0009](decisions/0009-3d-world.md))
 - [x] Decide what happens when a road runs over water at ground level: it is refused, and water is crossed on bridges or in tunnels, worked out from height ([0012](decisions/0012-bridges-and-tunnels-from-height.md))
 - [x] Split segments where a new road crosses an existing one at the same height. Roads at different heights pass over or under each other ([0011](decisions/0011-roads-meet-at-crossings.md))
-- [ ] Add a spatial index for road pieces, so adding a road doesn't check every segment (0011)
-- [ ] Handle a road that crosses itself, and decide whether two nodes in the same place should be merged (0011)
+- [x] Add a spatial index for road pieces, so adding a road doesn't check every segment ([0016](decisions/0016-road-index-and-self-crossings.md))
+- [x] Handle a road that crosses itself, and decide whether two nodes in the same place should be merged: they aren't merged, the road is refused (0016)
+- [ ] Make the simulator's `node` command refuse to add a node where one already is (0016)
 - [x] Render the map: land, roads, bridges, tunnels and nodes, top-down and scaled to fit the console (`MapView`)
 
 ## Later
 
-- [ ] Buildings: residential, industrial, commercial
+- [x] Buildings: residential, industrial, commercial ([0018](decisions/0018-buildings.md))
+- [ ] Larger building footprints (a width and height in cells) (0018)
+- [ ] Access to any point on a road, not just to nodes, for routing (0018)
+- [ ] Tune building capacities once there is an economy (0018)
+- [ ] Use the spatial index (0016) for the building-vs-road checks (0018)
 - [ ] Transport: foot, car, then public transport (bus, tram, train, subway)
-- [ ] Entities moving through the network
+- [x] Routing and agents in Core: shortest-path routes, agents moving along routes, fixed 1 s tick ([0017](decisions/0017-routing-and-agents.md))
+- [ ] Spatial index for `FindNearestNode` and routing (0016, 0017)
+- [ ] Make agents on a split segment stay on their piece instead of snapping to the nearer end (0017)
+- [ ] Per-kind road access and speed limits in routing cost, people versus vehicles (0017)
+- [ ] Use the spatial grid for land and height checks on roads (0012, 0016)
 - [x] Bridges and tunnels: only derived from road height against terrain, never stored ([0012](decisions/0012-bridges-and-tunnels-from-height.md))
 - [ ] Bridge clearance and maximum road slope, once building has a cost (0012)
 - [ ] Spline road segments for smooth curves, as a second segment shape alongside polylines ([0009](decisions/0009-3d-world.md))
