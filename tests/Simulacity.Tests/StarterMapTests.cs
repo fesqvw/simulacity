@@ -31,6 +31,25 @@ public class StarterMapTests
     }
 
     [Fact]
+    public async Task The_starting_map_turns_commuters_on_and_residents_reach_their_jobs()
+    {
+        await LoadAsync();
+        Simulation simulation = _interpreter.Simulation;
+
+        Assert.NotNull(simulation.Commuters);
+        Assert.True(simulation.Commuters.Statistics.Employed > 0);
+
+        int mostTravelling = 0;
+        for (int tick = 0; tick < 400; tick++)
+        {
+            simulation.Step();
+            mostTravelling = Math.Max(mostTravelling, simulation.Commuters.Statistics.Travelling);
+        }
+
+        Assert.True(mostTravelling > 0, "No commuter ever left home in the first 400 steps.");
+    }
+
+    [Fact]
     public async Task The_starting_map_has_water_hills_junctions_bridges_and_tunnels()
     {
         await LoadAsync();

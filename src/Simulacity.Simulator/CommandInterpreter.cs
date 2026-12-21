@@ -61,6 +61,9 @@ public sealed class CommandInterpreter(
                                        put an agent on a road node: n1, or a point x,y[,z]
           agents                       list the agents, what they are doing and where
           send <agent> <node>          send an agent to a road node by the shortest route
+          commuters [on|off]           send residents from homes to jobs and back each day, or
+                                       show the statistics (a day is 24 simulated minutes,
+                                       and starts at 06:00)
           land <type> <x> <y> [<x2> <y2>]
                                        set a land cell, or a rectangle of cells, to ground or water
           height <i> <j> [<i2> <j2>] <z>
@@ -170,6 +173,7 @@ public sealed class CommandInterpreter(
             "agent" => AddAgent(arguments),
             "agents" => Ok(ListAgents()),
             "send" => SendAgent(arguments),
+            "commuters" => Commuters(arguments),
             "land" => PaintLand(arguments),
             "height" => SetHeight(arguments),
             "hill" => RaiseHill(arguments),
@@ -365,8 +369,56 @@ public sealed class CommandInterpreter(
             return Fail($"({Format(x)}, {Format(y)}) is off the map, so there is no ground height there. Give a z.");
         }
 
-        RoadNode node = World.Roads.AddNode(new Point3(x, y, z));
+        var position = new Point3(x, y, z);
+        if (World.Roads.TryFindNode(position, out RoadNode? existing))
+        {
+            return Fail($"Node {existing.Id} is already at {FormatPoint(existing.Position)}. Two nodes in the same place can't be joined by a road (decision 0016).");
+        }
+
+        RoadNode node = World.Roads.AddNode(position);
         return Ok($"Added node {node.Id} at {FormatPoint(node.Position)}.", changed: true);
+    }
+
+    private Outcome Commuters(string[] arguments)
+    {
+        const string usage = "Usage: commuters [on|off]. With no argument it shows the statistics.";
+        if (arguments.Length > 1)
+        {
+            return Fail(usage);
+        }
+
+        string mode = arguments.Length == 0 ? "show" : arguments[0].ToLowerInvariant();
+        switch (mode)
+        {
+            case "on":
+                Simulation.EnableCommuters();
+                return Ok($"Commuters are on. {DescribeCommuters()}", changed: true);
+            case "off":
+                if (Simulation.Commuters is null)
+                {
+                    return Ok("Commuters were already off.");
+                }
+
+                Simulation.DisableCommuters();
+                return Ok("Commuters are off.", changed: true);
+            case "show":
+                return Ok(DescribeCommuters());
+            default:
+                return Fail(usage);
+        }
+    }
+
+    private string DescribeCommuters()
+    {
+        if (Simulation.Commuters is not { } system)
+        {
+            return "Commuters are off. Type 'commuters on' to send residents to work and back.";
+        }
+
+        Core.Demand.CommuterStatistics s = system.Statistics;
+        return $"Day {s.Day}, {Format(s.TimeOfDayHours)} h. Residents {s.Residents}: {s.Employed} employed, {s.Unemployed} unemployed " +
+               $"({s.UnconnectedResidents} not on a road). Jobs {s.Jobs}, {s.Vacancies} vacant. " +
+               $"{s.Commuters} commuter groups: {s.AtHome} at home, {s.AtWork} at work, {s.Travelling} travelling.";
     }
 
     private Outcome AddRoad(string[] arguments)

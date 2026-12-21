@@ -26,7 +26,7 @@
 - [x] Split segments where a new road crosses an existing one at the same height. Roads at different heights pass over or under each other ([0011](decisions/0011-roads-meet-at-crossings.md))
 - [x] Add a spatial index for road pieces, so adding a road doesn't check every segment ([0016](decisions/0016-road-index-and-self-crossings.md))
 - [x] Handle a road that crosses itself, and decide whether two nodes in the same place should be merged: they aren't merged, the road is refused (0016)
-- [ ] Make the simulator's `node` command refuse to add a node where one already is (0016)
+- [x] Make the simulator's `node` command refuse to add a node where one already is (0016)
 - [x] Render the map: land, roads, bridges, tunnels and nodes, top-down and scaled to fit the console (`MapView`)
 
 ## Later
@@ -39,6 +39,10 @@
 - [ ] Transport: foot, car, then public transport (bus, tram, train, subway)
 - [x] Routing and agents in Core: shortest-path routes, agents moving along routes, fixed 1 s tick ([0017](decisions/0017-routing-and-agents.md))
 - [x] Show agents: in the snapshot, with `agent`, `agents`, `send`, `step` and `run` commands, drawn by the renderer ([0019](decisions/0019-agents-in-snapshot-and-commands.md))
+- [x] Commuters: residents are assigned to jobs and travel between home and work on a daily schedule, with a `commuters` command, on in the starting map ([0020](decisions/0020-commuters.md))
+- [ ] Optimal home-to-job assignment (min-cost flow), a world change counter instead of the per-tick fingerprint, and a spatial index for access nodes (0020)
+- [ ] Show only travelling agents and the time of day in the renderer, and mark homes and workplaces busy or empty (0020)
+- [ ] Shopping, school and other trip purposes, and population growth tied to housing and jobs (0020)
 - [ ] Agents avoid each other, with queueing and speed limits (0017, 0019)
 - [ ] Move `run` off the blocking command loop if the simulator needs to take commands while running (0019)
 - [ ] Send agent positions alone between full snapshots once agent counts are large (0019)
