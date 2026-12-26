@@ -24,6 +24,10 @@ internal sealed class SegmentGrid
     private const int MaxDepth = 24;
     private const double MaxCoordinate = 1e9;
 
+    // A piece longer than this many cells isn't listed cell by cell, as that costs time and memory in
+    // proportion to its length. It goes in the "everywhere" list instead.
+    private const int MaxCellsAcross = 4096;
+
     private readonly double _cellSize;
     private readonly Dictionary<long, List<SegmentId>> _cells = [];
     private readonly Dictionary<SegmentId, long[]> _cellsOf = [];
@@ -115,7 +119,8 @@ internal sealed class SegmentGrid
         double minX = Math.Min(a.X, b.X) - Margin, maxX = Math.Max(a.X, b.X) + Margin;
         double minY = Math.Min(a.Y, b.Y) - Margin, maxY = Math.Max(a.Y, b.Y) + Margin;
         if (Math.Abs(minX) > MaxCoordinate || Math.Abs(maxX) > MaxCoordinate
-            || Math.Abs(minY) > MaxCoordinate || Math.Abs(maxY) > MaxCoordinate)
+            || Math.Abs(minY) > MaxCoordinate || Math.Abs(maxY) > MaxCoordinate
+            || (depth == 0 && (maxX - minX) + (maxY - minY) > MaxCellsAcross * _cellSize))
         {
             return false;
         }

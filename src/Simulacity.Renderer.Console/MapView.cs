@@ -355,17 +355,56 @@ public static class MapView
             return first > last ? (1, 0) : ((int)first, (int)last);
         }
 
-        /// <summary>Draws a straight piece of road, one step per character it crosses.</summary>
+        /// <summary>
+        /// Draws a straight piece of road, one step per character it crosses. Only the part that is in
+        /// view and on the map is walked, so a long road costs no more than a screen's width.
+        /// </summary>
         private void DrawLine(Position from, Position to, char symbol, int layer)
         {
-            double columnsAcross = Math.Abs(to.X - from.X) / _view.MetresPerColumn;
-            double rowsAcross = Math.Abs(to.Y - from.Y) / _view.MetresPerRow;
+            double first = 0, last = 1;
+            double west = Math.Max(0, _view.West);
+            double east = Math.Min(_mapWidth, _view.West + (_columns * _view.MetresPerColumn));
+            double south = Math.Max(0, _view.North - (_rows * _view.MetresPerRow));
+            double north = Math.Min(_mapHeight, _view.North);
+            if (!Clip(from.X, to.X - from.X, west, east, ref first, ref last)
+                || !Clip(from.Y, to.Y - from.Y, south, north, ref first, ref last))
+            {
+                return;
+            }
+
+            double columnsAcross = Math.Abs(to.X - from.X) * (last - first) / _view.MetresPerColumn;
+            double rowsAcross = Math.Abs(to.Y - from.Y) * (last - first) / _view.MetresPerRow;
             int steps = Math.Max(1, (int)Math.Ceiling(Math.Max(columnsAcross, rowsAcross) * 2));
             for (int step = 0; step <= steps; step++)
             {
-                double t = (double)step / steps;
-                Plot(Lerp(from.X, to.X, t), Lerp(from.Y, to.Y, t), symbol, layer);
+                double t = first + ((last - first) * step / steps);
+
+                // Rounding must not put a point clipped to the map's edge just off it.
+                Plot(
+                    Math.Clamp(Lerp(from.X, to.X, t), west, east),
+                    Math.Clamp(Lerp(from.Y, to.Y, t), south, north),
+                    symbol,
+                    layer);
             }
+        }
+
+        /// <summary>Narrows a range of t to where <c>from + t × change</c> is between two bounds.</summary>
+        private static bool Clip(double from, double change, double min, double max, ref double first, ref double last)
+        {
+            if (min > max)
+            {
+                return false;
+            }
+
+            if (change == 0)
+            {
+                return from >= min && from <= max;
+            }
+
+            double one = (min - from) / change, other = (max - from) / change;
+            first = Math.Max(first, Math.Min(one, other));
+            last = Math.Min(last, Math.Max(one, other));
+            return first <= last;
         }
 
         public void Plot(double x, double y, char symbol, int layer)

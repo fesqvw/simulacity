@@ -96,19 +96,34 @@ public sealed class RoadNetwork
     /// segments are replaced by new ones with new IDs.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// Where the road crosses or touches itself, a node is added there and the road is split at it, so
     /// the loop between the two visits becomes segments of its own. A loop has no segment that starts
     /// and ends at the same node: it gets one more node halfway round.
+    /// </para>
+    /// <para>
+    /// A new node where the road meets an existing one takes the existing road's height, so roads that
+    /// are already there don't move (decision 0025). Where a piece of either road has to change height
+    /// to reach a node, the road is refused if that piece would then meet a road away from its nodes.
+    /// </para>
     /// </remarks>
     /// <param name="start">The node the road starts at.</param>
     /// <param name="end">The node the road ends at.</param>
     /// <param name="shape">The road's shape. A straight line if omitted.</param>
     /// <exception cref="ArgumentException">
     /// A node doesn't exist, both ends are the same node, the road would run along an existing road
-    /// (or along itself) at the same height, or it would join two different nodes that are at the
-    /// same place. Nothing is changed.
+    /// (or along itself) at the same height, it would join two different nodes that are at the
+    /// same place, or joining it would bend a road into another one. Nothing is changed.
     /// </exception>
-    public RoadAddition AddRoad(NodeId start, NodeId end, SegmentShape? shape = null)
+    public RoadAddition AddRoad(NodeId start, NodeId end, SegmentShape? shape = null) =>
+        AddRoad(start, end, shape, checkBentPiece: null);
+
+    /// <summary>
+    /// As <see cref="AddRoad(NodeId, NodeId, SegmentShape?)"/>, with a check of every piece, of the new
+    /// road or of a split one, whose height changes to reach a node. It's called before anything
+    /// changes, and refuses the road by throwing.
+    /// </summary>
+    internal RoadAddition AddRoad(NodeId start, NodeId end, SegmentShape? shape, Action<IReadOnlyList<Point3>>? checkBentPiece)
     {
         RequireEnds(start, end);
         shape ??= PolylineShape.Straight;
@@ -116,11 +131,13 @@ public sealed class RoadNetwork
         double[] roadDistances = PlanDistances(road);
         double roadLength = roadDistances[^1];
 
-        // First find every meeting and decide which nodes they use, so that a refusal happens
-        // before anything changes.
+        // Everything is planned first, so that a refusal happens before anything changes.
         List<Meeting> meetings = FindMeetings(road, roadDistances);
         meetings.AddRange(FindSelfMeetings(road, roadDistances));
         var existingNodes = new NodeId?[meetings.Count];
+
+        // The nodes the road uses so far, so that one place gets one node however often the road visits it.
+        List<RoadNode> used = [_nodes[start], _nodes[end]];
         for (int m = 0; m < meetings.Count; m++)
         {
             Meeting meeting = meetings[m];
@@ -130,11 +147,20 @@ public sealed class RoadNetwork
                 : EndNear(meeting.OtherDistance, roadLength, start, end);
             if (roadEnd is { } a && otherEnd is { } b && a != b)
             {
-                throw new ArgumentException(
-                    $"Nodes {a} and {b} are at the same place, near {meeting.OnRoad}, and the road would join both. Use one node for both.");
+                throw SamePlace(a, b, meeting.OnRoad);
             }
 
             existingNodes[m] = roadEnd ?? otherEnd;
+            if (existingNodes[m] is { } node)
+            {
+                RoadNode found = _nodes[node];
+                if (used.Find(other => other.Id != node && AreSamePlace(other.Position, found.Position)) is { } clash)
+                {
+                    throw SamePlace(clash.Id, node, meeting.OnRoad);
+                }
+
+                used.Add(found);
+            }
         }
 
         var newNodes = new List<RoadNode>();
@@ -143,7 +169,7 @@ public sealed class RoadNetwork
         for (int m = 0; m < meetings.Count; m++)
         {
             Meeting meeting = meetings[m];
-            NodeId node = existingNodes[m] ?? CutNodeNear(roadCuts, meeting) ?? NodeAt(meeting, newNodes);
+            NodeId node = existingNodes[m] ?? CutNodeNear(roadCuts, meeting) ?? NodeAt(meeting, used, newNodes);
             roadCuts.Add(new Cut(meeting.RoadDistance, node));
             if (meeting.Other is not { } other)
             {
@@ -159,7 +185,7 @@ public sealed class RoadNetwork
             cuts.Add(new Cut(meeting.OtherDistance, node));
         }
 
-        var splits = new List<RoadSplit>();
+        var splits = new List<(SegmentId Removed, List<Piece> Pieces)>();
         foreach ((SegmentId id, List<Cut> cuts) in cutsBySegment.OrderBy(pair => pair.Key.Value))
         {
             RoadSegment other = _segments[id];
@@ -170,13 +196,105 @@ public sealed class RoadNetwork
                 continue;
             }
 
-            RemoveSegment(id);
-            splits.Add(new RoadSplit(
-                id, AddPieces(other.Start, other.End, geometry.Polyline, geometry.PlanDistances, inner, newNodes, other.SpeedLimit)));
+            splits.Add((id, PlanPieces(other.Start, other.End, geometry.Polyline, geometry.PlanDistances, inner, newNodes, other.SpeedLimit)));
         }
 
-        List<RoadSegment> segments = AddPieces(start, end, road, roadDistances, InnerCuts(roadCuts, roadLength), newNodes, speedLimit: null);
-        return new RoadAddition(segments, splits, newNodes);
+        List<Piece> roadPieces = PlanPieces(
+            start, end, road, roadDistances, InnerCuts(roadCuts, roadLength), newNodes, speedLimit: null);
+        CheckBentPieces([.. splits.SelectMany(split => split.Pieces), .. roadPieces], cutsBySegment, splits, checkBentPiece);
+
+        // Nothing can be refused from here on.
+        foreach (RoadNode node in newNodes)
+        {
+            AddNode(node.Position);
+        }
+
+        var replaced = new List<RoadSplit>();
+        foreach ((SegmentId id, List<Piece> pieces) in splits)
+        {
+            RemoveSegment(id);
+            replaced.Add(new RoadSplit(id, AddPieces(pieces)));
+        }
+
+        return new RoadAddition(AddPieces(roadPieces), replaced, newNodes);
+    }
+
+    private List<RoadSegment> AddPieces(List<Piece> pieces) =>
+        [.. pieces.Select(piece => AddSegmentUnchecked(
+            piece.Start,
+            piece.End,
+            piece.Polyline.Count == 2 ? PolylineShape.Straight : new PolylineShape(piece.Polyline.Skip(1).SkipLast(1)),
+            piece.SpeedLimit))];
+
+    /// <summary>
+    /// Checks the pieces that change height to reach a node: the caller's check, and that they don't
+    /// then meet another road anywhere but at a node they share with it.
+    /// </summary>
+    private void CheckBentPieces(
+        List<Piece> pieces,
+        Dictionary<SegmentId, List<Cut>> cutsBySegment,
+        List<(SegmentId Removed, List<Piece> Pieces)> splits,
+        Action<IReadOnlyList<Point3>>? check)
+    {
+        HashSet<SegmentId>? removed = null;
+        foreach (Piece piece in pieces)
+        {
+            if (!piece.Bent)
+            {
+                continue;
+            }
+
+            check?.Invoke(piece.Polyline);
+            removed ??= [.. splits.Select(split => split.Removed)];
+            IEnumerable<SegmentId> candidates = _segmentGrid?.Candidates(piece.Polyline) ?? (IEnumerable<SegmentId>)_segments.Keys;
+            foreach (SegmentId id in candidates.OrderBy(id => id.Value))
+            {
+                if (!removed.Contains(id))
+                {
+                    RoadSegment segment = _segments[id];
+                    CheckNoLooseMeeting(piece, new Piece(segment.Start, segment.End, _geometry[id].Polyline, null, false));
+                }
+            }
+
+            foreach (Piece other in pieces)
+            {
+                if (!ReferenceEquals(piece, other))
+                {
+                    CheckNoLooseMeeting(piece, other);
+                }
+            }
+        }
+    }
+
+    private static void CheckNoLooseMeeting(Piece piece, Piece other)
+    {
+        IReadOnlyList<Point3> a = piece.Polyline, b = other.Polyline;
+        for (int i = 1; i < a.Count; i++)
+        {
+            for (int j = 1; j < b.Count; j++)
+            {
+                PlanContact contact = PlanContact.Between(a[i - 1], a[i], b[j - 1], b[j], SnapDistance);
+                if (contact.Kind == PlanContactKind.None)
+                {
+                    continue;
+                }
+
+                Point3 onPiece = Lerp(a[i - 1], a[i], contact.T);
+                if (Math.Abs(onPiece.Z - Lerp(b[j - 1], b[j], contact.U).Z) > MeetingHeightTolerance
+                    || (contact.Kind == PlanContactKind.Point && IsAtSharedNode(onPiece)))
+                {
+                    continue;
+                }
+
+                throw new ArgumentException(
+                    $"Joining the roads would change a road's height, and it would then meet another road near {onPiece} " +
+                    "without a junction. Give the roads the same height where they meet.");
+            }
+        }
+
+        bool IsAtSharedNode(Point3 where) =>
+            ((piece.Start == other.Start || piece.Start == other.End) && PlanDistance(where, a[0]) <= SameNodeCutGap)
+            || ((piece.End == other.Start || piece.End == other.End) && PlanDistance(where, a[^1]) <= SameNodeCutGap);
     }
 
     private RoadSegment AddSegmentUnchecked(NodeId start, NodeId end, SegmentShape shape, double? speedLimit = null)
@@ -465,41 +583,57 @@ public sealed class RoadNetwork
         return null;
     }
 
-    /// <summary>A node added by this road near the meeting, or else a new one between the two heights.</summary>
-    private NodeId NodeAt(Meeting meeting, List<RoadNode> newNodes)
+    /// <summary>
+    /// The node for a meeting away from any road's end: one the road already uses in that place, or
+    /// else a new one, planned but not yet added. A new node takes the height of the road already there
+    /// (decision 0025), or halfway between the two visits of a road that meets itself.
+    /// </summary>
+    private NodeId NodeAt(Meeting meeting, List<RoadNode> used, List<RoadNode> newNodes)
     {
-        foreach (RoadNode node in newNodes)
+        foreach (RoadNode node in used)
         {
-            double dx = node.Position.X - meeting.OnRoad.X;
-            double dy = node.Position.Y - meeting.OnRoad.Y;
-            if ((dx * dx) + (dy * dy) <= SnapDistance * SnapDistance
-                && Math.Abs(node.Position.Z - meeting.OnRoad.Z) <= MeetingHeightTolerance)
+            if (AreSamePlace(node.Position, meeting.OnRoad))
             {
+                if (meeting.Other is not null && Math.Abs(node.Position.Z - meeting.OnOther.Z) > MeetingHeightTolerance)
+                {
+                    throw new ArgumentException(
+                        $"The road would join roads more than {MeetingHeightTolerance} m apart in height near {meeting.OnRoad}.");
+                }
+
                 return node.Id;
             }
         }
 
-        RoadNode added = AddNode(meeting.OnRoad with { Z = (meeting.OnRoad.Z + meeting.OnOther.Z) / 2 });
-        newNodes.Add(added);
-        return added.Id;
+        double height = meeting.Other is null ? (meeting.OnRoad.Z + meeting.OnOther.Z) / 2 : meeting.OnOther.Z;
+        RoadNode planned = PlanNode(meeting.OnRoad with { Z = height }, newNodes);
+        used.Add(planned);
+        return planned.Id;
+    }
+
+    /// <summary>A node that will be added, with the ID <see cref="AddNode"/> will give it.</summary>
+    private RoadNode PlanNode(Point3 position, List<RoadNode> newNodes)
+    {
+        var node = new RoadNode(new NodeId(_nextNodeId + newNodes.Count), position);
+        newNodes.Add(node);
+        return node;
     }
 
     /// <summary>
-    /// Adds the pieces of a polyline between its end nodes and the cuts, in order. Every piece gets the
+    /// The pieces of a polyline between its end nodes and the cuts, in order. Every piece gets the
     /// speed limit given, which is the limit of the segment being split, if any (decision 0022).
     /// </summary>
-    private List<RoadSegment> AddPieces(
+    private List<Piece> PlanPieces(
         NodeId start, NodeId end, IReadOnlyList<Point3> polyline, double[] distances, List<Cut> cuts, List<RoadNode> newNodes,
         double? speedLimit)
     {
         List<Cut> stops = [new Cut(0, start), .. cuts, new Cut(distances[^1], end)];
-        var pieces = new List<RoadSegment>();
+        var pieces = new List<Piece>();
         for (int k = 1; k < stops.Count; k++)
         {
             Cut from = stops[k - 1], to = stops[k];
             if (from.Node != to.Node)
             {
-                pieces.Add(AddPiece(from, to));
+                pieces.Add(PlanPiece(from, to));
                 continue;
             }
 
@@ -510,18 +644,16 @@ public sealed class RoadNetwork
 
             // A loop back to the same node. Segments join two different nodes, so cut it halfway round.
             double middle = (from.Distance + to.Distance) / 2;
-            RoadNode halfway = AddNode(PointAt(polyline, distances, middle));
-            newNodes.Add(halfway);
-            var half = new Cut(middle, halfway.Id);
-            pieces.Add(AddPiece(from, half));
-            pieces.Add(AddPiece(half, to));
+            var half = new Cut(middle, PlanNode(PointAt(polyline, distances, middle), newNodes).Id);
+            pieces.Add(PlanPiece(from, half));
+            pieces.Add(PlanPiece(half, to));
         }
 
         return pieces;
 
-        RoadSegment AddPiece(Cut from, Cut to)
+        Piece PlanPiece(Cut from, Cut to)
         {
-            var points = new List<Point3>();
+            var points = new List<Point3> { PositionOf(from.Node) };
             for (int v = 1; v < polyline.Count - 1; v++)
             {
                 if (distances[v] > from.Distance + SnapDistance && distances[v] < to.Distance - SnapDistance)
@@ -530,9 +662,17 @@ public sealed class RoadNetwork
                 }
             }
 
-            return AddSegmentUnchecked(
-                from.Node, to.Node, points.Count == 0 ? PolylineShape.Straight : new PolylineShape(points), speedLimit);
+            points.Add(PositionOf(to.Node));
+            return new Piece(from.Node, to.Node, points, speedLimit, IsBentAt(from) || IsBentAt(to));
         }
+
+        // The polyline's own ends are at its end nodes already. Only a cut can move it.
+        bool IsBentAt(Cut cut) =>
+            cut.Distance > 0 && cut.Distance < distances[^1]
+            && Math.Abs(PositionOf(cut.Node).Z - PointAt(polyline, distances, cut.Distance).Z) > 1e-9;
+
+        Point3 PositionOf(NodeId id) =>
+            id.Value >= _nextNodeId ? newNodes[id.Value - _nextNodeId].Position : _nodes[id].Position;
     }
 
     /// <summary>The cuts away from both ends, in order along the polyline, one per place.</summary>
@@ -558,6 +698,18 @@ public sealed class RoadNetwork
 
     private static NodeId? EndNear(double distance, double length, NodeId start, NodeId end) =>
         distance <= SnapDistance ? start : distance >= length - SnapDistance ? end : null;
+
+    private static bool AreSamePlace(Point3 a, Point3 b) =>
+        PlanDistance(a, b) <= SnapDistance && Math.Abs(a.Z - b.Z) <= MeetingHeightTolerance;
+
+    private static double PlanDistance(Point3 a, Point3 b)
+    {
+        double dx = a.X - b.X, dy = a.Y - b.Y;
+        return Math.Sqrt((dx * dx) + (dy * dy));
+    }
+
+    private static ArgumentException SamePlace(NodeId a, NodeId b, Point3 where) =>
+        new($"Nodes {a} and {b} are at the same place, near {where}, and the road would join both. Use one node for both.");
 
     /// <summary>The point at a distance in plan along a polyline, with z interpolated.</summary>
     private static Point3 PointAt(IReadOnlyList<Point3> polyline, double[] distances, double distance)
@@ -619,6 +771,12 @@ public sealed class RoadNetwork
     /// </summary>
     private readonly record struct Meeting(
         SegmentId? Other, double RoadDistance, double OtherDistance, double OtherLength, Point3 OnRoad, Point3 OnOther);
+
+    /// <summary>
+    /// A segment to add. It's <paramref name="Bent"/> if an end is at another height than the road it
+    /// was cut from had there.
+    /// </summary>
+    private sealed record Piece(NodeId Start, NodeId End, IReadOnlyList<Point3> Polyline, double? SpeedLimit, bool Bent);
 
     /// <summary>A place to split a polyline, and the node to split it at.</summary>
     private readonly record struct Cut(double Distance, NodeId Node);

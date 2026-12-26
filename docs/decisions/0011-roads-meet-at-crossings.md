@@ -24,7 +24,7 @@ To keep the graph connected, adding a road has to find where it meets existing r
 ## Decision
 
 - `RoadNetwork.AddRoad` adds a road and joins it to every road it crosses or touches at the same height. `AddSegment` stays as a low-level operation that adds a segment exactly as given.
-- Two roads are at **the same height** where they cross if their heights there differ by at most **1 m** (`MeetingHeightTolerance`). The node goes halfway between the two heights. Further apart than that, they pass over or under each other and neither is split.
+- Two roads are at **the same height** where they cross if their heights there differ by at most **1 m** (`MeetingHeightTolerance`). The node goes halfway between the two heights. (Changed by [0025](0025-junction-heights-and-overlaps.md).) Further apart than that, they pass over or under each other and neither is split.
 - Two points are in **the same place** if they are within **1 cm** of each other in plan (`SnapDistance`). A road that ends this close to another road makes a T-junction with it, using the road's own end node.
 - Where the meeting is at an existing node (a segment's end, or a junction), that node is used. Otherwise a new node is added there.
 - A segment that is split is **removed, and every piece gets a new ID**. `AddRoad` returns the new road's segments, each split segment with its pieces, and the nodes it added.
