@@ -60,6 +60,9 @@ public sealed class RoadNetwork
     /// <summary>All segments in the graph.</summary>
     public IReadOnlyCollection<RoadSegment> Segments => _segments.Values;
 
+    /// <summary>Goes up every time a node or segment is added, removed or changed (see <see cref="World.Version"/>).</summary>
+    internal long Version { get; private set; }
+
     /// <summary>Adds a node at a world position.</summary>
     public RoadNode AddNode(Point3 position)
     {
@@ -72,6 +75,7 @@ public sealed class RoadNetwork
         _nodes.Add(node.Id, node);
         _segmentsAtNode.Add(node.Id, []);
         _nodeGrid.Add(node);
+        Version++;
         return node;
     }
 
@@ -187,6 +191,7 @@ public sealed class RoadNetwork
         IReadOnlyList<Point3> polyline = Array.AsReadOnly(points);
         _geometry.Add(segment.Id, new SegmentGeometry(polyline, PlanDistances(polyline)));
         _segmentGrid?.Add(segment.Id, polyline);
+        Version++;
         return segment;
     }
 
@@ -203,6 +208,7 @@ public sealed class RoadNetwork
         _segmentsAtNode[segment.End].Remove(id);
         _geometry.Remove(id);
         _segmentGrid?.Remove(id);
+        Version++;
         return true;
     }
 
@@ -226,6 +232,7 @@ public sealed class RoadNetwork
         _segmentsAtNode.Remove(id);
         _nodeGrid.Remove(_nodes[id]);
         _nodes.Remove(id);
+        Version++;
         return true;
     }
 
@@ -321,6 +328,11 @@ public sealed class RoadNetwork
         }
 
         // Segments are immutable records, so the stored one is replaced. Everything else keys on the ID.
+        if (segment.SpeedLimit != metresPerSecond)
+        {
+            Version++;
+        }
+
         return _segments[id] = segment with { SpeedLimit = metresPerSecond };
     }
 

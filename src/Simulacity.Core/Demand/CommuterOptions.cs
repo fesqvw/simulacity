@@ -28,7 +28,7 @@ public sealed record CommuterOptions
     /// <summary>What the commuter agents are. Vehicles by default, which drive at 50 km/h.</summary>
     public AgentKind AgentKind { get; init; } = AgentKind.Vehicle;
 
-    /// <summary>The commuters' speed in metres per second, or <see langword="null"/> for the default of <see cref="AgentKind"/>.</summary>
+    /// <summary>The commuters' speed in metres per second, above zero, or <see langword="null"/> for the default of <see cref="AgentKind"/>.</summary>
     public double? AgentSpeed { get; init; }
 
     /// <summary>
@@ -77,9 +77,9 @@ public sealed record CommuterOptions
             throw new ArgumentOutOfRangeException(nameof(AgentKind), AgentKind, "That isn't an agent kind.");
         }
 
-        if (AgentSpeed is { } speed && (!double.IsFinite(speed) || speed < 0))
+        if (AgentSpeed is { } speed && (!double.IsFinite(speed) || speed <= 0))
         {
-            throw new ArgumentOutOfRangeException(nameof(AgentSpeed), speed, "The speed must be a finite number of metres per second, zero or more.");
+            throw new ArgumentOutOfRangeException(nameof(AgentSpeed), speed, "The speed must be a finite number of metres per second above zero.");
         }
 
         if (StartHour >= 24)

@@ -21,6 +21,9 @@ public sealed class BuildingRegistry
     /// <summary>The number of buildings.</summary>
     public int Count => _buildings.Count;
 
+    /// <summary>Goes up every time a building is added or removed (see <see cref="World.Version"/>).</summary>
+    internal long Version { get; private set; }
+
     /// <summary>Adds a building on a cell, skipping the rules about land and roads.</summary>
     /// <exception cref="ArgumentException">The type isn't a building type, or the cell already has a building.</exception>
     public Building Add(BuildingType type, int x, int y)
@@ -38,6 +41,7 @@ public sealed class BuildingRegistry
         var building = new Building(new BuildingId(_nextId++), type, x, y);
         _buildings.Add(building.Id, building);
         _byCell.Add((x, y), building);
+        Version++;
         return building;
     }
 
@@ -51,6 +55,7 @@ public sealed class BuildingRegistry
         }
 
         _byCell.Remove((building.X, building.Y));
+        Version++;
         return true;
     }
 

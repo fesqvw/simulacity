@@ -27,6 +27,14 @@ public sealed class World(LandGrid land)
     public BuildingRegistry Buildings { get; } = new();
 
     /// <summary>
+    /// A change counter (decision 0026): it goes up whenever the land, terrain, roads (speed limits
+    /// included) or buildings change, whether through this class or directly. Compare it with an earlier
+    /// value to tell whether anything worked out from the world is stale. A change that is refused and
+    /// undone may raise it too.
+    /// </summary>
+    public long Version => Land.Version + Roads.Version + Buildings.Version;
+
+    /// <summary>
     /// Adds a road and joins it to the roads it crosses at the same height (decision 0011). Where it
     /// runs above or below the terrain it's a bridge or a tunnel (decision 0012).
     /// </summary>
