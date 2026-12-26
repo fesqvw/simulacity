@@ -87,14 +87,14 @@ public class CommuterQueueTests
     }
 
     [Fact]
-    public void A_commuter_waiting_in_a_queue_is_not_stuck_however_long_it_waits()
+    public void A_commuter_waiting_in_a_queue_is_not_stuck()
     {
         StepUntil(() => _simulation.Agents.Count > 0);
         Agent leader = _simulation.Agents[0];
         leader.Speed = 0;
 
-        // Far longer than the two hours commuters keep trying for before being put back home.
-        for (int tick = 0; tick < 400; tick++)
+        // Almost the two hours commuters keep trying for before being put back home, and short of when vehicles give up.
+        for (int tick = 0; tick < 100; tick++)
         {
             _simulation.Step();
         }
@@ -108,5 +108,22 @@ public class CommuterQueueTests
         leader.Speed = Agent.DefaultVehicleSpeed;
         StepUntil(() => _commuters.Statistics.AtWork == 20, 1000);
         Assert.Empty(_simulation.Agents);
+    }
+
+    [Fact]
+    public void Commuters_who_give_up_on_a_jam_are_put_back_home()
+    {
+        StepUntil(() => _simulation.Agents.Count > 0);
+        Agent leader = _simulation.Agents[0];
+        leader.Speed = 0;
+
+        // Long enough for the other nineteen to give up one at a time, well within the same day.
+        for (int tick = 0; tick < 400; tick++)
+        {
+            _simulation.Step();
+        }
+
+        Assert.Same(leader, Assert.Single(_simulation.Agents));
+        Assert.Equal(19, _commuters.Statistics.AtHome);
     }
 }

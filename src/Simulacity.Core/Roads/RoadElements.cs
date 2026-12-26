@@ -18,3 +18,6 @@ public sealed record RoadNode(NodeId Id, Point3 Position);
 /// and passed on to the pieces when the segment is split.
 /// </param>
 public sealed record RoadSegment(SegmentId Id, NodeId Start, NodeId End, SegmentShape Shape, double? SpeedLimit = null);
+
+/// <summary>A piece that a split segment was replaced with, as it was when it was made (decision 0028).</summary>
+internal readonly record struct SplitPiece(SegmentId Id, NodeId Start, NodeId End, double Length);

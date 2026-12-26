@@ -94,6 +94,24 @@ public sealed class Agent
     /// </summary>
     internal bool RouteCutShort { get; set; }
 
+    /// <summary>The <see cref="RoadNetwork.SpeedLimitVersion"/> the route was planned with.</summary>
+    internal long PlannedSpeedLimits { get; set; }
+
+    /// <summary>
+    /// How long traffic has held the agent at a standstill, in seconds. Zero once it moves, and for
+    /// people (decision 0028).
+    /// </summary>
+    public double WaitingSeconds { get; internal set; }
+
+    /// <summary>Whether, in the last step, what held it up was not in its own lane, so another way might help.</summary>
+    internal bool HeldFromAhead { get; set; }
+
+    /// <summary>
+    /// Whether the agent stopped because it stood in a jam too long (decision 0028). It is then
+    /// <see cref="AgentState.Idle"/> at a node near where it was, until sent somewhere again.
+    /// </summary>
+    public bool GaveUp { get; internal set; }
+
     /// <summary>The index in <see cref="Route"/> of the step being travelled.</summary>
     public int StepIndex { get; internal set; }
 

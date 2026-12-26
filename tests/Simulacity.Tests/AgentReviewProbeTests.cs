@@ -404,6 +404,13 @@ public class AgentReviewProbeTests(ITestOutputHelper output)
                 double before = double.NaN;
                 if (_previous.TryGetValue(b.Id.Value, out var pb) && _previous.TryGetValue(leader.Id.Value, out var pl))
                 {
+                    // A detour round a jam (decision 0028) can show a standing vehicle closer on the new route
+                    // than on the old one, so measure both ticks along the new one.
+                    if (!ReferenceEquals(pb.Route, b.Route) && b.StepIndex == 0 && pb.Route.Steps[pb.Step].Segment == step.Segment)
+                    {
+                        pb = (b.Route, 0, pb.At);
+                    }
+
                     before = RouteGap(pb, pl);
                 }
 

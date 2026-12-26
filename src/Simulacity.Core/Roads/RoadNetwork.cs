@@ -34,6 +34,7 @@ public sealed class RoadNetwork
     private readonly Dictionary<SegmentId, RoadSegment> _segments = [];
     private readonly Dictionary<NodeId, List<SegmentId>> _segmentsAtNode = [];
     private readonly Dictionary<SegmentId, SegmentGeometry> _geometry = [];
+    private readonly Dictionary<SegmentId, SplitPiece[]> _splits = [];
     private readonly NodeGrid _nodeGrid = new();
     private readonly SegmentGrid? _segmentGrid;
     private int _nextNodeId = 1;
@@ -62,6 +63,41 @@ public sealed class RoadNetwork
 
     /// <summary>Goes up every time a node or segment is added, removed or changed (see <see cref="World.Version"/>).</summary>
     internal long Version { get; private set; }
+
+    /// <summary>Goes up every time a segment's speed limit changes (decision 0028).</summary>
+    internal long SpeedLimitVersion { get; private set; }
+
+    /// <summary>
+    /// What a segment that was split is made of now: the pieces in order from its start to its end,
+    /// following pieces that were split again (decision 0028). A piece that was removed afterwards is
+    /// still listed. <see langword="null"/> if the segment was never split.
+    /// </summary>
+    internal IReadOnlyList<SplitPiece>? PiecesOf(SegmentId id)
+    {
+        if (!_splits.TryGetValue(id, out SplitPiece[]? direct))
+        {
+            return null;
+        }
+
+        var pieces = new List<SplitPiece>();
+        var stack = new Stack<SplitPiece>(direct.Reverse());
+        while (stack.TryPop(out SplitPiece piece))
+        {
+            if (_splits.TryGetValue(piece.Id, out SplitPiece[]? parts))
+            {
+                for (int i = parts.Length - 1; i >= 0; i--)
+                {
+                    stack.Push(parts[i]);
+                }
+            }
+            else
+            {
+                pieces.Add(piece);
+            }
+        }
+
+        return pieces;
+    }
 
     /// <summary>Adds a node at a world position.</summary>
     public RoadNode AddNode(Point3 position)
@@ -213,7 +249,9 @@ public sealed class RoadNetwork
         foreach ((SegmentId id, List<Piece> pieces) in splits)
         {
             RemoveSegment(id);
-            replaced.Add(new RoadSplit(id, AddPieces(pieces)));
+            List<RoadSegment> added = AddPieces(pieces);
+            _splits.Add(id, [.. added.Select(segment => new SplitPiece(segment.Id, segment.Start, segment.End, LengthOf(segment.Id)))]);
+            replaced.Add(new RoadSplit(id, added));
         }
 
         return new RoadAddition(AddPieces(roadPieces), replaced, newNodes);
@@ -459,6 +497,7 @@ public sealed class RoadNetwork
         if (segment.SpeedLimit != metresPerSecond)
         {
             Version++;
+            SpeedLimitVersion++;
         }
 
         return _segments[id] = segment with { SpeedLimit = metresPerSecond };

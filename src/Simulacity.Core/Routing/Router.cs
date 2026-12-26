@@ -40,7 +40,11 @@ public static class Router
     /// segment ID. With <see cref="RouteCost.Length"/> this is exactly that method. With
     /// <see cref="RouteCost.TravelTime"/> each step records its time in <see cref="RouteStep.Seconds"/>.
     /// </remarks>
-    public static Route? FindRoute(RoadNetwork roads, NodeId from, NodeId to, RouteCost cost)
+    public static Route? FindRoute(RoadNetwork roads, NodeId from, NodeId to, RouteCost cost) =>
+        FindRoute(roads, from, to, cost, avoid: null);
+
+    /// <summary>As the public method, but never using the segment <paramref name="avoid"/> (decision 0028).</summary>
+    internal static Route? FindRoute(RoadNetwork roads, NodeId from, NodeId to, RouteCost cost, SegmentId? avoid)
     {
         ArgumentNullException.ThrowIfNull(roads);
 
@@ -71,7 +75,7 @@ public static class Router
             {
                 RoadSegment segment = roads.GetSegment(segmentId);
                 NodeId next = segment.Start == current ? segment.End : segment.Start;
-                if (settled.Contains(next))
+                if (settled.Contains(next) || segmentId == avoid)
                 {
                     continue;
                 }
