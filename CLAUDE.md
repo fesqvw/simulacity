@@ -9,7 +9,7 @@ Simulacity is a city simulation (transport, buildings, land, optionally utilitie
 It's written in **C# / .NET**, with a Godot front end planned for later ([decision 0003](docs/decisions/0003-csharp-dotnet.md)). Keep the simulation core free of any Godot or rendering dependency, so a Godot project can reference it. The first front end is two console apps ([decision 0014](docs/decisions/0014-renderer-view-controls.md), which supersedes 0004):
 
 - **The simulator** reads commands, owns and runs the simulation, and is the only thing that changes its state.
-- **The renderer** only draws the state the simulator sends it. It never runs simulation logic or changes the simulation. Its only state of its own is its view (which part of the map is on screen, and the scale), moved with WASD/arrows, `+`/`-` and `F`, and whether height colours are on (`H`, [decision 0015](docs/decisions/0015-height-as-colour.md)).
+- **The renderer** only draws the state the simulator sends it. It never runs simulation logic or changes the simulation. Its only state of its own is its view (which part of the map is on screen, and the scale), moved with WASD/arrows, `+`/`-` and `F`, whether height colours are on (`H`, [decision 0015](docs/decisions/0015-height-as-colour.md)), and whether speed limits are shown (`L`, [decision 0029](docs/decisions/0029-showing-queues-limits-and-time.md)).
 
 The simulator sends state through an interface, never by calling a transport directly ([decision 0005](docs/decisions/0005-render-channel.md)). The first implementation uses named pipes, and Godot will use the same interface later. The renderer is started by hand, so either program can start first: the simulator must run fine with no renderer connected, and the renderer must wait for the simulator if it isn't running yet. Keep the interface in a shared library that has no Godot or transport dependency.
 
@@ -54,7 +54,7 @@ Change the world through `World.AddRoad`, `World.AddBuilding`, `World.SetLand` a
 
 Shared build settings (`net10.0`, nullable, warnings as errors) are in `Directory.Build.props`. Don't repeat them in project files.
 
-A `SimulationSnapshot` is the full drawable state of the world (land, terrain heights, roads as polylines split into ground, bridge and tunnel stretches, buildings and agents, and the tick), sent as length-prefixed JSON after every change ([decision 0010](docs/decisions/0010-snapshot-contents.md), extended by [0018](docs/decisions/0018-buildings.md) and [0019](docs/decisions/0019-agents-in-snapshot-and-commands.md)). The simulator builds it in `SnapshotBuilder`. Renderers must be able to draw from any single snapshot.
+A `SimulationSnapshot` is the full drawable state of the world (land, terrain heights, roads as polylines split into ground, bridge and tunnel stretches, buildings and agents, speed limits, held-up vehicles, the time of day and the tick), sent as length-prefixed JSON after every change ([decision 0010](docs/decisions/0010-snapshot-contents.md), extended by [0018](docs/decisions/0018-buildings.md) [0019](docs/decisions/0019-agents-in-snapshot-and-commands.md) and [0029](docs/decisions/0029-showing-queues-limits-and-time.md)). The simulator builds it in `SnapshotBuilder`. Renderers must be able to draw from any single snapshot.
 
 ## Commands
 
@@ -63,7 +63,7 @@ dotnet build                                          # build the solution
 dotnet test                                           # run all tests
 dotnet run --project src/Simulacity.Simulator         # run the simulator with the starting map (reads commands from stdin)
 dotnet run --project src/Simulacity.Simulator -- --empty   # ...or with an empty map (or --map <file>)
-dotnet run --project src/Simulacity.Renderer.Console  # run the renderer (in another terminal; WASD/arrows, +/-, F, H)
+dotnet run --project src/Simulacity.Renderer.Console  # run the renderer (in another terminal; WASD/arrows, +/-, F, H, L)
 ```
 
 Build and test before committing. The build treats warnings as errors.

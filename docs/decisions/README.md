@@ -42,4 +42,5 @@ Don't edit an accepted decision to change it. Write a new record and set the old
 | [0025](0025-junction-heights-and-overlaps.md) | A junction takes the existing road's height, and near-parallel roads count as overlapping | Accepted |
 | [0026](0026-commuters-follow-the-world.md) | Commuters follow every world change and keep hold of their agents | Accepted |
 | [0027](0027-input-and-snapshot-limits.md) | Limits on command input and snapshot size | Accepted |
+| [0029](0029-showing-queues-limits-and-time.md) | Speed limits, queues and time of day in the renderer, and `remove-agent` | Accepted |
 | [0030](0030-land-changes-check-nearby-roads.md) | Land and height changes only check the roads near them | Accepted |
