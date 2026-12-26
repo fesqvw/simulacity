@@ -49,7 +49,8 @@ public sealed class CommandInterpreter(
     public const string HelpText =
         """
         Commands:
-          step [n]                     advance the simulation by n steps of 1 s each (default 1)
+          step [n]                     advance the simulation by n steps of 1 s each (default 1,
+                                       at most 86400)
           run <seconds> [speed]        run for that many simulated seconds in real time, or
                                        speed times faster (default 1). Ctrl+C stops it
           status                       show the current state
@@ -272,9 +273,10 @@ public sealed class CommandInterpreter(
         long steps = 1;
         if (arguments.Length > 1
             || (arguments.Length == 1
-                && (!long.TryParse(arguments[0], NumberStyles.None, CultureInfo.InvariantCulture, out steps) || steps < 1)))
+                && (!long.TryParse(arguments[0], NumberStyles.None, CultureInfo.InvariantCulture, out steps) || steps < 1 || steps > MaxRunSeconds)))
         {
-            return Fail("Usage: step [n], where n is a whole number of at least 1.");
+            // Ctrl+C doesn't stop 'step', so it has a limit: a day, as for 'run'.
+            return Fail($"Usage: step [n], where n is a whole number from 1 to {MaxRunSeconds}.");
         }
 
         for (long i = 0; i < steps; i++)
