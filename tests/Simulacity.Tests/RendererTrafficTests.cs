@@ -1,29 +1,24 @@
 using System.Text.Json;
 using Simulacity.Contracts;
-using Simulacity.Core;
-using Simulacity.Core.Land;
 using Simulacity.Renderer.Console;
 using Simulacity.Simulator;
 
 namespace Simulacity.Tests;
 
 /// <summary>Removing agents, and showing queues, speed limits and the time of day (decision 0029).</summary>
-public class RendererTrafficTests
+public class RendererTrafficTests : InterpreterTest
 {
     private static readonly LandSnapshot Land = new(4, 2, 10, [.. Enumerable.Repeat(LandKind.Ground, 8)], new double[15]);
 
-    private readonly RecordingPublisher _publisher = new();
-    private readonly CommandInterpreter _interpreter;
 
-    public RendererTrafficTests() =>
-        _interpreter = new CommandInterpreter(new Simulation(new World(new LandGrid(100, 100, 10))), _publisher);
+    public RendererTrafficTests() : base(100, 100) { }
 
     private SimulationSnapshot Latest => _publisher.Published[^1];
 
     [Fact]
     public async Task Remove_agent_takes_an_agent_off_the_map_and_publishes()
     {
-        await RunAsync("road 0,0 100,0", "agent vehicle 0,0", "agent person 0,0");
+        await RunAllAsync("road 0,0 100,0", "agent vehicle 0,0", "agent person 0,0");
 
         CommandResult result = await _interpreter.ExecuteAsync("remove-agent a1");
 
@@ -47,7 +42,7 @@ public class RendererTrafficTests
     [Fact]
     public async Task Remove_agent_leaves_a_commuters_agent_alone()
     {
-        await RunAsync(
+        await RunAllAsync(
             "road 0,0 500,0", "building residential 0 0", "building commercial 49 0", "commuters on");
         for (int step = 0; step < 200 && _interpreter.Simulation.Agents.Count == 0; step++)
         {
@@ -66,7 +61,7 @@ public class RendererTrafficTests
     [Fact]
     public async Task The_snapshot_has_speed_limits_held_up_vehicles_and_the_clock_and_they_survive_json()
     {
-        await RunAsync(
+        await RunAllAsync(
             "road 0,0 500,0 limit=36", "road 0,100 500,100",
             "agent vehicle 0,0", "send a1 500,0", "agent vehicle 0,0", "send a2 500,0", "step");
 
@@ -78,7 +73,7 @@ public class RendererTrafficTests
         Assert.True(copy.Agents[1].CurrentSpeed < 10);
         Assert.Null(copy.Clock);
 
-        await RunAsync("commuters on", "step 90");
+        await RunAllAsync("commuters on", "step 90");
 
         Assert.Equal(0, Latest.Clock!.Day);
         Assert.Equal(7.5, Latest.Clock.Hour, 6);
@@ -146,13 +141,4 @@ public class RendererTrafficTests
 
     private static AgentSnapshot Vehicle(int id, double x) =>
         new(id, AgentSnapshotKind.Vehicle, new Position(x, 5, 0), 0, AgentSnapshotState.Travelling);
-
-    private async Task RunAsync(params string[] lines)
-    {
-        foreach (string line in lines)
-        {
-            CommandResult result = await _interpreter.ExecuteAsync(line);
-            Assert.True(result.Succeeded, $"{line}: {result.Output}");
-        }
-    }
 }

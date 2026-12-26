@@ -8,33 +8,27 @@ using Simulacity.Simulator;
 namespace Simulacity.Tests;
 
 /// <summary>The commands that add, list and send agents, and the ones that advance time (decision 0019).</summary>
-public class AgentCommandTests
+public class AgentCommandTests : InterpreterTest
 {
-    private readonly RecordingPublisher _publisher = new();
-    private readonly List<TimeSpan> _waits = [];
-    private readonly CommandInterpreter _interpreter;
+    private readonly List<TimeSpan> _waits;
 
-    public AgentCommandTests() =>
-        _interpreter = new CommandInterpreter(
-            new Simulation(new World(new LandGrid(10, 10, 10))),
-            _publisher,
-            (time, cancellationToken) =>
-            {
-                _waits.Add(time);
-                cancellationToken.ThrowIfCancellationRequested();
-                return Task.CompletedTask;
-            });
+    public AgentCommandTests()
+        : this([])
+    {
+    }
 
-    private Simulation Simulation => _interpreter.Simulation;
+    private AgentCommandTests(List<TimeSpan> waits)
+        : base(10, 10, (time, cancellationToken) =>
+        {
+            waits.Add(time);
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.CompletedTask;
+        }) => _waits = waits;
 
     /// <summary>n1 (10, 10) to n2 (50, 10) to n3 (50, 50), 40 m a road, and n4 (80, 80) on its own.</summary>
     private async Task BuildRoadsAsync()
     {
-        foreach (string line in new[] { "road 10,10 50,10", "road 50,10 50,50", "node 80 80" })
-        {
-            Assert.True((await _interpreter.ExecuteAsync(line)).Succeeded, line);
-        }
-
+        await RunAllAsync("road 10,10 50,10", "road 50,10 50,50", "node 80 80");
         _publisher.Published.Clear();
     }
 

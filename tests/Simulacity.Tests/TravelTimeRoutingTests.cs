@@ -5,17 +5,13 @@ using Simulacity.Core.Routing;
 namespace Simulacity.Tests;
 
 /// <summary>Decision 0022: routing by travel time, with speed limits.</summary>
-public class TravelTimeRoutingTests
+public class TravelTimeRoutingTests : RoadNetworkTest
 {
     private const double Vehicle = 50 / 3.6; // 13.89 m/s.
 
-    private readonly RoadNetwork _roads = new();
-
-    private NodeId Node(double x, double y, double z = 0) => _roads.AddNode(new Point3(x, y, z)).Id;
-
-    private SegmentId Segment(NodeId a, NodeId b, double? limit = null, params Point3[] via)
+    private SegmentId Limited(NodeId a, NodeId b, double? limit = null, params Point3[] via)
     {
-        SegmentId id = _roads.AddSegment(a, b, via.Length == 0 ? null : new PolylineShape(via)).Id;
+        SegmentId id = Segment(a, b, via);
         if (limit is { } value)
         {
             _roads.SetSpeedLimit(id, value);
@@ -28,8 +24,8 @@ public class TravelTimeRoutingTests
     private (NodeId A, NodeId B, SegmentId Direct, SegmentId Detour) DirectAndDetour(double? directLimit, double? detourLimit)
     {
         NodeId a = Node(0, 0), b = Node(100, 0);
-        SegmentId direct = Segment(a, b, directLimit);
-        SegmentId detour = Segment(a, b, detourLimit, new Point3(50, 30, 0)); // 2 * sqrt(50² + 30²) = 116.6 m.
+        SegmentId direct = Limited(a, b, directLimit);
+        SegmentId detour = Limited(a, b, detourLimit, new Point3(50, 30, 0)); // 2 * sqrt(50² + 30²) = 116.6 m.
         return (a, b, direct, detour);
     }
 
@@ -68,9 +64,9 @@ public class TravelTimeRoutingTests
     public void Travel_time_on_a_segment_is_its_length_over_the_lower_of_the_agent_speed_and_the_limit()
     {
         NodeId a = Node(0, 0), b = Node(100, 0), c = Node(200, 0), d = Node(300, 0);
-        Segment(a, b);        // No limit: the agent's 10 m/s.
-        Segment(b, c, 5);     // Limited below the agent: 5 m/s.
-        Segment(c, d, 40);    // Limit above the agent: still 10 m/s.
+        Limited(a, b);        // No limit: the agent's 10 m/s.
+        Limited(b, c, 5);     // Limited below the agent: 5 m/s.
+        Limited(c, d, 40);    // Limit above the agent: still 10 m/s.
 
         Route route = Router.FindRoute(_roads, a, d, RouteCost.TravelTime(10))!;
 
@@ -135,7 +131,7 @@ public class TravelTimeRoutingTests
     public void Missing_routes_and_unknown_nodes_are_still_null_by_time()
     {
         NodeId a = Node(0, 0), b = Node(10, 0), far = Node(500, 500);
-        Segment(a, b);
+        Limited(a, b);
 
         Assert.Null(Router.FindRoute(_roads, a, far, RouteCost.TravelTime(Vehicle)));
         Assert.Null(Router.FindRoute(_roads, a, new NodeId(99), RouteCost.TravelTime(Vehicle)));
@@ -145,8 +141,8 @@ public class TravelTimeRoutingTests
     public void Parallel_segments_that_take_the_same_time_pick_the_lowest_segment_id()
     {
         NodeId a = Node(0, 0), b = Node(100, 0);
-        SegmentId first = Segment(a, b, 10);
-        Segment(a, b, 10);
+        SegmentId first = Limited(a, b, 10);
+        Limited(a, b, 10);
 
         Route route = Router.FindRoute(_roads, a, b, RouteCost.TravelTime(Vehicle))!;
 
@@ -158,8 +154,8 @@ public class TravelTimeRoutingTests
     {
         // Via c: 100 m in 20 s. Via d: 260 m in 20 s. The longer way is added first, so it has the lower segment IDs.
         NodeId a = Node(0, 0), b = Node(100, 0), c = Node(50, 0), d = Node(50, 120);
-        SegmentId ad = Segment(a, d, 13), db = Segment(d, b, 13);
-        SegmentId ac = Segment(a, c, 5), cb = Segment(c, b, 5);
+        SegmentId ad = Limited(a, d, 13), db = Limited(d, b, 13);
+        SegmentId ac = Limited(a, c, 5), cb = Limited(c, b, 5);
 
         Route route = Router.FindRoute(_roads, a, b, RouteCost.TravelTime(Vehicle))!;
 
@@ -174,8 +170,8 @@ public class TravelTimeRoutingTests
     {
         NodeId a = Node(0, 0), m1 = Node(0, 10), m2 = Node(10, 0), z = Node(10, 10);
         // Each way is 20 m at 2 m/s: exactly 10 s.
-        SegmentId a2 = Segment(a, m2, 2), m2z = Segment(m2, z, 2); // Added first, through the higher node ID.
-        SegmentId a1 = Segment(a, m1, 2), m1z = Segment(m1, z, 2);
+        SegmentId a2 = Limited(a, m2, 2), m2z = Limited(m2, z, 2); // Added first, through the higher node ID.
+        SegmentId a1 = Limited(a, m1, 2), m1z = Limited(m1, z, 2);
 
         Route route = Router.FindRoute(_roads, a, z, RouteCost.TravelTime(Vehicle))!;
 

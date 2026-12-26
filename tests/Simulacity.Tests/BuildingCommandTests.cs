@@ -1,5 +1,4 @@
 using Simulacity.Contracts;
-using Simulacity.Core;
 using Simulacity.Core.Buildings;
 using Simulacity.Core.Land;
 using Simulacity.Simulator;
@@ -7,14 +6,10 @@ using Simulacity.Simulator;
 namespace Simulacity.Tests;
 
 /// <summary>The commands that add, remove and list buildings (decision 0018).</summary>
-public class BuildingCommandTests
+public class BuildingCommandTests : InterpreterTest
 {
-    private readonly RecordingPublisher _publisher = new();
-    private readonly CommandInterpreter _interpreter;
 
-    public BuildingCommandTests() => _interpreter = new CommandInterpreter(new Simulation(new World(new LandGrid(10, 10, 10))), _publisher);
-
-    private World World => _interpreter.Simulation.World;
+    public BuildingCommandTests() : base(10, 10) { }
 
     [Theory]
     [InlineData("building residential 2 3", BuildingType.Residential, "Added residential building b1 on cell (2, 3).")]

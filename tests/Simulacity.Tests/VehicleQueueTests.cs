@@ -559,33 +559,7 @@ public class VehicleQueueTests
     public void Many_random_vehicles_on_a_road_network_never_get_closer_than_the_spacing()
     {
         var world = new World(new LandGrid(60, 60, 10));
-        const int size = 5;
-        var grid = new NodeId[size, size];
-        for (int i = 0; i < size; i++)
-        {
-            for (int j = 0; j < size; j++)
-            {
-                grid[i, j] = world.Roads.AddNode(new Point3(50 + (i * 100), 50 + (j * 100), 0)).Id;
-            }
-        }
-
-        for (int i = 0; i < size; i++)
-        {
-            for (int j = 0; j < size; j++)
-            {
-                if (i + 1 < size)
-                {
-                    world.AddRoad(grid[i, j], grid[i + 1, j]);
-                }
-
-                if (j + 1 < size)
-                {
-                    world.AddRoad(grid[i, j], grid[i, j + 1]);
-                }
-            }
-        }
-
-        NodeId[] nodes = [.. world.Roads.Nodes.Select(node => node.Id).OrderBy(id => id.Value)];
+        NodeId[] nodes = Grid(world, 5, 100);
         var random = new Random(2026);
         var technique = new AgentTechnique();
         var vehicles = new List<Agent>();
@@ -623,33 +597,7 @@ public class VehicleQueueTests
     {
         // A 12 by 12 grid of streets, with ~5000 vehicles on it.
         var world = new World(new LandGrid(130, 130, 10));
-        const int size = 12;
-        var grid = new NodeId[size, size];
-        for (int i = 0; i < size; i++)
-        {
-            for (int j = 0; j < size; j++)
-            {
-                grid[i, j] = world.Roads.AddNode(new Point3(50 + (i * 100), 50 + (j * 100), 0)).Id;
-            }
-        }
-
-        for (int i = 0; i < size; i++)
-        {
-            for (int j = 0; j < size; j++)
-            {
-                if (i + 1 < size)
-                {
-                    world.AddRoad(grid[i, j], grid[i + 1, j]);
-                }
-
-                if (j + 1 < size)
-                {
-                    world.AddRoad(grid[i, j], grid[i, j + 1]);
-                }
-            }
-        }
-
-        NodeId[] nodes = [.. world.Roads.Nodes.Select(node => node.Id).OrderBy(id => id.Value)];
+        NodeId[] nodes = Grid(world, 12, 100);
         var random = new Random(5);
         var technique = new AgentTechnique();
         var vehicles = new List<Agent>();
@@ -690,41 +638,45 @@ public class VehicleQueueTests
         }
     }
 
+    /// <summary>
+    /// Lays a square grid of <paramref name="size"/> streets each way, <paramref name="block"/> metres apart.
+    /// The nodes come back in ID order, south to north within west to east.
+    /// </summary>
+    private static NodeId[] Grid(World world, int size, double block)
+    {
+        NodeId[] nodes = [.. Enumerable.Range(0, size * size).Select(
+            k => world.Roads.AddNode(new Point3(50 + (k / size * block), 50 + (k % size * block), 0)).Id)];
+        for (int i = 0; i < size; i++)
+        {
+            for (int j = 0; j < size; j++)
+            {
+                if (i + 1 < size)
+                {
+                    world.AddRoad(nodes[(i * size) + j], nodes[((i + 1) * size) + j]);
+                }
+
+                if (j + 1 < size)
+                {
+                    world.AddRoad(nodes[(i * size) + j], nodes[(i * size) + j + 1]);
+                }
+            }
+        }
+
+        return nodes;
+    }
+
     /// <summary>Runs a random busy network, and logs every agent's state each tick.</summary>
     private static List<string> RandomTraffic(int seed, int vehicles, int ticks)
     {
         var world = new World(new LandGrid(60, 60, 10));
-        var nodes = new List<NodeId>();
-        for (int i = 0; i < 4; i++)
-        {
-            for (int j = 0; j < 4; j++)
-            {
-                nodes.Add(world.Roads.AddNode(new Point3(50 + (i * 150), 50 + (j * 150), 0)).Id);
-            }
-        }
-
-        for (int i = 0; i < 4; i++)
-        {
-            for (int j = 0; j < 4; j++)
-            {
-                if (i < 3)
-                {
-                    world.AddRoad(nodes[(i * 4) + j], nodes[((i + 1) * 4) + j]);
-                }
-
-                if (j < 3)
-                {
-                    world.AddRoad(nodes[(i * 4) + j], nodes[(i * 4) + j + 1]);
-                }
-            }
-        }
+        NodeId[] nodes = Grid(world, 4, 150);
 
         var random = new Random(seed);
         var technique = new AgentTechnique();
         for (int i = 0; i < vehicles; i++)
         {
-            Agent agent = technique.AddAgent(world, AgentKind.Vehicle, nodes[random.Next(nodes.Count)], 5 + random.Next(12));
-            technique.Send(world, agent, nodes[random.Next(nodes.Count)]);
+            Agent agent = technique.AddAgent(world, AgentKind.Vehicle, nodes[random.Next(nodes.Length)], 5 + random.Next(12));
+            technique.Send(world, agent, nodes[random.Next(nodes.Length)]);
         }
 
         var log = new List<string>();
@@ -733,7 +685,7 @@ public class VehicleQueueTests
             technique.Step(world, 1);
             foreach (Agent agent in technique.Agents.Where(agent => agent.State != AgentState.Travelling))
             {
-                technique.Send(world, agent, nodes[random.Next(nodes.Count)]);
+                technique.Send(world, agent, nodes[random.Next(nodes.Length)]);
             }
 
             log.Add(string.Join(';', technique.Agents.Select(agent =>

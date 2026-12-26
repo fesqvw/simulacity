@@ -4,15 +4,8 @@ using Simulacity.Core.Roads;
 namespace Simulacity.Tests;
 
 /// <summary>Decision 0022: speed limits on road segments.</summary>
-public class SpeedLimitTests
+public class SpeedLimitTests : RoadNetworkTest
 {
-    private readonly RoadNetwork _roads = new();
-
-    private NodeId Node(double x, double y, double z = 0) => _roads.AddNode(new Point3(x, y, z)).Id;
-
-    private static PolylineShape Through(params (double X, double Y)[] points) =>
-        new(points.Select(point => new Point3(point.X, point.Y, 0)));
-
     [Fact]
     public void A_new_segment_has_no_limit_and_the_existing_constructor_still_works()
     {
