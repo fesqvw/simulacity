@@ -10,8 +10,9 @@ namespace Simulacity.Transport.NamedPipes;
 /// <para>Any number of renderers can connect and disconnect at any time. Publishing never waits for
 /// one: with no renderer connected the snapshot is only kept, and each renderer that connects is
 /// sent the latest snapshot straight away.</para>
-/// <para>A renderer that doesn't take a snapshot within <see cref="SendTimeout"/> is disconnected, so a
-/// stuck renderer can't hold up the simulator.</para>
+/// <para>A renderer that doesn't take a snapshot within <see cref="SendTimeout"/>, plus a second for every
+/// 16 MiB of it, is disconnected, so a stuck renderer can't hold up the simulator.</para>
+/// <para>A snapshot too big for a renderer to accept isn't sent: see <see cref="SnapshotDropped"/>.</para>
 /// </remarks>
 public sealed class NamedPipeStatePublisher : IStatePublisher
 {
@@ -24,6 +25,8 @@ public sealed class NamedPipeStatePublisher : IStatePublisher
     private readonly CancellationTokenSource _stop = new();
     private readonly Task _acceptLoop;
     private SimulationSnapshot? _latest;
+    private byte[]? _latestFrame; // Encoded when first needed. Null if not yet, or if it can't be sent.
+    private bool _latestDropped;
     private bool _disposed;
 
     /// <summary>Starts listening for renderers on <paramref name="pipeName"/>.</summary>
@@ -32,6 +35,13 @@ public sealed class NamedPipeStatePublisher : IStatePublisher
         _pipeName = pipeName;
         _acceptLoop = Task.Run(() => AcceptRenderersAsync(_stop.Token));
     }
+
+    /// <summary>
+    /// Raised with the reason when a snapshot can't be sent to the connected renderers, which stay connected
+    /// and keep what they last got (decision 0027). Raised once until a snapshot can be sent again.
+    /// Handlers must not call back into the publisher.
+    /// </summary>
+    public event Action<string>? SnapshotDropped;
 
     /// <summary>The number of renderers currently connected.</summary>
     public int ConnectedRenderers
@@ -54,9 +64,10 @@ public sealed class NamedPipeStatePublisher : IStatePublisher
         try
         {
             _latest = snapshot;
+            _latestFrame = null;
             foreach (NamedPipeServerStream renderer in _renderers.ToArray())
             {
-                await SendLockedAsync(renderer, snapshot).ConfigureAwait(false);
+                await SendLockedAsync(renderer).ConfigureAwait(false);
             }
         }
         finally
@@ -99,7 +110,7 @@ public sealed class NamedPipeStatePublisher : IStatePublisher
                 _renderers.Add(pipe);
                 if (_latest is not null)
                 {
-                    await SendLockedAsync(pipe, _latest).ConfigureAwait(false);
+                    await SendLockedAsync(pipe).ConfigureAwait(false);
                 }
             }
             finally
@@ -137,17 +148,46 @@ public sealed class NamedPipeStatePublisher : IStatePublisher
         }
     }
 
-    private async Task SendLockedAsync(NamedPipeServerStream renderer, SimulationSnapshot snapshot)
+    private async Task SendLockedAsync(NamedPipeServerStream renderer)
     {
-        using var timeout = new CancellationTokenSource(SendTimeout);
+        if (LatestFrameLocked() is not { } frame)
+        {
+            return;
+        }
+
+        using var timeout = new CancellationTokenSource(SendTimeout + TimeSpan.FromSeconds(frame.Length / (16.0 * 1024 * 1024)));
         try
         {
-            await SnapshotFraming.WriteAsync(renderer, snapshot, timeout.Token).ConfigureAwait(false);
+            await SnapshotFraming.WriteAsync(renderer, frame, timeout.Token).ConfigureAwait(false);
         }
         catch (Exception e) when (e is IOException or ObjectDisposedException or OperationCanceledException)
         {
             RemoveLocked(renderer);
         }
+    }
+
+    private byte[]? LatestFrameLocked()
+    {
+        if (_latestFrame is null && _latest is not null)
+        {
+            try
+            {
+                _latestFrame = SnapshotFraming.Encode(_latest);
+                _latestDropped = false;
+            }
+            catch (InvalidDataException e)
+            {
+                if (!_latestDropped)
+                {
+                    _latestDropped = true;
+                    SnapshotDropped?.Invoke(e.Message);
+                }
+
+                _latest = null; // Don't try to encode it again for the next renderer.
+            }
+        }
+
+        return _latestFrame;
     }
 
     private void RemoveLocked(NamedPipeServerStream renderer)

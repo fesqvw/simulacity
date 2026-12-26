@@ -13,6 +13,8 @@ namespace Simulacity.Transport.NamedPipes;
 /// </remarks>
 public sealed class NamedPipeStateReceiver(string pipeName = NamedPipeDefaults.PipeName) : IStateReceiver
 {
+    private static readonly TimeSpan ReconnectDelay = TimeSpan.FromMilliseconds(500);
+
     /// <summary>Raised with true when connected to the simulator, and false when the connection is lost.</summary>
     public event Action<bool>? ConnectionChanged;
 
@@ -38,6 +40,9 @@ public sealed class NamedPipeStateReceiver(string pipeName = NamedPipeDefaults.P
             }
 
             ConnectionChanged?.Invoke(false);
+
+            // A simulator that stopped, or one sending frames this can't read, gets a moment before the next try.
+            await Task.Delay(ReconnectDelay, cancellationToken).ConfigureAwait(false);
         }
     }
 

@@ -15,13 +15,36 @@ internal static class SnapshotFraming
     private const int HeaderBytes = sizeof(int);
     private const int MaxPayloadBytes = 64 * 1024 * 1024;
 
-    public static async Task WriteAsync(Stream stream, SimulationSnapshot snapshot, CancellationToken cancellationToken)
+    /// <summary>Turns a snapshot into a frame.</summary>
+    /// <exception cref="InvalidDataException">
+    /// The snapshot can't be sent: it's bigger than a reader accepts, or holds a number that JSON can't.
+    /// </exception>
+    public static byte[] Encode(SimulationSnapshot snapshot)
     {
-        byte[] payload = JsonSerializer.SerializeToUtf8Bytes(snapshot);
+        byte[] payload;
+        try
+        {
+            payload = JsonSerializer.SerializeToUtf8Bytes(snapshot);
+        }
+        catch (ArgumentException e)
+        {
+            throw new InvalidDataException($"The snapshot can't be written as JSON: {e.Message}", e);
+        }
+
+        if (payload.Length > MaxPayloadBytes)
+        {
+            throw new InvalidDataException(
+                $"The snapshot is {payload.Length / (1024 * 1024)} MiB, over the limit of {MaxPayloadBytes / (1024 * 1024)} MiB.");
+        }
+
         byte[] frame = new byte[HeaderBytes + payload.Length];
         BinaryPrimitives.WriteInt32LittleEndian(frame, payload.Length);
         payload.CopyTo(frame, HeaderBytes);
+        return frame;
+    }
 
+    public static async Task WriteAsync(Stream stream, byte[] frame, CancellationToken cancellationToken)
+    {
         // One write per frame, so a frame is either sent whole or the connection is dropped.
         await stream.WriteAsync(frame, cancellationToken).ConfigureAwait(false);
         await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
