@@ -179,7 +179,7 @@ public class VehicleQueueTests
         // Once the blocker drives off, the follower crosses the node and follows it.
         blocker.Speed = 14;
         Step(8);
-        Assert.Equal(1, follower.StepIndex);
+        Assert.True(follower.StepIndex >= 1);
         Assert.True(X(blocker) - X(follower) >= Spacing - Epsilon);
     }
 

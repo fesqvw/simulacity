@@ -57,12 +57,12 @@ public class CommuterQueueTests
         Assert.Equal(20, _simulation.Agents.Count);
         Assert.Equal(20, _commuters.Commuters.Sum(Travelling));
 
-        // Twenty cars starting on the same spot take about 20 ticks to string out; after that none may be closer than the spacing.
+        // Twenty cars starting on the same spot take about 10 ticks to string out; after that none may be closer than the spacing.
         double minimumGap = double.MaxValue;
         for (int tick = 0; tick < 400 && _commuters.Statistics.AtWork < 20; tick++)
         {
             _simulation.Step();
-            if (tick < 25)
+            if (tick < 12)
             {
                 continue;
             }
