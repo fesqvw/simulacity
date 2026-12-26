@@ -41,6 +41,14 @@ public class MapViewTests
     }
 
     [Fact]
+    public void A_road_reaching_far_off_the_map_is_drawn_only_where_the_map_is()
+    {
+        SimulationSnapshot snapshot = Snapshot(AllGround, Flat, Road(1, RoadLevelKind.Ground, (-1e12, 5, 0), (1e12, 5, 0)));
+
+        Assert.Equal(["........", "########"], MapView.Draw(snapshot, 100, 100));
+    }
+
+    [Fact]
     public void A_segment_can_change_level_along_its_length()
     {
         Position[] points = [new(0, 15, 0), new(20, 15, 5), new(40, 15, 0)];

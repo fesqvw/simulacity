@@ -67,7 +67,7 @@ public class RoadCrossingTests
     }
 
     [Fact]
-    public void Heights_within_the_tolerance_still_meet_halfway()
+    public void Heights_within_the_tolerance_still_meet_at_the_height_of_the_road_already_there()
     {
         NodeId west = Node(0, 50), east = Node(100, 50);
         _roads.AddRoad(west, east);
@@ -75,7 +75,7 @@ public class RoadCrossingTests
 
         RoadAddition addition = _roads.AddRoad(south, north);
 
-        Assert.Equal(0.25, Assert.Single(addition.NewNodes).Position.Z, precision: 9);
+        Assert.Equal(0, Assert.Single(addition.NewNodes).Position.Z, precision: 9);
     }
 
     [Fact]

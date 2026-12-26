@@ -37,28 +37,33 @@ public sealed class World(LandGrid land)
     {
         if (Roads.ContainsNode(start) && Roads.ContainsNode(end) && start != end)
         {
-            IReadOnlyList<Point3> polyline = (shape ?? PolylineShape.Straight)
-                .ToPolyline(Roads.GetNode(start).Position, Roads.GetNode(end).Position);
-            if (RoadProfile.TryFindGroundLevelWater(Land, polyline, out Point3 where))
-            {
-                throw new ArgumentException(
-                    $"The road would cross water at ground level near {Describe(where)}. " +
-                    $"Raise it more than {RoadProfile.GradeTolerance} m above the water for a bridge, " +
-                    $"or lower it more than {RoadProfile.GradeTolerance} m below the bed for a tunnel.");
-            }
-
-            foreach (Building building in Buildings.All.OrderBy(building => building.Id.Value))
-            {
-                if (BuildingRules.RunsThroughCellAtGround(Land, polyline, building.X, building.Y))
-                {
-                    throw new ArgumentException(
-                        $"The road would run through building {building.Id} on cell ({building.X}, {building.Y}). " +
-                        "Route it around the building, or remove the building first.");
-                }
-            }
+            CheckRoad((shape ?? PolylineShape.Straight)
+                .ToPolyline(Roads.GetNode(start).Position, Roads.GetNode(end).Position), "The road");
         }
 
-        return Roads.AddRoad(start, end, shape);
+        // Joining roads can change their heights next to a junction, so those pieces are checked too.
+        return Roads.AddRoad(start, end, shape, piece => CheckRoad(piece, "Where the roads join, a road"));
+    }
+
+    private void CheckRoad(IReadOnlyList<Point3> polyline, string subject)
+    {
+        if (RoadProfile.TryFindGroundLevelWater(Land, polyline, out Point3 where))
+        {
+            throw new ArgumentException(
+                $"{subject} would cross water at ground level near {Describe(where)}. " +
+                $"Raise it more than {RoadProfile.GradeTolerance} m above the water for a bridge, " +
+                $"or lower it more than {RoadProfile.GradeTolerance} m below the bed for a tunnel.");
+        }
+
+        foreach (Building building in Buildings.All.OrderBy(building => building.Id.Value))
+        {
+            if (BuildingRules.RunsThroughCellAtGround(Land, polyline, building.X, building.Y))
+            {
+                throw new ArgumentException(
+                    $"{subject} would run through building {building.Id} on cell ({building.X}, {building.Y}). " +
+                    "Route it around the building, or remove the building first.");
+            }
+        }
     }
 
     /// <summary>

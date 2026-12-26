@@ -163,30 +163,49 @@ public static class RoadProfile
 
     /// <summary>
     /// Where to look along a straight piece, from 0 to 1: its ends, every place it crosses a cell
-    /// edge, and enough points in between that none are more than a quarter of a cell apart.
+    /// edge, and enough points in between that none are more than a quarter of a cell apart. Only the
+    /// part over the grid is sampled, as off it there's no terrain or water, so the cost depends on
+    /// the grid's size and not on the road's length.
     /// </summary>
     private static double[] Samples(LandGrid land, Point3 a, Point3 b)
     {
-        double planLength = PlanLength(a, b);
-        if (planLength < 1e-9)
+        double width = land.Width * land.CellSize, height = land.Height * land.CellSize;
+        double first = 0, last = 1;
+        if (PlanLength(a, b) < 1e-9
+            || !Clip(a.X, b.X - a.X, -Snap, width + Snap, ref first, ref last)
+            || !Clip(a.Y, b.Y - a.Y, -Snap, height + Snap, ref first, ref last))
         {
             return [0, 1];
         }
 
-        var samples = new List<double> { 0, 1 };
-        int steps = (int)Math.Ceiling(planLength / (land.CellSize / 4));
+        var samples = new List<double> { 0, first, last, 1 };
+        int steps = (int)Math.Ceiling(PlanLength(Lerp(a, b, first), Lerp(a, b, last)) / (land.CellSize / 4));
         for (int k = 1; k < steps; k++)
         {
-            samples.Add((double)k / steps);
+            samples.Add(first + ((last - first) * k / steps));
         }
 
-        AddGridCrossings(samples, a.X, b.X, land.CellSize);
-        AddGridCrossings(samples, a.Y, b.Y, land.CellSize);
+        AddGridCrossings(samples, a.X, b.X, land.CellSize, land.Width);
+        AddGridCrossings(samples, a.Y, b.Y, land.CellSize, land.Height);
         samples.Sort();
         return [.. samples];
     }
 
-    private static void AddGridCrossings(List<double> samples, double from, double to, double cellSize)
+    /// <summary>Narrows a range of t to where <c>from + t × change</c> is between two bounds.</summary>
+    private static bool Clip(double from, double change, double min, double max, ref double first, ref double last)
+    {
+        if (change == 0)
+        {
+            return from >= min && from <= max;
+        }
+
+        double one = (min - from) / change, other = (max - from) / change;
+        first = Math.Max(first, Math.Min(one, other));
+        last = Math.Min(last, Math.Max(one, other));
+        return first <= last;
+    }
+
+    private static void AddGridCrossings(List<double> samples, double from, double to, double cellSize, int cells)
     {
         if (from == to)
         {
@@ -194,8 +213,10 @@ public static class RoadProfile
         }
 
         double low = Math.Min(from, to), high = Math.Max(from, to);
-        for (double line = Math.Ceiling(low / cellSize) * cellSize; line < high; line += cellSize)
+        int start = (int)Math.Clamp(Math.Ceiling(low / cellSize), 0, cells);
+        for (int k = start; k <= cells && k * cellSize < high; k++)
         {
+            double line = k * cellSize;
             if (line > low)
             {
                 samples.Add((line - from) / (to - from));
