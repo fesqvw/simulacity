@@ -510,8 +510,8 @@ public sealed class CommandInterpreter(
         RoadAddition? addition = null;
         try
         {
-            Outcome? failure = ResolveEnd(arguments[0], addedNodes, out start);
-            failure ??= ResolveEnd(arguments[1], addedNodes, out end);
+            Outcome? failure = FindNode(arguments[0], out start, addedNodes);
+            failure ??= FindNode(arguments[1], out end, addedNodes);
             if (failure is { } failed)
             {
                 return failed;
@@ -564,39 +564,6 @@ public sealed class CommandInterpreter(
         }
 
         return Ok(text.ToString(), changed: true);
-    }
-
-    /// <summary>Finds the node a road end names: a node ID, or a point where a node is found or added.</summary>
-    /// <returns>A failure, or null if the end was found.</returns>
-    private Outcome? ResolveEnd(string text, List<RoadNode> addedNodes, out NodeId id)
-    {
-        id = default;
-        if (!text.Contains(',', StringComparison.Ordinal))
-        {
-            if (!TryParseId(text, 'n', out int value))
-            {
-                return Fail($"'{text}' isn't a node or a point. Write nodes as n1, and points as x,y or x,y,z.");
-            }
-
-            id = new NodeId(value);
-            return World.Roads.ContainsNode(id) ? null : Fail($"There is no node {id}. Type 'roads' to list them.");
-        }
-
-        if (!TryParsePoint(text, out Point3 point, out string? error))
-        {
-            return Fail(error);
-        }
-
-        if (World.Roads.TryFindNode(point, out RoadNode? existing))
-        {
-            id = existing.Id;
-            return null;
-        }
-
-        RoadNode added = World.Roads.AddNode(point);
-        addedNodes.Add(added);
-        id = added.Id;
-        return null;
     }
 
     private string DescribeAddition(NodeId start, NodeId end, RoadAddition addition)
@@ -721,9 +688,7 @@ public sealed class CommandInterpreter(
     {
         const string usage = "Usage: building <residential|commercial|industrial> <x> <y>, where x and y are cell numbers.";
         if (arguments.Length != 3
-            || !Enum.TryParse(arguments[0], ignoreCase: true, out BuildingType type)
-            || !Enum.IsDefined(type)
-            || int.TryParse(arguments[0], out _)
+            || !TryParseName(arguments[0], out BuildingType type)
             || !TryParseInt(arguments[1], out int x)
             || !TryParseInt(arguments[2], out int y))
         {
@@ -736,15 +701,11 @@ public sealed class CommandInterpreter(
             return Fail($"The map's cells go from (0, 0) to ({land.Width - 1}, {land.Height - 1}).");
         }
 
-        try
+        return Change<ArgumentException>(() =>
         {
             Building building = World.AddBuilding(type, x, y);
-            return Ok($"Added {type.ToString().ToLowerInvariant()} building {building.Id} on cell ({x}, {y}).", changed: true);
-        }
-        catch (ArgumentException exception)
-        {
-            return Fail(exception.Message);
-        }
+            return $"Added {type.ToString().ToLowerInvariant()} building {building.Id} on cell ({x}, {y}).";
+        });
     }
 
     private Outcome RemoveBuilding(string[] arguments)
@@ -787,9 +748,7 @@ public sealed class CommandInterpreter(
     {
         const string usage = "Usage: agent <person|vehicle> <node>, where the node is such as n1, or a point x,y[,z] where a node is.";
         if (arguments.Length != 2
-            || !Enum.TryParse(arguments[0], ignoreCase: true, out AgentKind kind)
-            || !Enum.IsDefined(kind)
-            || int.TryParse(arguments[0], out _))
+            || !TryParseName(arguments[0], out AgentKind kind))
         {
             return Fail(usage);
         }
@@ -811,10 +770,9 @@ public sealed class CommandInterpreter(
         }
 
         var id = new AgentId(value);
-        Agent? agent = Simulation.Agents.FirstOrDefault(candidate => candidate.Id == id);
-        if (agent is null)
+        if (Simulation.Agents.FirstOrDefault(candidate => candidate.Id == id) is not { } agent)
         {
-            return Fail($"There is no agent {id}. Type 'agents' to list them.");
+            return NoAgent(id);
         }
 
         // The commuter system owns its agents and would wait for ever for one taken from under it (decision 0029).
@@ -827,6 +785,8 @@ public sealed class CommandInterpreter(
         return Ok($"Removed {KindName(agent)} agent {id}.", changed: true);
     }
 
+    private static Outcome NoAgent(AgentId id) => Fail($"There is no agent {id}. Type 'agents' to list them.");
+
     private Outcome SendAgent(string[] arguments)
     {
         if (arguments.Length != 2 || !TryParseId(arguments[0], 'a', out int value))
@@ -835,10 +795,9 @@ public sealed class CommandInterpreter(
         }
 
         var id = new AgentId(value);
-        Agent? agent = Simulation.Agents.FirstOrDefault(candidate => candidate.Id == id);
-        if (agent is null)
+        if (Simulation.Agents.FirstOrDefault(candidate => candidate.Id == id) is not { } agent)
         {
-            return Fail($"There is no agent {id}. Type 'agents' to list them.");
+            return NoAgent(id);
         }
 
         if (FindNode(arguments[1], out NodeId destination) is { } failure)
@@ -887,9 +846,14 @@ public sealed class CommandInterpreter(
 
     private static string KindName(Agent agent) => agent.Kind.ToString().ToLowerInvariant();
 
-    /// <summary>Finds the node an agent command names: a node ID, or a point where a node already is. It never adds nodes.</summary>
+    /// <summary>Finds the node a road end or an agent command names: a node ID, or a point where a node is.</summary>
+    /// <param name="text">The node ID or point, as typed.</param>
+    /// <param name="id">The node found.</param>
+    /// <param name="addedNodes">
+    /// For a road end, where to list the node that is added at a point with none. Null never adds nodes.
+    /// </param>
     /// <returns>A failure, or null if the node was found.</returns>
-    private Outcome? FindNode(string text, out NodeId id)
+    private Outcome? FindNode(string text, out NodeId id, List<RoadNode>? addedNodes = null)
     {
         id = default;
         if (!text.Contains(',', StringComparison.Ordinal))
@@ -910,7 +874,13 @@ public sealed class CommandInterpreter(
 
         if (!World.Roads.TryFindNode(point, out RoadNode? node))
         {
-            return Fail($"There is no road node at {FormatPoint(point)}. Type 'roads' to list them.");
+            if (addedNodes is null)
+            {
+                return Fail($"There is no road node at {FormatPoint(point)}. Type 'roads' to list them.");
+            }
+
+            node = World.Roads.AddNode(point);
+            addedNodes.Add(node);
         }
 
         id = node.Id;
@@ -933,9 +903,7 @@ public sealed class CommandInterpreter(
     {
         const string usage = "Usage: land <ground|water> <x> <y> [<x2> <y2>], where x and y are cell numbers.";
         if (arguments.Length is not (3 or 5)
-            || !Enum.TryParse(arguments[0], ignoreCase: true, out LandType type)
-            || !Enum.IsDefined(type)
-            || int.TryParse(arguments[0], out _)
+            || !TryParseName(arguments[0], out LandType type)
             || !TryParseRectangle(arguments[1..], out int x1, out int y1, out int x2, out int y2))
         {
             return Fail(usage);
@@ -947,25 +915,18 @@ public sealed class CommandInterpreter(
             return Fail($"The map's cells go from (0, 0) to ({land.Width - 1}, {land.Height - 1}).");
         }
 
-        try
-        {
-            World.SetLand(x1, y1, x2, y2, type);
-        }
-        catch (InvalidOperationException exception)
-        {
-            return Fail(exception.Message);
-        }
-
         (int west, int east) = (Math.Min(x1, x2), Math.Max(x1, x2));
         (int south, int north) = (Math.Min(y1, y2), Math.Max(y1, y2));
 
         int count = (east - west + 1) * (north - south + 1);
         string name = type.ToString().ToLowerInvariant();
-        return Ok(
-            count == 1
+        return Change<InvalidOperationException>(() =>
+        {
+            World.SetLand(x1, y1, x2, y2, type);
+            return count == 1
                 ? $"Set cell ({west}, {south}) to {name}."
-                : $"Set {count} cells from ({west}, {south}) to ({east}, {north}) to {name}.",
-            changed: true);
+                : $"Set {count} cells from ({west}, {south}) to ({east}, {north}) to {name}.";
+        });
     }
 
     private Outcome SetHeight(string[] arguments)
@@ -998,20 +959,13 @@ public sealed class CommandInterpreter(
             }
         }
 
-        try
+        return Change<InvalidOperationException>(() =>
         {
             World.SetCornerElevations(corners);
-        }
-        catch (InvalidOperationException exception)
-        {
-            return Fail(exception.Message);
-        }
-
-        return Ok(
-            corners.Count == 1
+            return corners.Count == 1
                 ? $"Set the ground height at corner ({west}, {south}) to {Format(z)} m."
-                : $"Set the ground height at {corners.Count} corners from ({west}, {south}) to ({east}, {north}) to {Format(z)} m.",
-            changed: true);
+                : $"Set the ground height at {corners.Count} corners from ({west}, {south}) to ({east}, {north}) to {Format(z)} m.";
+        });
     }
 
     private Outcome RaiseHill(string[] arguments)
@@ -1054,19 +1008,12 @@ public sealed class CommandInterpreter(
             return Fail($"The ground would then be more than {Format(MaxNumber)} m above or below zero.");
         }
 
-        try
+        string kind = height >= 0 ? "hill" : "valley";
+        return Change<InvalidOperationException>(() =>
         {
             World.SetCornerElevations(corners);
-        }
-        catch (InvalidOperationException exception)
-        {
-            return Fail(exception.Message);
-        }
-
-        string kind = height >= 0 ? "hill" : "valley";
-        return Ok(
-            $"Raised a {kind} of {Format(Math.Abs(height))} m at ({Format(x)}, {Format(y)}) with a radius of {Format(radius)} m.",
-            changed: true);
+            return $"Raised a {kind} of {Format(Math.Abs(height))} m at ({Format(x)}, {Format(y)}) with a radius of {Format(radius)} m.";
+        });
     }
 
     /// <summary>Parses a point written x,y or x,y,z. Without a z, it's the ground height there.</summary>
@@ -1115,6 +1062,11 @@ public sealed class CommandInterpreter(
     private static bool TryParseNumber(string text, out double value) =>
         double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value) && Math.Abs(value) <= MaxNumber;
 
+    /// <summary>Parses the name of an enum value, in any case. Numbers aren't names.</summary>
+    private static bool TryParseName<T>(string text, out T value)
+        where T : struct, Enum =>
+        Enum.TryParse(text, ignoreCase: true, out value) && Enum.IsDefined(value) && !int.TryParse(text, out _);
+
     /// <summary>Parses an ID such as "n3" or "3", where the letter is optional.</summary>
     private static bool TryParseId(string text, char prefix, out int value)
     {
@@ -1125,6 +1077,21 @@ public sealed class CommandInterpreter(
     private static Outcome Ok(string output, bool changed = false) => new(output, changed, Failed: false);
 
     private static Outcome Fail(string output) => new(output, Changed: false, Failed: true);
+
+    /// <summary>Makes a change that the world may refuse by throwing <typeparamref name="TRefusal"/>.</summary>
+    /// <param name="change">Makes the change, and says what it did.</param>
+    private static Outcome Change<TRefusal>(Func<string> change)
+        where TRefusal : Exception
+    {
+        try
+        {
+            return Ok(change(), changed: true);
+        }
+        catch (TRefusal exception)
+        {
+            return Fail(exception.Message);
+        }
+    }
 
     private static string Format(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
 
