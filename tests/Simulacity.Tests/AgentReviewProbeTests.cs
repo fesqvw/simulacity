@@ -49,7 +49,7 @@ public class AgentReviewProbeTests(ITestOutputHelper output)
     public void A_convoy_with_a_legal_gap_is_not_slowed_when_it_crosses_a_node()
     {
         var (world, nodes, _) = Street(100, 100, 100);
-        var technique = new AgentTechnique();
+        var technique = Instant.Technique();
         Agent leader = Drive(technique, world, nodes[1], nodes[3], 14, at: 5);
         Agent follower = Drive(technique, world, nodes[0], nodes[3], 14, at: 95);
 
@@ -66,7 +66,7 @@ public class AgentReviewProbeTests(ITestOutputHelper output)
     public void The_same_gap_within_one_lane_flows_freely()
     {
         var (world, nodes, _) = Street(100, 100, 100);
-        var technique = new AgentTechnique();
+        var technique = Instant.Technique();
         Drive(technique, world, nodes[0], nodes[3], 14, at: 30);
         Agent follower = Drive(technique, world, nodes[0], nodes[3], 14, at: 20);
 
@@ -84,7 +84,7 @@ public class AgentReviewProbeTests(ITestOutputHelper output)
     {
         var (world, nodes, segments) = Street(100, 100, 100);
         world.Roads.SetSpeedLimit(segments[1], 2);
-        var technique = new AgentTechnique();
+        var technique = Instant.Technique();
         Agent alone = Drive(technique, world, nodes[0], nodes[3], 14, at: 98);
         technique.Step(world, 1);
         double freeDistance = alone.Progress;
@@ -92,7 +92,7 @@ public class AgentReviewProbeTests(ITestOutputHelper output)
 
         var (world2, nodes2, segments2) = Street(100, 100, 100);
         world2.Roads.SetSpeedLimit(segments2[1], 2);
-        var technique2 = new AgentTechnique();
+        var technique2 = Instant.Technique();
         // The leader is parked 8 m into the slow segment: 10 m of room, and the follower only wants ~3.7 m.
         Drive(technique2, world2, nodes2[1], nodes2[3], 0, at: 14.5, step: 0);
         Agent follower = Drive(technique2, world2, nodes2[0], nodes2[3], 14, at: 98);
@@ -109,7 +109,7 @@ public class AgentReviewProbeTests(ITestOutputHelper output)
     {
         var (world, nodes, segments) = Street(100, 100, 100);
         world.Roads.SetSpeedLimit(segments[0], 5);
-        var technique = new AgentTechnique();
+        var technique = Instant.Technique();
         Drive(technique, world, nodes[1], nodes[3], 0, at: 11);
         Agent follower = Drive(technique, world, nodes[0], nodes[3], 14, at: 98);
 
@@ -137,7 +137,7 @@ public class AgentReviewProbeTests(ITestOutputHelper output)
         world.AddRoad(w, c);
         world.AddRoad(n, c);
         world.AddRoad(c, e);
-        var technique = new AgentTechnique();
+        var technique = Instant.Technique();
         Agent slow = Drive(technique, world, w, e, 0.5, at: 98.5);   // 1.5 m before the node, crawling.
         Agent fast = Drive(technique, world, n, e, 12.5, at: 90);    // 10 m before the node.
 
@@ -160,7 +160,7 @@ public class AgentReviewProbeTests(ITestOutputHelper output)
         world.AddRoad(w, c);
         world.AddRoad(n, c);
         world.AddRoad(c, e);
-        var technique = new AgentTechnique();
+        var technique = Instant.Technique();
         Agent a = Drive(technique, world, w, e, 14, at: 99.9);
         Agent b = Drive(technique, world, n, e, 14, at: 99.95);
         Agent d = Drive(technique, world, w, e, 14, at: 90);
@@ -194,7 +194,7 @@ public class AgentReviewProbeTests(ITestOutputHelper output)
                 }
             }
 
-            var technique = new AgentTechnique();
+            var technique = Instant.Technique();
             var vehicles = new List<Agent>();
             var taken = new List<double>();
             for (int attempts = 0; attempts < 200 && vehicles.Count < 25; attempts++)
@@ -277,7 +277,7 @@ public class AgentReviewProbeTests(ITestOutputHelper output)
             }
 
             NodeId[] nodes = [.. world.Roads.Nodes.Select(n => n.Id).OrderBy(id => id.Value)];
-            var technique = new AgentTechnique();
+            var technique = Instant.Technique();
             var vehicles = new List<Agent>();
             var occupied = new List<(int Segment, bool Forward, double At)>();
             for (int attempts = 0; attempts < 300 && vehicles.Count < 40; attempts++)

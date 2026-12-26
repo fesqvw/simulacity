@@ -11,7 +11,7 @@ public abstract class InterpreterTest
     private protected readonly CommandInterpreter _interpreter;
 
     protected InterpreterTest(int width, int height, Func<TimeSpan, CancellationToken, Task>? delay = null) =>
-        _interpreter = new CommandInterpreter(new Simulation(new World(new LandGrid(width, height, 10))), _publisher, delay);
+        _interpreter = new CommandInterpreter(Instant.Simulation(new World(new LandGrid(width, height, 10))), _publisher, delay);
 
     private protected Simulation Simulation => _interpreter.Simulation;
 

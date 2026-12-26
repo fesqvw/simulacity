@@ -47,7 +47,7 @@ public class AgentReplanTests
     public void A_vehicle_takes_another_way_when_a_limit_changes_under_way()
     {
         var (a, _, c, straight, detour) = Fork();
-        var technique = new AgentTechnique();
+        var technique = Instant.Technique();
         Agent vehicle = Vehicle(technique, _world, a, c);
         Step(technique, _world, 2);
         Assert.Equal(straight, vehicle.Route!.Steps[1].Segment);
@@ -73,7 +73,7 @@ public class AgentReplanTests
     {
         NodeId west = Node(0, 100), east = Node(100, 100);
         Road(west, east);
-        var technique = new AgentTechnique();
+        var technique = Instant.Technique();
         Agent agent = Vehicle(technique, _world, westward ? east : west, westward ? west : east);
         Step(technique, _world, 4);
         double x = westward ? 60 : 40;
@@ -94,7 +94,7 @@ public class AgentReplanTests
     {
         NodeId west = Node(0, 100), east = Node(100, 100);
         Road(west, east);
-        var technique = new AgentTechnique();
+        var technique = Instant.Technique();
         Agent agent = Vehicle(technique, _world, west, east);
         Step(technique, _world, 4);
         _world.AddRoad(Node(70, 50), Node(70, 150));
@@ -111,7 +111,7 @@ public class AgentReplanTests
     {
         NodeId west = Node(0, 100), east = Node(100, 100);
         Road(west, east);
-        var technique = new AgentTechnique();
+        var technique = Instant.Technique();
         Agent agent = Vehicle(technique, _world, west, east);
         Step(technique, _world, 4);
 
@@ -131,7 +131,7 @@ public class AgentReplanTests
     public void A_vehicle_held_by_a_stalled_one_ahead_goes_round_it()
     {
         var (a, b, c, straight, detour) = Fork();
-        var technique = new AgentTechnique();
+        var technique = Instant.Technique();
         Agent stalled = Vehicle(technique, _world, b, c, speed: 0);
         stalled.DistanceOnStep = 5; // On the road just past the junction.
         Agent vehicle = Vehicle(technique, _world, a, c);
@@ -152,7 +152,7 @@ public class AgentReplanTests
         NodeId a = Node(0, 100), b = Node(100, 100), c = Node(200, 100);
         Road(a, b);
         Road(b, c);
-        var technique = new AgentTechnique();
+        var technique = Instant.Technique();
         Vehicle(technique, _world, b, c, speed: 0);
         Agent vehicle = Vehicle(technique, _world, a, c);
 
@@ -198,7 +198,7 @@ public class AgentReplanTests
     [InlineData(double.PositiveInfinity, 120, true)]
     public void A_full_ring_clears_by_going_round_or_giving_up(double reroute, double giveUp, bool clears)
     {
-        var technique = new AgentTechnique(new AgentOptions { RerouteAfterSeconds = reroute, GiveUpAfterSeconds = giveUp });
+        var technique = new AgentTechnique(Instant.With(reroute: reroute, giveUp: giveUp));
         List<Agent> vehicles = FullRing(technique);
 
         Step(technique, _world, 400);

@@ -13,13 +13,18 @@ namespace Simulacity.Core.Agents;
 /// added in memory, so the same agents and world always give the same result.
 /// <para>
 /// <b>Vehicles queue (decision 0021).</b> A vehicle never gets closer than
-/// <see cref="AgentOptions.MinimumSpacing"/> to the vehicle ahead of it on its route: it travels as far as
-/// its speed allows, or as far as keeps that spacing, whichever is less. Vehicles are indexed by lane (a
+/// <see cref="AgentOptions.MinimumSpacing"/> to the vehicle ahead of it on its route. Vehicles are indexed by lane (a
 /// segment and a direction of travel), rebuilt from the agents' state at the start of every step, so
 /// the work is proportional to the number of vehicles. A vehicle looks ahead along its route into the
 /// lanes it is about to enter, and moves only after the vehicle it finds there has moved (decision
 /// 0024). Otherwise the one nearest the end of its segment moves first (ties by ID), so the result
 /// doesn't depend on agent order.
+/// </para>
+/// <para>
+/// <b>Vehicles speed up and brake (decision 0032).</b> A vehicle gains and loses speed only so fast, follows
+/// the one ahead at a distance that grows with its speed, and slows in time for stop lines, lower limits and
+/// vehicles in its way. The exceptions: it arrives at full speed, and roads or signals changed under it, a
+/// vehicle put in front of it or, rarely, a merge where there is no junction can stop it at once.
 /// </para>
 /// <para>
 /// <b>Junctions (decision 0031).</b> A vehicle takes a junction (a node with three or more road ends) for
@@ -173,6 +178,7 @@ public sealed partial class AgentTechnique : ISimulationTechnique
             agent.CurrentSpeed = 0;
             agent.IsBlocked = false;
             agent.HeldFromAhead = false;
+            agent.IsWaitingToSetOff = false;
             if (agent.State != AgentState.Travelling)
             {
                 if (agent.Node is { } at && !roads.ContainsNode(at))
@@ -509,6 +515,7 @@ public sealed partial class AgentTechnique : ISimulationTechnique
         agent.PlannedSpeedLimits = roads.SpeedLimitVersion;
         agent.Holds.Clear();
         agent.JunctionWaitSeconds = 0;
+        agent.Velocity = 0;
         agent.GaveUp = false;
         agent.WaitingSeconds = 0;
         agent.RouteCutShort = false;
@@ -533,6 +540,7 @@ public sealed partial class AgentTechnique : ISimulationTechnique
         agent.Holds.Clear();
         agent.JunctionWaitSeconds = 0;
         agent.WaitingSeconds = 0;
+        agent.Velocity = 0;
         agent.StepIndex = 0;
         agent.DistanceOnStep = 0;
         agent.Node = at;

@@ -15,7 +15,7 @@ public class VehicleQueueTests
 
     // A street along y = 100 with nodes every 100 m: _n[0] at x = 0 up to _n[5] at x = 500.
     private readonly World _world = new(new LandGrid(60, 60, 10));
-    private readonly AgentTechnique _technique = new();
+    private readonly AgentTechnique _technique = Instant.Technique();
     private readonly NodeId[] _n;
     private readonly SegmentId[] _s;
 
@@ -194,7 +194,7 @@ public class VehicleQueueTests
             world.AddRoad(nodes[i], nodes[i + 1]);
         }
 
-        var technique = new AgentTechnique();
+        var technique = Instant.Technique();
         Agent blocker = technique.AddAgent(world, AgentKind.Vehicle, nodes[2], 0);
         Assert.True(technique.Send(world, blocker, nodes[4]));
         blocker.DistanceOnStep = 1;
@@ -221,7 +221,7 @@ public class VehicleQueueTests
         world.AddRoad(w, c);
         world.AddRoad(n, c);
         world.AddRoad(c, e);
-        var technique = new AgentTechnique();
+        var technique = Instant.Technique();
 
         Agent fromNorth = technique.AddAgent(world, AgentKind.Vehicle, n, 14);
         Agent fromWest = technique.AddAgent(world, AgentKind.Vehicle, w, 14);
@@ -256,7 +256,7 @@ public class VehicleQueueTests
         world.AddRoad(w, c);
         world.AddRoad(n, c);
         world.AddRoad(c, e);
-        var technique = new AgentTechnique();
+        var technique = Instant.Technique();
 
         Agent low = technique.AddAgent(world, AgentKind.Vehicle, n, 14);
         Agent high = technique.AddAgent(world, AgentKind.Vehicle, w, 14);
@@ -386,7 +386,7 @@ public class VehicleQueueTests
     [Fact]
     public void Spacing_options_are_used_and_checked()
     {
-        var technique = new AgentTechnique(new AgentOptions { VehicleLength = 10, MinimumGap = 5 });
+        var technique = new AgentTechnique(Instant.With(vehicleLength: 10, minimumGap: 5));
         Agent leader = technique.AddAgent(_world, AgentKind.Vehicle, _n[0], 0);
         Assert.True(technique.Send(_world, leader, _n[3]));
         leader.DistanceOnStep = 50;
@@ -706,7 +706,7 @@ public class VehicleQueueTests
     /// Checks, after each step, that two vehicles in the same lane are never closer than the spacing.
     /// The exception is vehicles that started closer: they may not get closer than they were.
     /// </summary>
-    private sealed class SpacingChecker(double spacing)
+    internal sealed class SpacingChecker(double spacing)
     {
         private Dictionary<(int Leader, int Follower), double> _previous = [];
         private HashSet<int> _travelling = [];

@@ -21,7 +21,7 @@ public class CommuterSystemTests
 
     public CommuterSystemTests()
     {
-        _simulation = new Simulation(_world);
+        _simulation = Instant.Simulation(_world);
         _n = [.. Enumerable.Range(0, 6).Select(i => _world.Roads.AddNode(new Point3(i * 100, 100, 0)).Id)];
         _s = [.. Enumerable.Range(0, 5).Select(i => _world.AddRoad(_n[i], _n[i + 1]).Segments[0].Id)];
     }
@@ -244,7 +244,7 @@ public class CommuterSystemTests
                 world.AddBuilding(BuildingType.Industrial, 10 + i, 11);
             }
 
-            var simulation = new Simulation(world);
+            var simulation = Instant.Simulation(world);
             CommuterSystem commuters = simulation.EnableCommuters();
             return [.. commuters.Commuters.Select(commuter => (commuter.MorningDeparture, commuter.EveningDeparture))];
         }
@@ -578,7 +578,7 @@ public class CommuterSystemTests
     [Fact]
     public void An_agent_can_be_removed_and_its_ID_is_not_reused()
     {
-        var technique = new AgentTechnique();
+        var technique = Instant.Technique();
         Agent first = technique.AddAgent(_world, AgentKind.Person, _n[0]);
 
         Assert.True(technique.RemoveAgent(first));

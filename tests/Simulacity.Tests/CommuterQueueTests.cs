@@ -17,7 +17,7 @@ public class CommuterQueueTests
 
     public CommuterQueueTests()
     {
-        _simulation = new Simulation(_world);
+        _simulation = Instant.Simulation(_world);
         NodeId[] nodes = [.. Enumerable.Range(0, 3).Select(i => _world.Roads.AddNode(new Point3(i * 100, 100, 0)).Id)];
         _world.AddRoad(nodes[0], nodes[1]);
         _world.AddRoad(nodes[1], nodes[2]);

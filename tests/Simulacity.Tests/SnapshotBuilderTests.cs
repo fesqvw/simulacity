@@ -11,7 +11,7 @@ namespace Simulacity.Tests;
 
 public class SnapshotBuilderTests
 {
-    private readonly Simulation _simulation = new(new World(new LandGrid(3, 2, 10)));
+    private readonly Simulation _simulation = Instant.Simulation(new World(new LandGrid(3, 2, 10)));
 
     [Fact]
     public void An_empty_world_gives_its_tick_land_and_no_roads()

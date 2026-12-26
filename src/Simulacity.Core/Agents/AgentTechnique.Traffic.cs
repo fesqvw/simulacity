@@ -3,7 +3,7 @@ using Simulacity.Core.Routing;
 
 namespace Simulacity.Core.Agents;
 
-// How the vehicles move in one step (decisions 0021, 0024 and 0031).
+// How the vehicles move in one step (decisions 0021, 0024, 0031 and 0032).
 public sealed partial class AgentTechnique
 {
     /// <summary>Distances closer than this, in metres, count as the same at junctions.</summary>
@@ -14,6 +14,12 @@ public sealed partial class AgentTechnique
     {
         public static LaneKey Of(RouteStep step) => new(step.Segment.Value, step.Forward);
     }
+
+    /// <summary>
+    /// The speed at which a vehicle closes up on the one ahead whatever the headway, in metres per second, so
+    /// that a queue stands the minimum spacing apart rather than creeping towards it for ever.
+    /// </summary>
+    private const double CrawlSpeed = 1;
 
     private enum Turn
     {
@@ -31,7 +37,7 @@ public sealed partial class AgentTechnique
     private readonly record struct Gate(NodeId Node, double Distance, Movement Movement, Junction Junction, bool Red);
 
     /// <summary>A travelling vehicle during one step.</summary>
-    private sealed class Vehicle(Agent agent, Lane lane, double furthest)
+    private sealed class Vehicle(Agent agent, Lane lane, double furthest, bool arrives)
     {
         public Agent Agent { get; } = agent;
 
@@ -41,8 +47,11 @@ public sealed partial class AgentTechnique
         /// <summary>Its slot, or -1 for a vehicle that has yet to set off from a junction and isn't on the road.</summary>
         public int Slot { get; set; }
 
-        /// <summary>No step takes it further than this, in metres.</summary>
+        /// <summary>This step takes it no further than this, in metres.</summary>
         public double Furthest { get; } = furthest;
+
+        /// <summary>Whether going that far takes it to the end of its route.</summary>
+        public bool Arrives { get; } = arrives;
 
         /// <summary>How far ahead it has to look for vehicles: further than it can go if it must see across junctions.</summary>
         public double Horizon { get; set; } = furthest;
@@ -145,6 +154,63 @@ public sealed partial class AgentTechnique
         // That order says who goes first where lanes merge.
         private readonly Dictionary<LaneKey, List<(double Distance, Vehicle Vehicle)>> _approaching = [];
 
+        // For each lane that starts at a junction, the vehicles that may have to stop behind one turning into it.
+        private readonly Dictionary<LaneKey, List<Vehicle>> _merging = [];
+
+        // Lanes with a vehicle that has just come to their very start, too fast to stop there.
+        private readonly HashSet<LaneKey> _justEntered = [];
+
+        // Lanes a vehicle has waited too long to set off into: those that can still stop leave room for it.
+        private readonly HashSet<LaneKey> _claimed = [];
+
+        private double StoppingDistance(double speed) => Driving.StoppingDistance(speed, options.Deceleration, deltaSeconds);
+
+        private double BrakingDistance(double speed) => Driving.BrakingDistance(speed, options.Deceleration, deltaSeconds);
+
+        private double MaxSpeed(double distance, double target = 0, double headway = 0) =>
+            Driving.MaxSpeed(distance, target, headway, options.Deceleration, deltaSeconds);
+
+        /// <summary>
+        /// The speed a vehicle goes this step with nothing in the way, and whether that takes it to the end of
+        /// its route. It speeds up only so fast, keeps to the limit, and slows in time for a lower one ahead.
+        /// </summary>
+        private (double Speed, bool Arrives) FreeSpeed(Agent agent)
+        {
+            if (deltaSeconds <= 0)
+            {
+                return (0, false);
+            }
+
+            IReadOnlyList<RouteStep> steps = agent.Route!.Steps;
+            RouteStep now = steps[agent.StepIndex];
+            double speed = Math.Min(
+                agent.Velocity + (options.Acceleration * deltaSeconds),
+                Reach(roads, agent, deltaSeconds).Distance / deltaSeconds);
+            double offset = now.Length - agent.DistanceOnStep;
+            double far = StoppingDistance(speed);
+            for (int i = agent.StepIndex + 1; i < steps.Count && offset < far; i++)
+            {
+                double limit = DesiredSpeed(roads, agent, steps[i]);
+                if (limit < speed)
+                {
+                    speed = Math.Min(speed, MaxSpeed(offset, limit));
+                }
+
+                offset += steps[i].Length;
+            }
+
+            // A limit that has just been lowered is braked for like any other.
+            speed = Math.Max(speed, agent.Velocity - (options.Deceleration * deltaSeconds));
+
+            double left = now.Length - agent.DistanceOnStep;
+            for (int i = agent.StepIndex + 1; i < steps.Count && left <= speed * deltaSeconds; i++)
+            {
+                left += steps[i].Length;
+            }
+
+            return (speed, speed * deltaSeconds >= left);
+        }
+
         private Lane LaneAt(RouteStep step)
         {
             LaneKey key = LaneKey.Of(step);
@@ -196,12 +262,36 @@ public sealed partial class AgentTechnique
             var order = new Dictionary<Vehicle, int>(agents.Count);
             foreach (Agent agent in agents)
             {
-                Lane lane = LaneAt(agent.Route!.Steps[agent.StepIndex]);
-                var vehicle = new Vehicle(agent, lane, agent.Speed * deltaSeconds);
-                FindGates(vehicle);
-                if (IsSettingOff(vehicle))
+                (double speed, bool arrives) = FreeSpeed(agent);
+                var vehicle = new Vehicle(agent, LaneAt(agent.Route!.Steps[agent.StepIndex]), speed * deltaSeconds, arrives);
+                FindGates(vehicle, speed);
+                order[vehicle] = vehicles.Count;
+                vehicles.Add(vehicle);
+                Approach(vehicle, StoppingDistance(speed));
+                if (agent.DistanceOnStep < Epsilon && BrakingDistance(agent.Velocity) > 0)
                 {
-                    // It isn't on the road until it has its junction. They are sorted by ID where they start together.
+                    _justEntered.Add(LaneKey.Of(agent.Route!.Steps[agent.StepIndex]));
+                }
+            }
+
+            foreach (List<(double Distance, Vehicle Vehicle)> list in _approaching.Values)
+            {
+                list.Sort(static (a, b) =>
+                {
+                    int byDistance = a.Distance.CompareTo(b.Distance);
+                    return byDistance != 0 ? byDistance : a.Vehicle.Agent.Id.Value.CompareTo(b.Vehicle.Agent.Id.Value);
+                });
+            }
+
+            foreach (Vehicle vehicle in vehicles)
+            {
+                Agent agent = vehicle.Agent;
+                Lane lane = vehicle.Lane;
+                bool waitsForGap = MustWaitForGap(vehicle);
+                if (waitsForGap || IsSettingOff(vehicle))
+                {
+                    // It isn't on the road until it has its junction, or a gap. They are sorted by ID where
+                    // they start together.
                     vehicle.Slot = -1;
                     vehicle.Previous = lane.SettingOff.Last;
                     lane.SettingOff = (vehicle, lane.SettingOff.Count + 1);
@@ -212,29 +302,25 @@ public sealed partial class AgentTechnique
                     lane.Members.Add(vehicle);
                 }
 
-                // Of those setting off into one lane, only as many as could all get away in a step are considered.
-                if (vehicle.Slot >= 0 || lane.SettingOff.Count <= (vehicle.Furthest / spacing) + 1)
+                if (waitsForGap)
                 {
+                    agent.IsWaitingToSetOff = true;
+                    agent.JunctionWaitSeconds += deltaSeconds;
+                    if (agent.JunctionWaitSeconds >= options.JunctionPatienceSeconds)
+                    {
+                        _claimed.Add(LaneKey.Of(agent.Route!.Steps[0]));
+                    }
+                }
+                else if (vehicle.Slot >= 0 || lane.SettingOff.Count <= (vehicle.Furthest / spacing) + 1)
+                {
+                    // Of those setting off into one lane, only as many as could all get away in a step are considered.
                     Want(vehicle);
                 }
-
-                order[vehicle] = vehicles.Count;
-                vehicles.Add(vehicle);
-                Approach(vehicle);
             }
 
             foreach (List<(Rank Rank, Movement Movement, Vehicle Vehicle)> list in _wanting.Values)
             {
                 list.Sort(static (a, b) => a.Rank.CompareTo(b.Rank));
-            }
-
-            foreach (List<(double Distance, Vehicle Vehicle)> list in _approaching.Values)
-            {
-                list.Sort(static (a, b) =>
-                {
-                    int byDistance = a.Distance.CompareTo(b.Distance);
-                    return byDistance != 0 ? byDistance : a.Vehicle.Agent.Id.Value.CompareTo(b.Vehicle.Agent.Id.Value);
-                });
             }
 
             // Each vehicle moves after the ones it has to see in their new places. A stack rather than
@@ -295,6 +381,8 @@ public sealed partial class AgentTechnique
                 }
             }
 
+            LetGoAtLights(agent);
+
             if (agent.StepIndex == 0 && agent.DistanceOnStep == 0 && holds.Count == 0)
             {
                 return; // Yet to set off.
@@ -324,6 +412,50 @@ public sealed partial class AgentTechnique
             }
         }
 
+        /// <summary>
+        /// A vehicle that holds a junction but hasn't reached its stop line, and can still stop there, lets go of
+        /// it when its light is no longer green, with any junctions it took beyond. One too close to stop goes on.
+        /// </summary>
+        private void LetGoAtLights(Agent agent)
+        {
+            double from = double.PositiveInfinity;
+            foreach (JunctionHold hold in agent.Holds)
+            {
+                double stop = hold.MetresLeft - (2 * radius);
+                if (hold.Movement.In is { } arm
+                    && stop >= -Epsilon
+                    && !TakenWithOneBefore(agent, hold)
+                    && BrakingDistance(agent.Velocity) <= stop + Epsilon
+                    && roads.SignalAt(hold.Node) is { } signal
+                    && !JunctionAt(hold.Node)!.IsGreen(arm, signal, seconds))
+                {
+                    from = Math.Min(from, hold.MetresLeft);
+                }
+            }
+
+            if (from < double.PositiveInfinity)
+            {
+                agent.Holds.RemoveAll(hold => hold.MetresLeft >= from);
+            }
+        }
+
+        /// <summary>
+        /// Whether a junction was taken with one before it, too close to stop between: that one's light is the one
+        /// that counts.
+        /// </summary>
+        private bool TakenWithOneBefore(Agent agent, JunctionHold hold)
+        {
+            foreach (JunctionHold other in agent.Holds)
+            {
+                if (other.MetresLeft < hold.MetresLeft && hold.MetresLeft - other.MetresLeft < (2 * radius) - Epsilon)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         private static bool Holds(Agent agent, NodeId node)
         {
             foreach (JunctionHold hold in agent.Holds)
@@ -345,15 +477,15 @@ public sealed partial class AgentTechnique
         /// Lists the junctions a vehicle doesn't hold that it could come to in this step, and those so close
         /// after them that it would have to take them at the same time to get clear.
         /// </summary>
-        private void FindGates(Vehicle vehicle)
+        private void FindGates(Vehicle vehicle, double speed)
         {
             Agent agent = vehicle.Agent;
             IReadOnlyList<RouteStep> steps = agent.Route!.Steps;
-            double reach = vehicle.Furthest;
+            double reach = StoppingDistance(speed); // It has to decide while it can still stop.
 
             void Add(NodeId node, double distance, Movement movement)
             {
-                if (distance - radius >= reach || JunctionAt(node) is not { } junction)
+                if (distance - Math.Max(radius, spacing) >= reach || JunctionAt(node) is not { } junction)
                 {
                     return;
                 }
@@ -367,7 +499,9 @@ public sealed partial class AgentTechnique
                     }
                 }
 
-                bool red = movement.In is { } arm && roads.SignalAt(node) is { } signal && !junction.IsGreen(arm, signal, seconds);
+                // On amber, one that can't stop any more goes on.
+                bool red = movement.In is { } arm && roads.SignalAt(node) is { } signal && !junction.IsGreen(arm, signal, seconds)
+                    && !(junction.IsAmber(arm, signal, seconds) && BrakingDistance(agent.Velocity) > distance - radius + Epsilon);
                 (vehicle.Gates ??= []).Add(new Gate(node, distance, movement, junction, red));
                 reach = Math.Max(reach, distance + radius);
             }
@@ -381,7 +515,7 @@ public sealed partial class AgentTechnique
             for (int i = agent.StepIndex; i < steps.Count; i++)
             {
                 distance += steps[i].Length;
-                if (distance - radius >= reach)
+                if (distance - Math.Max(radius, spacing) >= reach)
                 {
                     break;
                 }
@@ -389,13 +523,48 @@ public sealed partial class AgentTechnique
                 Add(steps[i].To, distance, MovementAt(steps, i));
             }
 
-            vehicle.Horizon = reach;
+            // Far enough to stop, or to fall back to its headway, behind whatever is there.
+            vehicle.Horizon = Math.Max(reach, StoppingDistance(speed) + (speed * options.TimeHeadway));
         }
 
         /// <summary>Whether a vehicle has yet to set off, and is in a junction where it stands.</summary>
         private bool IsSettingOff(Vehicle vehicle) =>
             vehicle.Agent is { StepIndex: 0, DistanceOnStep: 0, Holds.Count: 0 }
             && vehicle.Gates is [var first, ..] && first.Distance < radius - Epsilon;
+
+        /// <summary>
+        /// Whether a vehicle about to set off where there is no junction would be pulling out in front of one
+        /// that can no longer stop behind it.
+        /// </summary>
+        private bool MustWaitForGap(Vehicle vehicle)
+        {
+            Agent agent = vehicle.Agent;
+            if (agent is not { StepIndex: 0, DistanceOnStep: 0, Holds.Count: 0, Velocity: <= 0 } // Replanning puts a moving one at step 0.
+                || JunctionAt(agent.Route!.Steps[0].From) is not null)
+            {
+                return false;
+            }
+
+            if (_justEntered.Contains(LaneKey.Of(agent.Route.Steps[0])))
+            {
+                return true;
+            }
+
+            if (!_approaching.TryGetValue(LaneKey.Of(agent.Route.Steps[0]), out List<(double Distance, Vehicle Vehicle)>? list))
+            {
+                return false;
+            }
+
+            foreach ((double distance, Vehicle other) in list)
+            {
+                if (other != vehicle && BrakingDistance(other.Agent.Velocity) > Math.Max(0, distance - spacing) + Epsilon)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
 
         private void Want(Vehicle vehicle)
         {
@@ -448,16 +617,20 @@ public sealed partial class AgentTechnique
             }
         }
 
-        private void Approach(Vehicle vehicle)
+        private void Approach(Vehicle vehicle, double stopping)
         {
             Agent agent = vehicle.Agent;
             IReadOnlyList<RouteStep> steps = agent.Route!.Steps;
             double offset = steps[agent.StepIndex].Length - agent.DistanceOnStep;
-            for (int i = agent.StepIndex + 1; i < steps.Count && offset < spacing + vehicle.Furthest; i++)
+            for (int i = agent.StepIndex + 1; i < steps.Count && offset < spacing + stopping; i++)
             {
                 if (JunctionAt(steps[i].From) is null)
                 {
                     ListAt(_approaching, LaneKey.Of(steps[i])).Add((offset, vehicle));
+                }
+                else if (agent.Velocity > 0)
+                {
+                    ListAt(_merging, LaneKey.Of(steps[i])).Add(vehicle);
                 }
 
                 offset += steps[i].Length;
@@ -667,19 +840,87 @@ public sealed partial class AgentTechnique
         }
 
         /// <summary>
+        /// The speed at which a vehicle follows one <paramref name="room"/> metres beyond the spacing. It leaves
+        /// its headway if it can do so without braking harder than usual, and in any case can stop behind the other
+        /// even if that one brakes all it may. It is never closer than the spacing.
+        /// </summary>
+        private double FollowingSpeed(Agent agent, double room, Agent leader)
+        {
+            if (room <= 0 || deltaSeconds <= 0)
+            {
+                return 0;
+            }
+
+            double free = room + BrakingDistance(leader.Velocity); // Where it could stand if the other braked now.
+            double wished = Math.Max(MaxSpeed(free, headway: options.TimeHeadway), Math.Min(CrawlSpeed, room / deltaSeconds));
+            wished = Math.Max(wished, agent.Velocity - (options.Deceleration * deltaSeconds));
+            return Math.Min(wished, Math.Min(MaxSpeed(free), room / deltaSeconds));
+        }
+
+        /// <summary>
+        /// The one ahead may turn off or arrive, and uncover one further along that could not be stopped for
+        /// in time. So a vehicle also follows the last one in every lane on its own route that it must see.
+        /// </summary>
+        private double FollowFurtherOn(Vehicle vehicle, Vehicle? blocker)
+        {
+            Agent agent = vehicle.Agent;
+            IReadOnlyList<RouteStep> steps = agent.Route!.Steps;
+            double travel = double.PositiveInfinity;
+            double offset = steps[agent.StepIndex].Length - agent.DistanceOnStep;
+            for (int i = agent.StepIndex + 1; i < steps.Count && offset - spacing < vehicle.Horizon; i++)
+            {
+                if (_lanes.TryGetValue(LaneKey.Of(steps[i]), out Lane? next) && next.Tail is { } tail && tail != vehicle && tail != blocker)
+                {
+                    double room = offset + tail.Agent.DistanceOnStep - spacing;
+                    travel = Math.Min(travel, FollowingSpeed(agent, room, tail.Agent) * deltaSeconds);
+                }
+
+                offset += steps[i].Length;
+            }
+
+            return travel;
+        }
+
+        /// <summary>Cuts a move short to leave room for a vehicle that has waited long to set off ahead.</summary>
+        private double LeaveRoom(Vehicle vehicle, double travel)
+        {
+            Agent agent = vehicle.Agent;
+            IReadOnlyList<RouteStep> steps = agent.Route!.Steps;
+            double offset = steps[agent.StepIndex].Length - agent.DistanceOnStep;
+            double far = spacing + StoppingDistance(travel / deltaSeconds);
+            for (int i = agent.StepIndex + 1; i < steps.Count && offset < far; i++)
+            {
+                double stop = offset - spacing;
+                if (_claimed.Contains(LaneKey.Of(steps[i])) && stop >= -Epsilon && BrakingDistance(agent.Velocity) <= stop + Epsilon)
+                {
+                    return Math.Min(travel, MaxSpeed(stop) * deltaSeconds);
+                }
+
+                offset += steps[i].Length;
+            }
+
+            return travel;
+        }
+
+        /// <summary>
         /// Takes the junctions a vehicle comes to, in order, and returns how far it may go: up to the stop line
         /// of the first it can't have. Junctions too close together to stop between are taken together or not at all.
         /// </summary>
-        private double TakeJunctions(Vehicle vehicle, double wanted, double travel, double room, Vehicle? blocker)
+        private double TakeJunctions(Vehicle vehicle, double travel, double room, Vehicle? blocker)
         {
             Agent agent = vehicle.Agent;
             List<Gate> gates = vehicle.Gates!;
             for (int i = 0; i < gates.Count;)
             {
                 double stop = Math.Max(0, gates[i].Distance - radius);
-                if (wanted <= stop + Epsilon)
+                // Where it must be able to stop if one turning the same way gets in first: the spacing short of the
+                // node, which may be farther back than the stop line.
+                double behind = Math.Max(0, gates[i].Distance - Math.Max(radius, spacing));
+                double speed = deltaSeconds > 0 ? travel / deltaSeconds : 0;
+                if (StoppingDistance(speed) <= stop + Epsilon
+                    && (BrakingDistance(speed) <= 0 || StoppingDistance(speed) <= behind + Epsilon))
                 {
-                    break;
+                    break; // It need not decide yet.
                 }
 
                 // Where it would be clear again, and the junctions it has to take to get there.
@@ -698,17 +939,12 @@ public sealed partial class AgentTechnique
                 bool crossed = false;
                 for (int k = i; k < end && !crossed; k++)
                 {
-                    crossed = IsTaken(gates[k], agent);
+                    crossed = IsTaken(gates[k], agent) || CutsIn(agent, gates[k]);
                 }
 
                 bool full = room < clear - Epsilon; // It couldn't get out again.
                 if (!gates[i].Red && !full && !crossed)
                 {
-                    if (travel <= stop + Epsilon)
-                    {
-                        break; // Something else stops it short.
-                    }
-
                     for (; i < end; i++)
                     {
                         Gate gate = gates[i];
@@ -740,10 +976,76 @@ public sealed partial class AgentTechnique
                     }
                 }
 
-                return Math.Min(travel, stop);
+                if (!double.IsPositiveInfinity(options.Deceleration)
+                    && BrakingDistance(agent.Velocity) <= behind + Epsilon && IsBeingJoined(gates[i], agent))
+                {
+                    stop = behind;
+                }
+
+                return Math.Min(travel, MaxSpeed(stop) * deltaSeconds);
             }
 
             return travel;
+        }
+
+        /// <summary>
+        /// Whether going through a junction now would put a vehicle in front of one from another arm that hasn't
+        /// taken it and can no longer stop behind. The stop line is nearer the node than the spacing, so stopping
+        /// there is not always enough (decision 0032).
+        /// </summary>
+        private bool CutsIn(Agent agent, Gate gate)
+        {
+            if (gate.Movement.Out is not { } arm || !_merging.TryGetValue(new LaneKey(arm.Segment.Value, arm.AtStart), out List<Vehicle>? list))
+            {
+                return false;
+            }
+
+            foreach (Vehicle vehicle in list)
+            {
+                Agent other = vehicle.Agent;
+                if (other == agent || other.State != AgentState.Travelling || BrakingDistance(other.Velocity) <= Epsilon
+                    || Holds(other, gate.Node))
+                {
+                    continue;
+                }
+
+                IReadOnlyList<RouteStep> steps = other.Route!.Steps;
+                double distance = -other.DistanceOnStep;
+                for (int i = other.StepIndex; i + 1 < steps.Count && distance < StoppingDistance(other.Velocity) + spacing; i++)
+                {
+                    distance += steps[i].Length;
+                    if (steps[i].To == gate.Node)
+                    {
+                        if (InBy(steps[i]) != gate.Movement.In
+                            && OutBy(steps[i + 1]) == arm
+                            && BrakingDistance(other.Velocity) > Math.Max(0, distance - spacing) + Epsilon)
+                        {
+                            return true;
+                        }
+
+                        break;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>Whether a vehicle from another arm has the junction to leave by the same arm.</summary>
+        private bool IsBeingJoined(Gate gate, Agent agent)
+        {
+            if (_taken.TryGetValue(gate.Node, out List<(Movement Movement, Agent Agent)>? list))
+            {
+                foreach ((Movement movement, Agent other) in list)
+                {
+                    if (other != agent && movement.Out == gate.Movement.Out && movement.In != gate.Movement.In)
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
         }
 
         private bool IsTaken(Gate gate, Agent agent)
@@ -778,39 +1080,62 @@ public sealed partial class AgentTechnique
         private void Move(Vehicle vehicle)
         {
             Agent agent = vehicle.Agent;
-            (double wanted, bool arrives) = Reach(roads, agent, deltaSeconds);
+            double wanted = vehicle.Furthest;
             (double room, Vehicle? blocker) = RoomAhead(vehicle);
-            vehicle.HeldByRed = blocker is { HeldByRed: true } && room < wanted;
-            double travel = GiveWay(vehicle, Math.Min(wanted, Math.Max(0, room)));
+            double travel = blocker is null
+                ? wanted
+                : Math.Min(wanted, FollowingSpeed(agent, room, blocker.Agent) * deltaSeconds);
+            vehicle.HeldByRed = blocker is { HeldByRed: true } && travel < wanted;
+            travel = Math.Min(travel, FollowFurtherOn(vehicle, blocker));
+            if (deltaSeconds > 0 && _claimed.Count > 0)
+            {
+                travel = LeaveRoom(vehicle, travel);
+            }
+
+            travel = GiveWay(vehicle, travel);
 
             // Everything that limits how far it goes is applied by here.
             if (vehicle.Gates is not null)
             {
-                travel = TakeJunctions(vehicle, wanted, travel, room, blocker);
+                travel = TakeJunctions(vehicle, travel, room, blocker);
+            }
+
+            if (agent.IsWaitingToSetOff)
+            {
+                travel = 0;
             }
 
             agent.IsBlocked = travel < wanted - BlockedTolerance;
             bool standing = agent.IsBlocked && travel < StandstillDistance;
 
             // Waiting for a light isn't being jammed, but it doesn't end a jam either (decision 0031).
-            if (!standing)
+            if (!standing && deltaSeconds > 0)
             {
                 agent.WaitingSeconds = 0;
             }
-            else if (!vehicle.HeldByRed)
+            else if (standing && !vehicle.HeldByRed)
             {
                 agent.WaitingSeconds += deltaSeconds;
             }
 
-            agent.HeldFromAhead = standing && !vehicle.HeldByRed && Leader(vehicle) is null;
+            agent.HeldFromAhead = standing && !vehicle.HeldByRed && !agent.IsWaitingToSetOff && Leader(vehicle) is null;
+            if (deltaSeconds > 0)
+            {
+                agent.Velocity = travel / deltaSeconds;
+            }
 
             if (vehicle.Slot < 0 && travel <= 0)
             {
                 return; // Still not on the road.
             }
 
+            if (agent.StepIndex == 0 && agent.DistanceOnStep == 0)
+            {
+                agent.JunctionWaitSeconds = 0;
+            }
+
             int startStep = agent.StepIndex;
-            double moved = Walk(roads, agent, arrives && !agent.IsBlocked ? double.PositiveInfinity : travel, deltaSeconds);
+            double moved = Walk(roads, agent, vehicle.Arrives && !agent.IsBlocked ? double.PositiveInfinity : travel, deltaSeconds);
 
             for (int i = agent.Holds.Count - 1; i >= 0; i--)
             {
