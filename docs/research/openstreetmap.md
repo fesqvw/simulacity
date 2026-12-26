@@ -65,7 +65,7 @@ Throwaway benchmark: jittered grid streets on 10 m cells, Release build, 4 cores
 | 10 km (largest map) | 31k / 100k / 5k | 1.2 s | 9 ms | 29 ms | **28 MiB, 0.9 s** |
 | 10 km, 40 m blocks | 125k / 100k / 10k | 2.3 s | 40 ms | 138 ms | **63 MiB** (limit 64), 1.8 s |
 
-The first run of each includes JIT warm-up. Sending 5,000 vehicles off took 39 s, and 10,000 on the dense map 401 s: all of it Dijkstra.
+Each row is a single run in a fresh process, so it includes JIT warm-up. Sending 5,000 vehicles off took 39 s, and 10,000 on the dense map 401 s: all of it Dijkstra.
 
 Commuter assignment alone: 2,000 buildings 0.8 s, 8,000 2.4 s, 16,000 5 s (5 km); 10,000 buildings on 10 km 6 s. It lists every home and workplace pair in range and is redone daily and after any change to the world, so 100k buildings would mean hundreds of millions of pairs (extrapolated, not run).
 
