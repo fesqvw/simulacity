@@ -59,7 +59,7 @@ public class SnapshotBuilderTests
 
         Assert.Equal(
             [
-                new AgentSnapshot(person.Id.Value, AgentSnapshotKind.Person, new Position(10, 0, 0), 0, AgentSnapshotState.Travelling),
+                new AgentSnapshot(person.Id.Value, AgentSnapshotKind.Person, new Position(10, 0, 0), 0, AgentSnapshotState.Travelling) { CurrentSpeed = 5 },
                 new AgentSnapshot(vehicle.Id.Value, AgentSnapshotKind.Vehicle, new Position(20, 0, 0), 0, AgentSnapshotState.Arrived),
                 new AgentSnapshot(waiting.Id.Value, AgentSnapshotKind.Person, new Position(20, 0, 0), 0, AgentSnapshotState.Idle),
             ],

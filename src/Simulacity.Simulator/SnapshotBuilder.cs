@@ -23,6 +23,7 @@ public static class SnapshotBuilder
             Buildings = [.. simulation.World.Buildings.All.OrderBy(building => building.Id.Value).Select(ToBuilding)],
             Agents = [.. simulation.Agents.OrderBy(agent => agent.Id.Value).Select(ToAgent)],
             TickSeconds = Simulation.TickSeconds,
+            Clock = simulation.Commuters is { } commuters ? new ClockSnapshot(commuters.Day, commuters.TimeOfDayHours) : null,
         };
     }
 
@@ -43,7 +44,12 @@ public static class SnapshotBuilder
                 AgentState.Travelling => AgentSnapshotState.Travelling,
                 AgentState.Arrived => AgentSnapshotState.Arrived,
                 AgentState other => throw new InvalidOperationException($"Agent state {other} has no snapshot equivalent."),
-            });
+            })
+        {
+            // The core keeps the speed of the tick an agent arrived in. The snapshot only speaks of agents on the move.
+            CurrentSpeed = agent.State == AgentState.Travelling ? agent.CurrentSpeed : 0,
+            IsBlocked = agent.State == AgentState.Travelling && agent.IsBlocked,
+        };
 
     private static BuildingSnapshot ToBuilding(Building building) =>
         new(
@@ -106,7 +112,10 @@ public static class SnapshotBuilder
                     segment.Start.Value,
                     segment.End.Value,
                     [.. roads.PolylineOf(segment.Id).Select(ToPosition)],
-                    [.. world.StretchesOf(segment.Id).Select(ToStretch)])),
+                    [.. world.StretchesOf(segment.Id).Select(ToStretch)])
+                {
+                    SpeedLimit = segment.SpeedLimit,
+                }),
         ];
 
         return new RoadsSnapshot(nodes, segments);

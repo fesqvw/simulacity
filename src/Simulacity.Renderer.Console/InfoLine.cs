@@ -3,9 +3,11 @@ using Simulacity.Contracts;
 
 namespace Simulacity.Renderer.Console;
 
-/// <summary>The line of facts above the map: the simulated time, the map's size and what's on it.</summary>
+/// <summary>The line of facts above the map: the time, the map's size and what's on it.</summary>
 public static class InfoLine
 {
+    private const double StoppedSpeed = 0.1; // Metres per second. A held-up vehicle slower than this counts as stopped.
+
     /// <summary>Describes a snapshot, and the view onto it.</summary>
     /// <param name="snapshot">What's being drawn.</param>
     /// <param name="centreX">The world x of the middle of the view, in metres.</param>
@@ -17,12 +19,28 @@ public static class InfoLine
 
         LandSnapshot land = snapshot.Land;
         int travelling = snapshot.Agents.Count(agent => agent.State == AgentSnapshotState.Travelling);
+        int heldUp = snapshot.Agents.Count(agent => agent.IsBlocked);
+        int stopped = snapshot.Agents.Count(agent => agent.IsBlocked && agent.CurrentSpeed < StoppedSpeed);
+        string clock = snapshot.Clock is { } time ? $"{FormatClock(time)}   " : string.Empty;
+
+        // What changes comes first, because a narrow window cuts the end of the line off (decision 0029).
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"Tick {snapshot.Tick}   Time {FormatTime(snapshot.Tick * snapshot.TickSeconds)}   Map {land.Width} × {land.Height} cells of {land.CellSize} m   "
+            $"{clock}Tick {snapshot.Tick}   Elapsed {FormatTime(snapshot.Tick * snapshot.TickSeconds)}   "
+            + $"Agents: {snapshot.Agents.Count} ({travelling} travelling)   Held up: {heldUp} ({stopped} stopped)   "
+            + $"Buildings: {snapshot.Buildings.Count}   Map {land.Width} × {land.Height} cells of {land.CellSize} m   "
             + $"Roads: {snapshot.Roads.Nodes.Count} nodes, {snapshot.Roads.Segments.Count} segments   "
-            + $"Buildings: {snapshot.Buildings.Count}   Agents: {snapshot.Agents.Count} ({travelling} travelling)   "
             + $"View centre ({centreX:0}, {centreY:0}) m, {metresPerRow:0.##} m per row");
+    }
+
+    /// <summary>Writes the city's day and time of day, such as Day 0 07:30. Whole minutes, rounded down.</summary>
+    public static string FormatClock(ClockSnapshot clock)
+    {
+        ArgumentNullException.ThrowIfNull(clock);
+
+        // The small addition stops 7:30 reading 7:29 when the hours can't hold it exactly.
+        long minutes = (long)Math.Floor((clock.Hour * 60) + 1e-6);
+        return string.Create(CultureInfo.InvariantCulture, $"Day {clock.Day} {minutes / 60:00}:{minutes % 60:00}");
     }
 
     /// <summary>Writes simulated seconds as hours, minutes and seconds, such as 1:02:03. Whole seconds, rounded down.</summary>

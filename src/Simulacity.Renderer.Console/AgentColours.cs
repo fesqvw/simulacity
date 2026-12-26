@@ -10,12 +10,13 @@ public static class AgentColours
     private const int Text = 16;
     private const string Reset = "\u001b[0m";
 
-    // A person is bright yellow and a vehicle bright cyan, with dark text: lighter than anything the
+    // A person is bright yellow, a vehicle bright cyan and a held-up vehicle orange, with dark text: lighter than anything the
     // height and building colours use, so agents stand out from them.
     private static readonly (char Glyph, string Name, int Background)[] Kinds =
     [
         (MapView.Person, "person", 226),
         (MapView.Vehicle, "vehicle", 51),
+        (MapView.HeldUpVehicle, "held-up vehicle", 208),
     ];
 
     /// <summary>The colours of an agent character, as a background and a foreground, or null for any other character.</summary>

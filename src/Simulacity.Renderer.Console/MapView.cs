@@ -135,11 +135,18 @@ public static class MapView
     /// <summary>The character for a vehicle (decision 0019).</summary>
     public const char Vehicle = 'v';
 
+    /// <summary>The character for a vehicle that a vehicle ahead is holding back (decision 0029).</summary>
+    public const char HeldUpVehicle = 'q';
+
     /// <summary>The character for anything off the map.</summary>
     public const char OffMap = ' ';
 
     /// <summary>The key to the characters, to print under the map. The buildings and the agents have keys of their own, <see cref="BuildingColours.Legend"/> and <see cref="AgentColours.Legend"/>.</summary>
     public const string Legend = ". ground   ~ water   # road   = bridge   : tunnel   o node";
+
+    /// <summary>The key that replaces <see cref="Legend"/> while speed limits are shown.</summary>
+    public const string SpeedLimitLegend =
+        "Speed limits: a road's digit is its limit in tens of km/h (3 = 30), + over 90; # = : have none   o node";
 
     // Lowest to highest priority: what's drawn later only replaces what's drawn earlier if it ranks higher.
     private const int LandLayer = 0;
@@ -150,6 +157,7 @@ public static class MapView
     private const int NodeLayer = 5;
     private const int PersonLayer = 6;
     private const int VehicleLayer = 7;
+    private const int HeldUpLayer = 8;
 
     /// <summary>
     /// Draws the whole map, scaled to fit in at most <paramref name="maxColumns"/> by
@@ -171,14 +179,27 @@ public static class MapView
 
     /// <summary>Draws the part of the map a viewport shows, in exactly <paramref name="columns"/> by <paramref name="rows"/> characters.</summary>
     /// <returns>The rows, from north to south. Anything off the map is blank.</returns>
-    public static IReadOnlyList<string> Draw(SimulationSnapshot snapshot, MapViewport view, int columns, int rows) =>
-        Render(snapshot, view, columns, rows).Rows;
+    public static IReadOnlyList<string> Draw(
+        SimulationSnapshot snapshot, MapViewport view, int columns, int rows, bool showSpeedLimits = false) =>
+        Render(snapshot, view, columns, rows, showSpeedLimits).Rows;
+
+    /// <summary>
+    /// The character for a road with a speed limit while limits are shown (decision 0029): the limit in
+    /// tens of km/h, rounded, from 1 to 9, or + for more.
+    /// </summary>
+    /// <param name="metresPerSecond">The limit, as the snapshot gives it.</param>
+    public static char SpeedLimitSymbol(double metresPerSecond)
+    {
+        int tens = (int)Math.Round(metresPerSecond * 3.6 / 10, MidpointRounding.AwayFromZero);
+        return tens > 9 ? '+' : (char)('0' + Math.Max(tens, 1));
+    }
 
     /// <summary>
     /// Draws the part of the map a viewport shows, and also says what land is under each character
     /// and how high it is, so the map can be coloured by height.
     /// </summary>
-    public static MapPicture Render(SimulationSnapshot snapshot, MapViewport view, int columns, int rows)
+    public static MapPicture Render(
+        SimulationSnapshot snapshot, MapViewport view, int columns, int rows, bool showSpeedLimits = false)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(view);
@@ -191,7 +212,8 @@ public static class MapView
         {
             foreach (RoadStretchSnapshot stretch in segment.Stretches)
             {
-                canvas.DrawStretch(stretch);
+                canvas.DrawStretch(
+                    stretch, showSpeedLimits && segment.SpeedLimit is { } limit ? SpeedLimitSymbol(limit) : null);
             }
         }
 
@@ -206,10 +228,15 @@ public static class MapView
         }
 
         // Agents are on top of everything. Where a person and a vehicle share a character, the vehicle
-        // shows; of two of a kind, the one with the higher ID.
+        // shows, and a held-up vehicle shows over both; of two alike, the one with the higher ID.
         foreach (AgentSnapshot agent in snapshot.Agents)
         {
-            (char symbol, int layer) = agent.Kind == AgentSnapshotKind.Vehicle ? (Vehicle, VehicleLayer) : (Person, PersonLayer);
+            (char symbol, int layer) = agent switch
+            {
+                { Kind: AgentSnapshotKind.Vehicle, IsBlocked: true } => (HeldUpVehicle, HeldUpLayer),
+                { Kind: AgentSnapshotKind.Vehicle } => (Vehicle, VehicleLayer),
+                _ => (Person, PersonLayer),
+            };
             canvas.Plot(agent.Position.X, agent.Position.Y, symbol, layer);
         }
 
@@ -295,7 +322,7 @@ public static class MapView
             }
         }
 
-        public void DrawStretch(RoadStretchSnapshot stretch)
+        public void DrawStretch(RoadStretchSnapshot stretch, char? speedLimit)
         {
             (char symbol, int layer) = stretch.Level switch
             {
@@ -306,7 +333,7 @@ public static class MapView
 
             for (int i = 1; i < stretch.Points.Count; i++)
             {
-                DrawLine(stretch.Points[i - 1], stretch.Points[i], symbol, layer);
+                DrawLine(stretch.Points[i - 1], stretch.Points[i], speedLimit ?? symbol, layer);
             }
         }
 
