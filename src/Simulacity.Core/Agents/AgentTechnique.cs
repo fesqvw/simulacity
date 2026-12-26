@@ -16,11 +16,12 @@ namespace Simulacity.Core.Agents;
 /// <see cref="AgentOptions.MinimumSpacing"/> to the vehicle ahead of it on its route: it travels as far as
 /// its speed allows, or as far as keeps that spacing, whichever is less. Vehicles are indexed by lane (a
 /// segment and a direction of travel), rebuilt from the agents' state at the start of every step, so
-/// the work is proportional to the number of vehicles. Vehicles are handled front to back, the one
-/// nearest the end of its segment first (ties by ID), so leaders move before followers and the result
-/// doesn't depend on agent order. A vehicle looks ahead along its route into the lanes it is about to
-/// enter. Intersections have no priority rules: vehicles in different lanes never wait for each other
-/// except where they join the same lane. People ignore all of this and walk through everything.
+/// the work is proportional to the number of vehicles. A vehicle looks ahead along its route into the
+/// lanes it is about to enter, and moves only after the vehicle it finds there has moved (decision
+/// 0024). Otherwise the one nearest the end of its segment moves first (ties by ID), so the result
+/// doesn't depend on agent order. Intersections have no priority rules: vehicles in different lanes
+/// only wait for each other where they join the same lane, and there the one nearer the node goes first.
+/// People ignore all of this and walk through everything.
 /// </para>
 /// </remarks>
 public sealed class AgentTechnique : ISimulationTechnique
@@ -108,7 +109,8 @@ public sealed class AgentTechnique : ISimulationTechnique
             return true;
         }
 
-        NodeId? origin = agent.Node;
+        // A parked agent's node may have been removed since it got there.
+        NodeId? origin = agent.Node is { } at && roads.ContainsNode(at) ? at : null;
         if (agent.State == AgentState.Travelling)
         {
             // The route can't be followed any more: restart from the nearest end of the broken segment.
@@ -141,24 +143,34 @@ public sealed class AgentTechnique : ISimulationTechnique
         }
 
         RoadNetwork roads = world.Roads;
-        var vehicles = new List<(Agent Agent, double Remaining)>();
+        var vehicles = new List<Agent>();
         foreach (Agent agent in _agents)
         {
             agent.CurrentSpeed = 0;
             agent.IsBlocked = false;
-            if (agent.State != AgentState.Travelling || !Revalidate(roads, agent) || agent.State != AgentState.Travelling)
+            if (agent.State != AgentState.Travelling)
+            {
+                if (agent.Node is { } at && !roads.ContainsNode(at))
+                {
+                    agent.Node = null;
+                }
+
+                continue;
+            }
+
+            if (!Revalidate(roads, agent) || agent.State != AgentState.Travelling)
             {
                 continue;
             }
 
             if (agent.Kind == AgentKind.Vehicle)
             {
-                RouteStep step = agent.Route!.Steps[agent.StepIndex];
-                vehicles.Add((agent, step.Length - agent.DistanceOnStep));
+                vehicles.Add(agent);
             }
             else
             {
-                Walk(roads, agent, DesiredSpeed(roads, agent, agent.Route!.Steps[agent.StepIndex]) * deltaSeconds, double.PositiveInfinity, deltaSeconds);
+                (double distance, bool arrives) = Reach(roads, agent, deltaSeconds);
+                Walk(roads, agent, arrives ? double.PositiveInfinity : distance, deltaSeconds);
             }
         }
 
@@ -190,47 +202,61 @@ public sealed class AgentTechnique : ISimulationTechnique
         public static LaneKey Of(RouteStep step) => new(step.Segment.Value, step.Forward);
     }
 
+    private enum Turn
+    {
+        Waiting,
+        OnStack,
+        Moved,
+    }
+
+    /// <summary>A travelling vehicle during one step.</summary>
+    private sealed class Vehicle(Agent agent, Lane lane, double furthest)
+    {
+        public Agent Agent { get; } = agent;
+
+        /// <summary>The lane it was in at the start of the step, and its slot there.</summary>
+        public Lane Lane { get; } = lane;
+
+        public int Slot { get; } = lane.Members.Count;
+
+        /// <summary>No step takes it further than this, in metres.</summary>
+        public double Furthest { get; } = furthest;
+
+        public Turn Turn { get; set; }
+
+        /// <summary>
+        /// Set to break a circle of vehicles each waiting for the next: it moves without waiting for
+        /// vehicles in other lanes, seeing them where they are.
+        /// </summary>
+        public bool GoesFirst { get; set; }
+    }
+
     /// <summary>
     /// The vehicles in a lane, front to back. <see cref="Members"/> starts as the vehicles that were in the
     /// lane at the start of the step, in order. A vehicle that leaves its slot is nulled, and one that
     /// enters is added at the back: it must keep its spacing from the one that was last, so it is
     /// behind them all.
     /// </summary>
-    private sealed class Lane
+    private sealed class Lane(LaneKey key)
     {
-        public List<Agent?> Members { get; } = [];
+        public LaneKey Key { get; } = key;
+
+        public List<Vehicle?> Members { get; } = [];
 
         /// <summary>The first slot that might still hold a vehicle.</summary>
         public int Head { get; set; }
 
-        /// <summary>The slot of the next vehicle that was here at the start of the step and hasn't moved yet.</summary>
-        public int Cursor { get; set; }
-
         /// <summary>The vehicle furthest back (using its current position), or <see langword="null"/> if the lane is empty.</summary>
-        public Agent? Tail
-        {
-            get
-            {
-                for (int i = Members.Count - 1; i >= Head; i--)
-                {
-                    if (Members[i] is { } agent)
-                    {
-                        return agent;
-                    }
-                }
-
-                return null;
-            }
-        }
+        public Vehicle? Tail => Ahead(Members.Count);
 
         /// <summary>The nearest vehicle ahead of a slot, or <see langword="null"/> if it is the front one.</summary>
-        public Agent? Ahead(int slot)
+        public Vehicle? Ahead(int slot)
         {
             for (int i = slot - 1; i >= Head; i--)
             {
-                if (Members[i] is { } agent)
+                if (Members[i] is { } vehicle)
                 {
-                    return agent;
+                    return vehicle;
                 }
             }
 
@@ -247,133 +273,383 @@ public sealed class AgentTechnique : ISimulationTechnique
         }
     }
 
-    private void MoveVehicles(RoadNetwork roads, List<(Agent Agent, double Remaining)> vehicles, double deltaSeconds)
+    /// <summary>The lanes, and who is about to enter each, while the vehicles move for one step.</summary>
+    private sealed class Traffic(RoadNetwork roads, double spacing, double deltaSeconds)
     {
-        // Front to back: nearest the end of its segment first, then lowest ID. Within a lane that is the
-        // order along it, and where lanes merge the vehicle nearer the node goes first.
-        vehicles.Sort(static (a, b) =>
-        {
-            int byDistance = a.Remaining.CompareTo(b.Remaining);
-            return byDistance != 0 ? byDistance : a.Agent.Id.Value.CompareTo(b.Agent.Id.Value);
-        });
+        private readonly Dictionary<LaneKey, Lane> _lanes = [];
 
-        var lanes = new Dictionary<LaneKey, Lane>();
-        foreach ((Agent agent, _) in vehicles)
+        // For each lane, the vehicles that could be within the spacing of entering it during this step,
+        // with how far each had to go to its start, nearest first (ties by ID). That order says who
+        // goes first where lanes merge.
+        private readonly Dictionary<LaneKey, List<(double Distance, Vehicle Vehicle)>> _approaching = [];
+
+        private Lane LaneAt(RouteStep step)
         {
-            LaneKey key = LaneKey.Of(agent.Route!.Steps[agent.StepIndex]);
-            if (!lanes.TryGetValue(key, out Lane? lane))
+            LaneKey key = LaneKey.Of(step);
+            if (!_lanes.TryGetValue(key, out Lane? lane))
             {
-                lanes[key] = lane = new Lane();
+                _lanes[key] = lane = new Lane(key);
             }
 
-            lane.Members.Add(agent);
+            return lane;
         }
 
-        double spacing = Options.MinimumSpacing;
-        foreach ((Agent agent, _) in vehicles)
+        public void Run(List<Agent> agents)
         {
-            Route route = agent.Route!;
-            RouteStep step = route.Steps[agent.StepIndex];
-            LaneKey key = LaneKey.Of(step);
-            Lane lane = lanes[key];
-            int slot = lane.Cursor++;
+            // Nearest the end of its segment first, then lowest ID. Within a lane that is the order along it.
+            static double Remaining(Agent agent) => agent.Route!.Steps[agent.StepIndex].Length - agent.DistanceOnStep;
+            agents.Sort((a, b) =>
+            {
+                int byDistance = Remaining(a).CompareTo(Remaining(b));
+                return byDistance != 0 ? byDistance : a.Id.Value.CompareTo(b.Id.Value);
+            });
 
-            double budget = DesiredSpeed(roads, agent, step) * deltaSeconds;
-            double room = Math.Max(0, RoomAhead(lanes, lane, slot, agent, step, agent.Speed * deltaSeconds, spacing));
-            agent.IsBlocked = room < budget - BlockedTolerance;
+            var vehicles = new List<Vehicle>(agents.Count);
+            var order = new Dictionary<Vehicle, int>(agents.Count);
+            foreach (Agent agent in agents)
+            {
+                Lane lane = LaneAt(agent.Route!.Steps[agent.StepIndex]);
+                var vehicle = new Vehicle(agent, lane, agent.Speed * deltaSeconds);
+                lane.Members.Add(vehicle);
+                order[vehicle] = vehicles.Count;
+                vehicles.Add(vehicle);
+                Approach(vehicle);
+            }
+
+            foreach (List<(double Distance, Vehicle Vehicle)> list in _approaching.Values)
+            {
+                list.Sort(static (a, b) =>
+                {
+                    int byDistance = a.Distance.CompareTo(b.Distance);
+                    return byDistance != 0 ? byDistance : a.Vehicle.Agent.Id.Value.CompareTo(b.Vehicle.Agent.Id.Value);
+                });
+            }
+
+            // Each vehicle moves after the ones it has to see in their new places. A stack rather than
+            // recursion, because a queue can be thousands long.
+            var stack = new List<Vehicle>();
+            foreach (Vehicle first in vehicles)
+            {
+                if (first.Turn == Turn.Moved)
+                {
+                    continue;
+                }
+
+                Push(stack, first);
+                while (stack.Count > 0)
+                {
+                    Vehicle vehicle = stack[^1];
+                    Vehicle? before = WaitsFor(vehicle);
+                    if (before is null)
+                    {
+                        Move(vehicle);
+                        vehicle.Turn = Turn.Moved;
+                        stack.RemoveAt(stack.Count - 1);
+                    }
+                    else if (before.Turn == Turn.Waiting)
+                    {
+                        Push(stack, before);
+                    }
+                    else
+                    {
+                        BreakCircle(stack, before, order);
+                    }
+                }
+            }
+        }
+
+        private static void Push(List<Vehicle> stack, Vehicle vehicle)
+        {
+            vehicle.Turn = Turn.OnStack;
+            stack.Add(vehicle);
+        }
+
+        /// <summary>
+        /// The stack from <paramref name="again"/> up is a circle of vehicles each waiting for the next. A
+        /// lane's own order can't be circular, so some of them wait for a vehicle in another lane. The
+        /// first of those in the usual order stops waiting.
+        /// </summary>
+        private static void BreakCircle(List<Vehicle> stack, Vehicle again, Dictionary<Vehicle, int> order)
+        {
+            int chosen = -1;
+            for (int i = stack.IndexOf(again); i < stack.Count; i++)
+            {
+                Vehicle waitedFor = i + 1 < stack.Count ? stack[i + 1] : again;
+                if (stack[i].Lane != waitedFor.Lane && (chosen < 0 || order[stack[i]] < order[stack[chosen]]))
+                {
+                    chosen = i;
+                }
+            }
+
+            stack[chosen].GoesFirst = true;
+            while (stack.Count > chosen + 1)
+            {
+                stack[^1].Turn = Turn.Waiting;
+                stack.RemoveAt(stack.Count - 1);
+            }
+        }
+
+        private void Approach(Vehicle vehicle)
+        {
+            Agent agent = vehicle.Agent;
+            IReadOnlyList<RouteStep> steps = agent.Route!.Steps;
+            double offset = steps[agent.StepIndex].Length - agent.DistanceOnStep;
+            for (int i = agent.StepIndex + 1; i < steps.Count && offset < spacing + vehicle.Furthest; i++)
+            {
+                LaneKey key = LaneKey.Of(steps[i]);
+                if (!_approaching.TryGetValue(key, out List<(double, Vehicle)>? list))
+                {
+                    _approaching[key] = list = [];
+                }
+
+                list.Add((offset, vehicle));
+                offset += steps[i].Length;
+            }
+        }
+
+        /// <summary>A vehicle that has to move before this one can, or <see langword="null"/> if there is none.</summary>
+        private Vehicle? WaitsFor(Vehicle vehicle)
+        {
+            if (vehicle.Lane.Ahead(vehicle.Slot) is { } leader)
+            {
+                if (leader.Turn != Turn.Moved)
+                {
+                    return leader;
+                }
+            }
+            else if (!vehicle.GoesFirst && LastAhead(vehicle) is { Vehicle.Turn: not Turn.Moved } next)
+            {
+                return next.Vehicle;
+            }
+
+            if (vehicle.GoesFirst)
+            {
+                return null;
+            }
+
+            Agent agent = vehicle.Agent;
+            IReadOnlyList<RouteStep> steps = agent.Route!.Steps;
+            double offset = steps[agent.StepIndex].Length - agent.DistanceOnStep;
+            for (int i = agent.StepIndex + 1; i < steps.Count && offset <= vehicle.Furthest; i++)
+            {
+                foreach (Vehicle other in GoingBefore(vehicle, LaneKey.Of(steps[i]), offset))
+                {
+                    if (other.Turn != Turn.Moved)
+                    {
+                        return other;
+                    }
+                }
+
+                offset += steps[i].Length;
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// The vehicles from other lanes that go into a lane before this one does, because they started
+        /// nearer to it.
+        /// </summary>
+        private IEnumerable<Vehicle> GoingBefore(Vehicle vehicle, LaneKey key, double distance)
+        {
+            if (!_approaching.TryGetValue(key, out List<(double Distance, Vehicle Vehicle)>? list))
+            {
+                yield break;
+            }
+
+            foreach ((double theirs, Vehicle other) in list)
+            {
+                if (theirs > distance || (theirs == distance && other.Agent.Id.Value >= vehicle.Agent.Id.Value))
+                {
+                    yield break;
+                }
+
+                if (other.Lane != vehicle.Lane)
+                {
+                    yield return other;
+                }
+            }
+        }
+
+        /// <summary>
+        /// For the front vehicle of its lane, the last vehicle of the first lane further along its route
+        /// that has any, and how far away that lane starts.
+        /// </summary>
+        private (Vehicle Vehicle, double Offset)? LastAhead(Vehicle vehicle)
+        {
+            Agent agent = vehicle.Agent;
+            IReadOnlyList<RouteStep> steps = agent.Route!.Steps;
+            double offset = steps[agent.StepIndex].Length - agent.DistanceOnStep;
+            for (int i = agent.StepIndex + 1; i < steps.Count && offset - spacing < vehicle.Furthest; i++)
+            {
+                if (_lanes.TryGetValue(LaneKey.Of(steps[i]), out Lane? next) && next.Tail is { } tail && tail != vehicle)
+                {
+                    return (tail, offset);
+                }
+
+                offset += steps[i].Length;
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// How far a vehicle may travel before it would be closer than the spacing to the vehicle ahead.
+        /// Negative if it is already too close. Infinity if nothing it could reach is in the way.
+        /// </summary>
+        private double RoomAhead(Vehicle vehicle)
+        {
+            Agent agent = vehicle.Agent;
+            if (vehicle.Lane.Ahead(vehicle.Slot) is { } leader)
+            {
+                return leader.Agent.DistanceOnStep - spacing - agent.DistanceOnStep;
+            }
+
+            return LastAhead(vehicle) is { } last
+                ? last.Offset + last.Vehicle.Agent.DistanceOnStep - spacing
+                : double.PositiveInfinity;
+        }
+
+        /// <summary>
+        /// Cuts a move short where lanes merge. A vehicle may only pass one that goes before it if it ends
+        /// up the spacing clear in front of it; otherwise it stays the spacing farther from the node.
+        /// </summary>
+        private double GiveWay(Vehicle vehicle, double travel)
+        {
+            Agent agent = vehicle.Agent;
+            IReadOnlyList<RouteStep> steps = agent.Route!.Steps;
+            bool cut = true;
+            while (cut)
+            {
+                cut = false;
+                double offset = steps[agent.StepIndex].Length - agent.DistanceOnStep;
+                for (int i = agent.StepIndex + 1; i < steps.Count && offset <= travel && !cut; i++)
+                {
+                    LaneKey key = LaneKey.Of(steps[i]);
+                    foreach (Vehicle other in GoingBefore(vehicle, key, offset))
+                    {
+                        if (DistanceTo(other.Agent, key) is { } theirs && travel - offset < spacing - theirs)
+                        {
+                            travel = Math.Max(0, offset - theirs - spacing);
+                            cut = true;
+                            break;
+                        }
+                    }
+
+                    offset += steps[i].Length;
+                }
+            }
+
+            return travel;
+        }
+
+        /// <summary>
+        /// How far an agent now is from entering a lane, if that is less than the spacing; otherwise
+        /// (or if it is already in it, or past it) <see langword="null"/>.
+        /// </summary>
+        private double? DistanceTo(Agent agent, LaneKey key)
+        {
+            if (agent.State != AgentState.Travelling)
+            {
+                return null;
+            }
+
+            IReadOnlyList<RouteStep> steps = agent.Route!.Steps;
+            double offset = steps[agent.StepIndex].Length - agent.DistanceOnStep;
+            for (int i = agent.StepIndex + 1; i < steps.Count && offset < spacing; i++)
+            {
+                if (LaneKey.Of(steps[i]) == key)
+                {
+                    return offset;
+                }
+
+                offset += steps[i].Length;
+            }
+
+            return null;
+        }
+
+        private void Move(Vehicle vehicle)
+        {
+            Agent agent = vehicle.Agent;
+            (double wanted, bool arrives) = Reach(roads, agent, deltaSeconds);
+            double travel = GiveWay(vehicle, Math.Min(wanted, Math.Max(0, RoomAhead(vehicle))));
+            agent.IsBlocked = travel < wanted - BlockedTolerance;
 
             int startStep = agent.StepIndex;
-            Walk(roads, agent, budget, room, deltaSeconds);
+            Walk(roads, agent, arrives && !agent.IsBlocked ? double.PositiveInfinity : travel, deltaSeconds);
 
             if (agent.State != AgentState.Travelling || agent.StepIndex != startStep)
             {
-                lane.Remove(slot);
+                vehicle.Lane.Remove(vehicle.Slot);
                 if (agent.State == AgentState.Travelling)
                 {
-                    LaneKey now = LaneKey.Of(route.Steps[agent.StepIndex]);
-                    if (!lanes.TryGetValue(now, out Lane? entered))
-                    {
-                        lanes[now] = entered = new Lane();
-                    }
-
-                    entered.Members.Add(agent);
+                    LaneAt(agent.Route!.Steps[agent.StepIndex]).Members.Add(vehicle);
                 }
             }
         }
     }
 
+    private void MoveVehicles(RoadNetwork roads, List<Agent> vehicles, double deltaSeconds) =>
+        new Traffic(roads, Options.MinimumSpacing, deltaSeconds).Run(vehicles);
+
     /// <summary>A vehicle is only called blocked if it was held up by more than this many metres.</summary>
     private const double BlockedTolerance = 1e-9;
 
     /// <summary>
-    /// How far a vehicle may travel along its route before it would be closer than
-    /// <paramref name="spacing"/> to the vehicle ahead. Negative if it is already too close. Infinity if
-    /// nothing within <paramref name="horizon"/> metres is in the way.
+    /// How far a travelling agent would get in <paramref name="deltaSeconds"/> with nothing in the way,
+    /// spending the time at each segment's pace, and whether that takes it to the end of its route.
     /// </summary>
-    private static double RoomAhead(Dictionary<LaneKey, Lane> lanes, Lane lane, int slot, Agent agent, RouteStep step, double horizon, double spacing)
+    private static (double Distance, bool Arrives) Reach(RoadNetwork roads, Agent agent, double deltaSeconds)
     {
-        if (lane.Ahead(slot) is { } leader)
-        {
-            return leader.DistanceOnStep - spacing - agent.DistanceOnStep;
-        }
-
-        // The front vehicle of its lane: the one ahead is the last vehicle of the first lane further
-        // along its route that has any, however far away that lane's start is.
         IReadOnlyList<RouteStep> steps = agent.Route!.Steps;
-        double offset = step.Length - agent.DistanceOnStep;
-        for (int i = agent.StepIndex + 1; i < steps.Count && offset - spacing < horizon; i++)
+        double time = deltaSeconds;
+        double distance = 0;
+        double along = agent.DistanceOnStep;
+        for (int i = agent.StepIndex; i < steps.Count; i++)
         {
-            if (lanes.TryGetValue(LaneKey.Of(steps[i]), out Lane? next) && next.Tail is { } tail && !ReferenceEquals(tail, agent))
+            double speed = DesiredSpeed(roads, agent, steps[i]);
+            double remaining = steps[i].Length - along;
+            if (speed * time < remaining)
             {
-                return offset + tail.DistanceOnStep - spacing;
+                return (distance + (speed * time), false);
             }
 
-            offset += steps[i].Length;
+            distance += remaining;
+            time = speed > 0 ? Math.Max(0, time - (remaining / speed)) : 0;
+            along = 0;
         }
 
-        return double.PositiveInfinity;
+        return (distance, true);
     }
 
     /// <summary>
-    /// Moves a travelling agent along its route by up to <paramref name="budget"/> metres, but at most
-    /// <paramref name="room"/> metres, carrying what is left over each segment into the next one. It
-    /// arrives if it runs out of route; the distance beyond the end is discarded.
+    /// Moves a travelling agent along its route by <paramref name="distance"/> metres. It arrives if it
+    /// runs out of route; the distance beyond the end is discarded.
     /// </summary>
-    private static void Walk(RoadNetwork roads, Agent agent, double budget, double room, double deltaSeconds)
+    private static void Walk(RoadNetwork roads, Agent agent, double distance, double deltaSeconds)
     {
         Route route = agent.Route!;
         double moved = 0;
-        double speed = DesiredSpeed(roads, agent, route.Steps[agent.StepIndex]);
 
         while (agent.State == AgentState.Travelling)
         {
             RouteStep step = route.Steps[agent.StepIndex];
             double remaining = step.Length - agent.DistanceOnStep;
-            double allowed = Math.Min(budget, room);
-            if (allowed < remaining)
+            if (distance < remaining)
             {
-                agent.DistanceOnStep += allowed;
-                moved += allowed;
+                agent.DistanceOnStep += distance;
+                moved += distance;
                 break;
             }
 
-            budget -= remaining;
-            room -= remaining;
+            distance -= remaining;
             moved += remaining;
             agent.StepIndex++;
             agent.DistanceOnStep = 0;
             if (agent.StepIndex >= route.Steps.Count)
             {
                 Stop(roads, agent, agent.RouteCutShort ? AgentState.Idle : AgentState.Arrived, step.To);
-                break;
-            }
-
-            // The rest of the step's time is spent at the next segment's pace.
-            double next = DesiredSpeed(roads, agent, route.Steps[agent.StepIndex]);
-            if (next != speed)
-            {
-                budget = speed > 0 ? budget * next / speed : 0;
-                speed = next;
             }
         }
 

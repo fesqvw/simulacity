@@ -10,7 +10,7 @@ namespace Simulacity.Tests;
 
 /// <summary>
 /// Review probes for vehicle spacing, speed limits and queueing (decisions 0021 to 0023). Probes that found no
-/// bug stay as ordinary tests (they guard the behaviour); the ones that demonstrate a bug are Skip-marked.
+/// bug stay as ordinary tests (they guard the behaviour), as do the ones that demonstrated a bug since fixed.
 /// </summary>
 public class AgentReviewProbeTests(ITestOutputHelper output)
 {
@@ -41,11 +41,11 @@ public class AgentReviewProbeTests(ITestOutputHelper output)
         return agent;
     }
 
-    // BUG probe: a follower about to cross a node is processed before the leader that is already on the next
+    // Was a bug: a follower about to cross a node is processed before the leader that is already on the next
     // segment (the sort is by distance left on the *own* segment), so it sees the leader's position from the
     // start of the step. A convoy that is perfectly legal (10 m apart, same speed) is therefore held up at
     // every segment boundary, although within a lane the same gap flows freely.
-    [Fact(Skip = "BUG: cross-lane followers see the leader's old position, so a free-flowing convoy is throttled and flagged IsBlocked at every node")]
+    [Fact]
     public void A_convoy_with_a_legal_gap_is_not_slowed_when_it_crosses_a_node()
     {
         var (world, nodes, _) = Street(100, 100, 100);
@@ -76,10 +76,10 @@ public class AgentReviewProbeTests(ITestOutputHelper output)
         Assert.False(follower.IsBlocked);
     }
 
-    // BUG probe: IsBlocked compares the room with the first segment's metre budget, but the budget changes
+    // Was a bug: IsBlocked compares the room with the first segment's metre budget, but the budget changes
     // when the next segment has another limit (Walk rescales it). Fast to slow: reported blocked though the
     // vehicle travels exactly as far as it would with nobody there.
-    [Fact(Skip = "BUG: IsBlocked is true although the vehicle was held only by the next segment's lower limit")]
+    [Fact]
     public void A_vehicle_entering_a_slow_segment_is_not_blocked_by_a_far_away_leader()
     {
         var (world, nodes, segments) = Street(100, 100, 100);
@@ -102,9 +102,9 @@ public class AgentReviewProbeTests(ITestOutputHelper output)
         Assert.False(follower.IsBlocked);
     }
 
-    // BUG probe: slow to fast. Held by the leader (room 7 m) although the vehicle wanted 10.4 m, but IsBlocked
+    // Was a bug: slow to fast. Held by the leader (room 7 m) although the vehicle wanted 10.4 m, but IsBlocked
     // is false because the 7 m is compared with the unscaled 5 m budget.
-    [Fact(Skip = "BUG: IsBlocked is false although a vehicle ahead cut the move short after the speed rescale")]
+    [Fact]
     public void A_vehicle_entering_a_fast_segment_held_by_a_leader_is_blocked()
     {
         var (world, nodes, segments) = Street(100, 100, 100);
@@ -121,12 +121,12 @@ public class AgentReviewProbeTests(ITestOutputHelper output)
         Assert.True(follower.IsBlocked);
     }
 
-    // BUG probe: a vehicle that crosses a node ahead of a slower vehicle still waiting on another feeder lands
+    // Was a bug: a vehicle that crosses a node ahead of a slower vehicle still waiting on another feeder lands
     // closer than the minimum spacing in front of it (here 3.5 m, less than a vehicle length). The vehicle that
     // enters the lane only looks ahead along its own route, and the one waiting on the other feeder is
     // neither "ahead" of it nor in its lane yet. Decision 0021 says merging vehicles are ordered by distance,
     // and that vehicles which end up in one lane keep their spacing, but this ends up closer in the same lane.
-    [Fact(Skip = "BUG: a vehicle merging from another feeder can land closer than the spacing (even closer than a vehicle length) in front of one waiting at the node")]
+    [Fact]
     public void A_vehicle_merging_in_front_of_a_slow_vehicle_on_another_feeder_keeps_the_spacing()
     {
         var world = new World(new LandGrid(60, 60, 10));
@@ -143,11 +143,12 @@ public class AgentReviewProbeTests(ITestOutputHelper output)
 
         technique.Step(world, 1);
 
-        // slow ends 1 m before the node, fast 2.5 m after it: 3.5 m apart along slow's route.
-        Assert.Equal(1, fast.StepIndex);
-        double gap = (100 - slow.DistanceOnStep) + fast.DistanceOnStep;
+        // fast can't get 5.5 m past the node this tick, so it waits, the spacing farther from the node than slow.
+        Assert.Equal(0, fast.StepIndex);
+        double gap = (100 - fast.DistanceOnStep) - (100 - slow.DistanceOnStep);
         output.WriteLine($"gap {gap}");
         Assert.True(gap >= Spacing - 1e-6, $"gap {gap}");
+        Assert.True(fast.IsBlocked);
     }
 
     [Fact]

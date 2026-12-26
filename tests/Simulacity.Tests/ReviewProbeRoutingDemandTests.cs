@@ -29,7 +29,7 @@ public class ReviewProbeRoutingDemandTests
     // AgentTechnique.Send (Agents/AgentTechnique.cs:111-118) trusts agent.Node for an idle/arrived agent. If that node is
     // removed later, Router.FindRoute returns null, so the agent can never be sent again, although its
     // documented fallback ("an agent left off the network starts from the nearest node") would work.
-    [Fact(Skip = "BUG: an idle or arrived agent whose node was removed can't be sent (stale Agent.Node, no nearest-node fallback)")]
+    [Fact]
     public void Idle_agent_at_a_removed_node_can_still_be_sent()
     {
         var world = new World(new LandGrid(20, 20, 10));
