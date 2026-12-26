@@ -28,7 +28,8 @@ namespace Simulacity.Core.Demand;
 /// stays at home and tries again in an hour of simulated time. One stuck on the road tries to carry
 /// on, then to go home, and after two hours is put back home. One whose workplace has gone is sent home.
 /// "Stuck" means the agent stopped because its way was cut. A vehicle waiting in a queue is still
-/// travelling (decision 0021), so it is never stuck, however long it waits.
+/// travelling (decision 0021), so it is not stuck. If it gives up on a jam (decision 0028,
+/// <see cref="Agent.GaveUp"/>) its commuter is put back home at once.
 /// </para>
 /// <para>
 /// The agents belong to this system: don't remove them. One that is sent elsewhere is sent back on its way
@@ -310,6 +311,13 @@ public sealed class CommuterSystem
                     _gone.Add(commuter.Id);
                 }
 
+                break;
+
+            case AgentState.Idle when agent.GaveUp:
+                // Sending it straight back would rebuild the jam it left.
+                _agents.RemoveAgent(agent);
+                commuter.Agent = null;
+                SendHomeAtOnce(commuter);
                 break;
 
             default:

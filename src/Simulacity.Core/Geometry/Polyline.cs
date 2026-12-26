@@ -132,4 +132,35 @@ public static class Polyline
 
     private static Point3 Lerp(Point3 a, Point3 b, double t) =>
         new(a.X + ((b.X - a.X) * t), a.Y + ((b.Y - a.Y) * t), a.Z + ((b.Z - a.Z) * t));
+
+    /// <summary>
+    /// The point of a polyline nearest to a position (in 3D): how far along the polyline it is, and the
+    /// square of the distance between the two. The earliest wins a tie.
+    /// </summary>
+    internal static (double Along, double DistanceSquared) Nearest(IReadOnlyList<Point3> polyline, Point3 position, bool reverse)
+    {
+        (double Along, double DistanceSquared) best = (0, double.PositiveInfinity);
+        double along = 0;
+        for (int i = 1; i < polyline.Count; i++)
+        {
+            Point3 a = polyline[reverse ? polyline.Count - i : i - 1];
+            Point3 b = polyline[reverse ? polyline.Count - i - 1 : i];
+            double dx = b.X - a.X, dy = b.Y - a.Y, dz = b.Z - a.Z;
+            double squared = (dx * dx) + (dy * dy) + (dz * dz);
+            double t = squared > 0
+                ? Math.Clamp((((position.X - a.X) * dx) + ((position.Y - a.Y) * dy) + ((position.Z - a.Z) * dz)) / squared, 0, 1)
+                : 0;
+            double ox = a.X + (dx * t) - position.X, oy = a.Y + (dy * t) - position.Y, oz = a.Z + (dz * t) - position.Z;
+            double off = (ox * ox) + (oy * oy) + (oz * oz);
+            double length = Math.Sqrt(squared);
+            if (off < best.DistanceSquared)
+            {
+                best = (along + (length * t), off);
+            }
+
+            along += length;
+        }
+
+        return best;
+    }
 }

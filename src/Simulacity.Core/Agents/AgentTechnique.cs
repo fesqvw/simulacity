@@ -23,11 +23,23 @@ namespace Simulacity.Core.Agents;
 /// only wait for each other where they join the same lane, and there the one nearer the node goes first.
 /// People ignore all of this and walk through everything.
 /// </para>
+/// <para>
+/// <b>Changes under way (decision 0028).</b> Vehicles plan again when a speed limit changes, agents on a
+/// segment that is split carry on along the piece they are on, and a vehicle that traffic holds still
+/// for long looks for another way and in the end gives up.
+/// </para>
 /// </remarks>
 public sealed class AgentTechnique : ISimulationTechnique
 {
+    /// <summary>The least time between two vehicles giving up, so that a freed jam has time to move.</summary>
+    private const double GiveUpIntervalSeconds = 10;
+
+    /// <summary>A vehicle that moved less than this in a step, in metres, is standing still.</summary>
+    private const double StandstillDistance = 1e-3;
+
     private readonly List<Agent> _agents = [];
     private int _nextId = 1;
+    private double _sinceGiveUp = double.PositiveInfinity;
 
     /// <summary>Creates a technique with no agents.</summary>
     /// <param name="options">How vehicles keep apart, or the defaults.</param>
@@ -93,7 +105,12 @@ public sealed class AgentTechnique : ISimulationTechnique
         ArgumentNullException.ThrowIfNull(agent);
 
         RoadNetwork roads = world.Roads;
-        if (agent.State == AgentState.Travelling && agent.Route is { } current && current.FirstInvalidStep(roads, agent.StepIndex) < 0)
+        if (agent.State == AgentState.Travelling && agent.Route is not null && !agent.Route.Steps[agent.StepIndex].IsValidIn(roads))
+        {
+            StayOnPiece(roads, agent);
+        }
+
+        if (agent.State == AgentState.Travelling && agent.Route is { } current && current.Steps[agent.StepIndex].IsValidIn(roads))
         {
             // Finish the current segment, then carry on.
             RouteStep now = current.Steps[agent.StepIndex];
@@ -103,9 +120,9 @@ public sealed class AgentTechnique : ISimulationTechnique
                 return false;
             }
 
-            agent.Route = new Route(now.From, [now, .. onward.Steps]);
+            FollowFrom(roads, agent, now, onward);
             agent.RouteCutShort = false;
-            agent.StepIndex = 0;
+            agent.WaitingSeconds = 0;
             return true;
         }
 
@@ -148,6 +165,7 @@ public sealed class AgentTechnique : ISimulationTechnique
         {
             agent.CurrentSpeed = 0;
             agent.IsBlocked = false;
+            agent.HeldFromAhead = false;
             if (agent.State != AgentState.Travelling)
             {
                 if (agent.Node is { } at && !roads.ContainsNode(at))
@@ -165,6 +183,7 @@ public sealed class AgentTechnique : ISimulationTechnique
 
             if (agent.Kind == AgentKind.Vehicle)
             {
+                ReplanForSpeedLimits(roads, agent);
                 vehicles.Add(agent);
             }
             else
@@ -175,6 +194,148 @@ public sealed class AgentTechnique : ISimulationTechnique
         }
 
         MoveVehicles(roads, vehicles, deltaSeconds);
+        DealWithJams(roads, vehicles, deltaSeconds);
+    }
+
+    /// <summary>
+    /// A vehicle whose route was planned under other speed limits finishes its current segment and
+    /// takes the route that is now quickest from there (decision 0028).
+    /// </summary>
+    private static void ReplanForSpeedLimits(RoadNetwork roads, Agent agent)
+    {
+        if (agent.PlannedSpeedLimits == roads.SpeedLimitVersion)
+        {
+            return;
+        }
+
+        agent.PlannedSpeedLimits = roads.SpeedLimitVersion;
+        RouteStep now = agent.Route!.Steps[agent.StepIndex];
+        if (!agent.RouteCutShort && FindRoute(roads, agent, now.To, agent.Route.End) is { } onward)
+        {
+            FollowFrom(roads, agent, now, onward);
+        }
+    }
+
+    /// <summary>
+    /// Vehicles that have stood still for long look for a way round the segment ahead, and if that
+    /// isn't enough one of them at a time gives up (decision 0028).
+    /// </summary>
+    private void DealWithJams(RoadNetwork roads, List<Agent> vehicles, double deltaSeconds)
+    {
+        _sinceGiveUp += deltaSeconds;
+        Agent? worst = null;
+        foreach (Agent agent in vehicles)
+        {
+            if (agent.State != AgentState.Travelling || agent.WaitingSeconds <= 0)
+            {
+                continue;
+            }
+
+            double every = Options.RerouteAfterSeconds;
+            if (agent.HeldFromAhead
+                && Math.Floor(agent.WaitingSeconds / every) > Math.Floor((agent.WaitingSeconds - deltaSeconds) / every))
+            {
+                GoRound(roads, agent);
+            }
+
+            if (agent.WaitingSeconds >= Options.GiveUpAfterSeconds
+                && (worst is null || agent.WaitingSeconds > worst.WaitingSeconds
+                    || (agent.WaitingSeconds == worst.WaitingSeconds && agent.Id.Value < worst.Id.Value)))
+            {
+                worst = agent;
+            }
+        }
+
+        if (worst is null || _sinceGiveUp < GiveUpIntervalSeconds || NearestExistingEnd(roads, worst) is not { } node)
+        {
+            return;
+        }
+
+        _sinceGiveUp = 0;
+        Stop(roads, worst, AgentState.Idle, node);
+        worst.GaveUp = true;
+        worst.CurrentSpeed = 0;
+        worst.IsBlocked = false;
+    }
+
+    /// <summary>Takes another way from the end of the current segment that leaves out the next one, if there is one.</summary>
+    private static void GoRound(RoadNetwork roads, Agent agent)
+    {
+        Route route = agent.Route!;
+        if (agent.RouteCutShort || agent.StepIndex + 1 >= route.Steps.Count)
+        {
+            return;
+        }
+
+        RouteStep now = route.Steps[agent.StepIndex];
+        SegmentId next = route.Steps[agent.StepIndex + 1].Segment;
+        RouteCost cost = agent.Speed > 0 ? RouteCost.TravelTime(agent.Speed) : RouteCost.Length;
+        if (Router.FindRoute(roads, now.To, route.End, cost, next) is { } onward)
+        {
+            FollowFrom(roads, agent, now, onward);
+        }
+    }
+
+    /// <summary>Gives the agent the route that finishes its current step and then goes <paramref name="onward"/>.</summary>
+    private static void FollowFrom(RoadNetwork roads, Agent agent, RouteStep now, Route? onward)
+    {
+        agent.Route = new Route(now.From, [now, .. onward?.Steps ?? []]);
+        agent.StepIndex = 0;
+        agent.PlannedSpeedLimits = roads.SpeedLimitVersion;
+    }
+
+    /// <summary>
+    /// For an agent whose current segment was split: puts it on the piece where it is, with the rest of
+    /// the pieces and then the rest of its old route ahead of it (decision 0028). Does nothing if the
+    /// segment wasn't split, or the piece it was on has been removed since.
+    /// </summary>
+    private static void StayOnPiece(RoadNetwork roads, Agent agent)
+    {
+        Route route = agent.Route!;
+        RouteStep old = route.Steps[agent.StepIndex];
+        if (roads.PiecesOf(old.Segment) is not { } pieces)
+        {
+            return;
+        }
+
+        RouteStep[] steps =
+        [
+            .. (old.Forward ? pieces : pieces.Reverse()).Select(piece => new RouteStep(
+                piece.Id,
+                old.Forward ? piece.Start : piece.End,
+                old.Forward ? piece.End : piece.Start,
+                piece.Length,
+                old.Forward,
+                old.Seconds * (piece.Length / old.Length))),
+        ];
+
+        // Splitting keeps the road where it was, give or take the height change at a new junction.
+        const double reach = RoadNetwork.MeetingHeightTolerance + RoadNetwork.SnapDistance;
+        int on = -1;
+        (double Along, double DistanceSquared) best = (0, reach * reach);
+        for (int i = 0; i < steps.Length; i++)
+        {
+            if (!steps[i].IsValidIn(roads))
+            {
+                continue;
+            }
+
+            var nearest = Polyline.Nearest(roads.PolylineOf(steps[i].Segment), agent.Position, reverse: !steps[i].Forward);
+            if (nearest.DistanceSquared < best.DistanceSquared)
+            {
+                (on, best) = (i, nearest);
+            }
+        }
+
+        if (on < 0)
+        {
+            return;
+        }
+
+        agent.Route = new Route(steps[on].From, [.. steps.Skip(on), .. route.Steps.Skip(agent.StepIndex + 1)]);
+        agent.StepIndex = 0;
+        agent.DistanceOnStep = best.Along;
+        Place(roads, agent);
     }
 
     /// <summary>
@@ -575,6 +736,9 @@ public sealed class AgentTechnique : ISimulationTechnique
             (double wanted, bool arrives) = Reach(roads, agent, deltaSeconds);
             double travel = GiveWay(vehicle, Math.Min(wanted, Math.Max(0, RoomAhead(vehicle))));
             agent.IsBlocked = travel < wanted - BlockedTolerance;
+            bool standing = agent.IsBlocked && travel < StandstillDistance;
+            agent.WaitingSeconds = standing ? agent.WaitingSeconds + deltaSeconds : 0;
+            agent.HeldFromAhead = standing && vehicle.Lane.Ahead(vehicle.Slot) is null;
 
             int startStep = agent.StepIndex;
             Walk(roads, agent, arrives && !agent.IsBlocked ? double.PositiveInfinity : travel, deltaSeconds);
@@ -666,7 +830,8 @@ public sealed class AgentTechnique : ISimulationTechnique
     /// <list type="bullet">
     /// <item>If a later segment is gone, the agent finishes its current segment and reroutes to the
     /// same destination from the node at its end; if there's no way, it ends the route there and idles.</item>
-    /// <item>If its current segment is gone, it is moved to the nearer end of that segment (the start
+    /// <item>If its current segment was split, it carries on along the piece it is on (decision 0028).</item>
+    /// <item>If its current segment is otherwise gone, it is moved to the nearer end of that segment (the start
     /// if equally near) and reroutes from there; if there's no way, it idles there.</item>
     /// </list>
     /// </summary>
@@ -675,6 +840,13 @@ public sealed class AgentTechnique : ISimulationTechnique
     {
         Route route = agent.Route!;
         int broken = route.FirstInvalidStep(roads, agent.StepIndex);
+        if (broken == agent.StepIndex)
+        {
+            StayOnPiece(roads, agent);
+            route = agent.Route!;
+            broken = route.FirstInvalidStep(roads, agent.StepIndex);
+        }
+
         if (broken < 0)
         {
             return true;
@@ -685,9 +857,8 @@ public sealed class AgentTechnique : ISimulationTechnique
         {
             RouteStep now = route.Steps[agent.StepIndex];
             Route? onward = FindRoute(roads, agent, now.To, destination);
-            agent.Route = new Route(now.From, [now, .. onward?.Steps ?? []]);
+            FollowFrom(roads, agent, now, onward);
             agent.RouteCutShort = onward is null;
-            agent.StepIndex = 0;
             return true;
         }
 
@@ -722,6 +893,9 @@ public sealed class AgentTechnique : ISimulationTechnique
     private static void Begin(RoadNetwork roads, Agent agent, Route route)
     {
         agent.Route = route;
+        agent.PlannedSpeedLimits = roads.SpeedLimitVersion;
+        agent.GaveUp = false;
+        agent.WaitingSeconds = 0;
         agent.RouteCutShort = false;
         agent.StepIndex = 0;
         agent.DistanceOnStep = 0;
@@ -741,6 +915,7 @@ public sealed class AgentTechnique : ISimulationTechnique
         agent.State = state;
         agent.Route = null;
         agent.RouteCutShort = false;
+        agent.WaitingSeconds = 0;
         agent.StepIndex = 0;
         agent.DistanceOnStep = 0;
         agent.Node = at;

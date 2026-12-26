@@ -551,7 +551,7 @@ public class AgentTests
     }
 
     [Fact]
-    public void AddRoad_splitting_the_agents_segment_makes_it_restart_from_the_nearer_end()
+    public void AddRoad_splitting_the_agents_segment_leaves_it_on_the_piece_it_is_on()
     {
         var simulation = new Simulation(_world);
         NodeId west = Node(0, 100), east = Node(100, 100), south = Node(30, 50), north = Node(30, 150);
@@ -566,8 +566,8 @@ public class AgentTests
         Assert.Equal(AgentState.Travelling, agent.State);
         Assert.Equal(east, agent.Destination);
         Assert.True(agent.Route!.IsValidIn(_world.Roads));
-        // Snapped back to the west end, then 10 m east again.
-        Assert.Equal(new Point3(10, 100, 0), agent.Position);
+        // It carries on from where it was (decision 0028).
+        Assert.Equal(new Point3(20, 100, 0), agent.Position);
         for (int i = 0; i < 20 && agent.State == AgentState.Travelling; i++)
         {
             simulation.Step();
