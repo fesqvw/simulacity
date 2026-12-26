@@ -114,7 +114,7 @@ public class MapViewAgentTests
         Assert.Equal((51, 16), AgentColours.Of(MapView.Vehicle));
         Assert.Null(AgentColours.Of('.'));
         Assert.Null(AgentColours.Of(MapView.Residential));
-        Assert.Equal("Agents:  p person  v vehicle", AgentColours.Legend().Text);
+        Assert.Equal("Agents:  p person  v vehicle  q held-up vehicle", AgentColours.Legend().Text);
         Assert.Contains("\u001b[48;5;226;38;5;16mp\u001b[0m person", AgentColours.Legend().Coloured);
         Assert.Equal(AgentColours.Legend().Text.Length, Regex.Replace(AgentColours.Legend().Coloured, "\u001b\\[[0-9;]*m", string.Empty).Length);
     }
@@ -152,7 +152,7 @@ public class MapViewAgentTests
 
         string info = InfoLine.Describe(snapshot, 20, 10, 10);
 
-        Assert.StartsWith("Tick 3725   Time 1:02:05   Map 4 × 2 cells of 10 m   ", info, StringComparison.Ordinal);
+        Assert.StartsWith("Tick 3725   Elapsed 1:02:05   Agents: 4 (2 travelling)   ", info, StringComparison.Ordinal);
         Assert.Contains("Agents: 4 (2 travelling)", info, StringComparison.Ordinal);
         Assert.EndsWith("View centre (20, 10) m, 10 m per row", info, StringComparison.Ordinal);
     }
@@ -164,7 +164,7 @@ public class MapViewAgentTests
 
         string info = InfoLine.Describe(snapshot, 0, 0, 2.5);
 
-        Assert.Contains("Time 0:00:45", info, StringComparison.Ordinal);
+        Assert.Contains("Elapsed 0:00:45", info, StringComparison.Ordinal);
         Assert.Contains("Agents: 0 (0 travelling)", info, StringComparison.Ordinal);
         Assert.Contains("Buildings: 0", info, StringComparison.Ordinal);
         Assert.EndsWith("2.5 m per row", info, StringComparison.Ordinal);

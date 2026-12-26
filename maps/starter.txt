@@ -146,3 +146,26 @@ commuters on
 # going from one end of that street to the other is quicker on it when routing by time: about 37 s, as a vehicle goes
 # 50 km/h at the most, against 48 s on the 30 km/h street.
 road 100,100 500,100 100,40 500,40 limit=80
+
+## Queues and held-up vehicles (decision 0029)
+# A short slow lane north of the interchange. Four vehicles set off from the same end at once, so they have to wait
+# for each other: the renderer draws a held-up vehicle as q and the info line counts them. 'step 1' shows three held
+# up, and they move off one by one.
+road 700,750 880,750 limit=10
+agent vehicle 700,750
+send a7 880,750
+agent vehicle 700,750
+send a8 880,750
+agent vehicle 700,750
+send a9 880,750
+agent vehicle 700,750
+send a10 880,750
+
+## Removing an agent (decision 0029)
+# 'remove-agent' takes an agent off the map. This one is added and removed again.
+agent person 700,750
+remove-agent a11
+
+## Time of day and speed limits on screen (decision 0029)
+# Nothing to add to the map: with commuters on, the renderer's info line shows the day and time, and L draws
+# every road that has a speed limit with its limit in tens of km/h.

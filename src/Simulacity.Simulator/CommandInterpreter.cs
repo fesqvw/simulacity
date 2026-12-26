@@ -42,7 +42,7 @@ public sealed class CommandInterpreter(
     public static IReadOnlyList<string> CommandNames { get; } =
     [
         "step", "run", "status", "new", "load", "node", "road", "limit", "remove", "roads", "building", "remove-building",
-        "buildings", "agent", "agents", "send", "commuters", "land", "height", "hill", "help", "quit",
+        "buildings", "agent", "remove-agent", "agents", "send", "commuters", "land", "height", "hill", "help", "quit",
     ];
 
     /// <summary>The help text listing the available commands.</summary>
@@ -73,6 +73,7 @@ public sealed class CommandInterpreter(
           buildings                    list the buildings
           agent <person|vehicle> <node>
                                        put an agent on a road node: n1, or a point x,y[,z]
+          remove-agent <agent>         take an agent off the map (not a commuter's)
           agents                       list the agents, what they are doing and where
           send <agent> <node>          send an agent to a road node by the shortest route
           commuters [on|off]           send residents from homes to jobs and back each day, or
@@ -213,6 +214,7 @@ public sealed class CommandInterpreter(
             "remove-building" => RemoveBuilding(arguments),
             "buildings" => Ok(ListBuildings()),
             "agent" => AddAgent(arguments),
+            "remove-agent" => RemoveAgent(arguments),
             "agents" => Ok(ListAgents()),
             "send" => SendAgent(arguments),
             "commuters" => Commuters(arguments),
@@ -799,6 +801,30 @@ public sealed class CommandInterpreter(
 
         Agent agent = Simulation.AddAgent(kind, at);
         return Ok($"Added {KindName(agent)} agent {agent.Id} at node {at}.", changed: true);
+    }
+
+    private Outcome RemoveAgent(string[] arguments)
+    {
+        if (arguments.Length != 1 || !TryParseId(arguments[0], 'a', out int value))
+        {
+            return Fail("Usage: remove-agent <agent>, such as remove-agent a1.");
+        }
+
+        var id = new AgentId(value);
+        Agent? agent = Simulation.Agents.FirstOrDefault(candidate => candidate.Id == id);
+        if (agent is null)
+        {
+            return Fail($"There is no agent {id}. Type 'agents' to list them.");
+        }
+
+        // The commuter system owns its agents and would wait for ever for one taken from under it (decision 0029).
+        if (Simulation.Commuters?.Commuters.Any(commuter => commuter.Agent == agent) == true)
+        {
+            return Fail($"Agent {id} is a commuter on a trip, so it can't be removed. 'commuters off' removes them all.");
+        }
+
+        ((AgentTechnique)Simulation.Technique).RemoveAgent(agent);
+        return Ok($"Removed {KindName(agent)} agent {id}.", changed: true);
     }
 
     private Outcome SendAgent(string[] arguments)

@@ -14,6 +14,8 @@ namespace Simulacity.Contracts;
 /// <see cref="Buildings"/> (decision 0018), <see cref="Agents"/> and <see cref="TickSeconds"/> (decision 0019)
 /// were added after the first snapshots. They aren't constructor parameters, so code and data from before
 /// them still work: a snapshot without buildings or agents has none, and one without a tick length has ticks of 1 s.
+/// The same goes for <see cref="Clock"/>, <see cref="RoadSegmentSnapshot.SpeedLimit"/>,
+/// <see cref="AgentSnapshot.CurrentSpeed"/> and <see cref="AgentSnapshot.IsBlocked"/> (decision 0029).
 /// </remarks>
 public sealed record SimulationSnapshot(long Tick, LandSnapshot Land, RoadsSnapshot Roads)
 {
@@ -39,7 +41,18 @@ public sealed record SimulationSnapshot(long Tick, LandSnapshot Land, RoadsSnaps
     /// as <see cref="Tick"/> × <see cref="TickSeconds"/>. A sender that predates it always used 1 s.
     /// </summary>
     public double TickSeconds { get; init; } = 1;
+
+    /// <summary>
+    /// The city's day and time of day, or null if the city has no clock: the simulation only keeps one while
+    /// commuters are on (decision 0020). It isn't the same as the time that has passed since tick 0.
+    /// </summary>
+    public ClockSnapshot? Clock { get; init; }
 }
+
+/// <summary>The city's calendar (decision 0029).</summary>
+/// <param name="Day">The number of the day, counted from 0.</param>
+/// <param name="Hour">The time of day on a 24-hour clock, as hours with a fraction: 7.5 is half past seven.</param>
+public sealed record ClockSnapshot(long Day, double Hour);
 
 /// <summary>A position in world coordinates, in metres: x east, y north and z up (decision 0009).</summary>
 public readonly record struct Position(double X, double Y, double Z);
@@ -91,7 +104,11 @@ public sealed record RoadNodeSnapshot(int Id, Position Position);
 /// in order from the start node (decision 0012).
 /// </param>
 public sealed record RoadSegmentSnapshot(
-    int Id, int Start, int End, IReadOnlyList<Position> Points, IReadOnlyList<RoadStretchSnapshot> Stretches);
+    int Id, int Start, int End, IReadOnlyList<Position> Points, IReadOnlyList<RoadStretchSnapshot> Stretches)
+{
+    /// <summary>The most a vehicle may travel at on the segment, in metres per second, or null if there is no limit.</summary>
+    public double? SpeedLimit { get; init; }
+}
 
 /// <summary>Whether a stretch of road is on the ground, a bridge or a tunnel.</summary>
 public enum RoadLevelKind
@@ -158,4 +175,11 @@ public enum AgentSnapshotState
 /// <param name="Position">Where it is: x and y in plan, and its height z, in metres.</param>
 /// <param name="Heading">The direction it faces in plan, in radians counter-clockwise from east, in (-π, π].</param>
 /// <param name="State">What it is doing.</param>
-public sealed record AgentSnapshot(int Id, AgentSnapshotKind Kind, Position Position, double Heading, AgentSnapshotState State);
+public sealed record AgentSnapshot(int Id, AgentSnapshotKind Kind, Position Position, double Heading, AgentSnapshotState State)
+{
+    /// <summary>How fast it actually travelled in the last tick, in metres per second. Zero when it isn't travelling.</summary>
+    public double CurrentSpeed { get; init; }
+
+    /// <summary>Whether a vehicle ahead held it back in the last tick (decision 0021).</summary>
+    public bool IsBlocked { get; init; }
+}

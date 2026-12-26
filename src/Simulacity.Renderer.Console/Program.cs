@@ -61,7 +61,7 @@ finally
 internal sealed class Screen
 {
     private const string Title = "Simulacity renderer";
-    private const string Controls = "WASD or arrows: move   + -: zoom   F: fit the map   H: heights on/off   Q or Ctrl+C: exit";
+    private const string Controls = "WASD or arrows: move   + -: zoom   F: fit the map   H: heights on/off   L: speed limits   Q or Ctrl+C: exit";
 
     // The title, the info line, the three legends (buildings, agents, height) and the key to the characters,
     // the controls and the blank lines between them, and the one line a console keeps free at the bottom.
@@ -73,6 +73,7 @@ internal sealed class Screen
     private (int Columns, int Rows) _space;
     private (int Width, int Height) _window;
     private bool _showHeights = true;
+    private bool _showSpeedLimits;
 
     public static void RestoreCursor()
     {
@@ -159,6 +160,13 @@ internal sealed class Screen
             return;
         }
 
+        if (key.Key == ConsoleKey.L)
+        {
+            _showSpeedLimits = !_showSpeedLimits;
+            Redraw();
+            return;
+        }
+
         LandSnapshot land = _snapshot.Land;
         (int columns, int rows) = _space;
         MapViewport? moved = (key.Key, key.KeyChar) switch
@@ -199,7 +207,7 @@ internal sealed class Screen
         LandSnapshot land = _snapshot.Land;
         (double centreX, double centreY) = _view.Centre(_space.Columns, _space.Rows);
         string info = InfoLine.Describe(_snapshot, centreX, centreY, _view.MetresPerRow);
-        MapPicture picture = MapView.Render(_snapshot, _view, _space.Columns, _space.Rows);
+        MapPicture picture = MapView.Render(_snapshot, _view, _space.Columns, _space.Rows, _showSpeedLimits);
 
         // Colours only make sense in a terminal. Height is shown as the background of the land (decision 0015).
         bool colour = _showHeights && !Console.IsOutputRedirected;
@@ -214,7 +222,7 @@ internal sealed class Screen
         }
 
         lines.Add(new Line(string.Empty));
-        lines.Add(new Line(MapView.Legend));
+        lines.Add(new Line(_showSpeedLimits ? MapView.SpeedLimitLegend : MapView.Legend));
         lines.Add(new Line(buildingsText, colour ? buildingsColoured : null));
         lines.Add(new Line(agentsText, colour ? agentsColoured : null));
         lines.Add(_showHeights ? new Line(legendText, colour ? legendColoured : null) : new Line("Height: hidden (press H)"));
