@@ -42,7 +42,7 @@ All project knowledge goes in `docs/`. Keep it current as part of the work, not 
 
 See [decision 0006](docs/decisions/0006-solution-layout.md) for the full rationale.
 
-- `src/Simulacity.Core`: the simulation. It references nothing else in the solution. Never add a Godot, renderer or transport dependency to it. `World` holds the land, roads and buildings; `Simulation` owns a `World` and steps one technique ([decision 0017](docs/decisions/0017-routing-and-agents.md)). Folders: `Geometry`, `Land`, `Roads`, `Buildings`, `Routing`, `Agents` (the agent-based technique, with vehicle queueing, speed limits, junction rules and signals) and `Demand` (commuters).
+- `src/Simulacity.Core`: the simulation. It references nothing else in the solution. Never add a Godot, renderer or transport dependency to it. `World` holds the land, roads and buildings; `Simulation` owns a `World` and steps one technique ([decision 0017](docs/decisions/0017-routing-and-agents.md)). Folders: `Geometry`, `Land`, `Roads`, `Buildings`, `Routing`, `Agents` (the agent-based technique, with vehicle queueing, acceleration and braking, speed limits, junction rules and signals) and `Demand` (commuters).
 - `src/Simulacity.Contracts`: `IStatePublisher`, `IStateReceiver` and `SimulationSnapshot`. Also free of Godot and transport dependencies.
 - `src/Simulacity.Transport.NamedPipes`: the named-pipe implementations of the Contracts interfaces.
 - `src/Simulacity.Simulator`: the simulator console app. `CommandInterpreter` holds the commands.
