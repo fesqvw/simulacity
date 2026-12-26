@@ -29,7 +29,7 @@
 - [x] Make the simulator's `node` command refuse to add a node where one already is (0016)
 - [x] Render the map: land, roads, bridges, tunnels and nodes, top-down and scaled to fit the console (`MapView`)
 - [x] Fix the bugs confirmed in the 2026-12-21 review ([review](reviews/2026-12-21-code-review.md), decisions [0024](decisions/0024-vehicle-order-and-merging.md)-[0027](decisions/0027-input-and-snapshot-limits.md))
-- [ ] Decide which simplifications from the review to apply (the review lists them with risks)
+- [x] Apply the low-risk simplifications from the review; the rest would change behaviour, public API or tests
 
 ## Later
 
