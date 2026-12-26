@@ -11,15 +11,8 @@ namespace Simulacity.Tests;
 /// Variants of the review's road bugs: meeting heights and overlaps (decision 0025), roads through their
 /// own ends, and roads far longer than the map.
 /// </summary>
-public class RoadMeetingFixTests
+public class RoadMeetingFixTests : RoadNetworkTest
 {
-    private readonly RoadNetwork _roads = new();
-
-    private NodeId Node(double x, double y, double z = 0) => _roads.AddNode(new Point3(x, y, z)).Id;
-
-    private static PolylineShape Through(params (double X, double Y)[] points) =>
-        new(points.Select(point => new Point3(point.X, point.Y, 0)));
-
     private static World RiverWorld()
     {
         var world = new World(new LandGrid(4, 1, 10));

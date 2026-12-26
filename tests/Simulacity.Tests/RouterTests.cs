@@ -4,15 +4,8 @@ using Simulacity.Core.Routing;
 
 namespace Simulacity.Tests;
 
-public class RouterTests
+public class RouterTests : RoadNetworkTest
 {
-    private readonly RoadNetwork _roads = new();
-
-    private NodeId Node(double x, double y, double z = 0) => _roads.AddNode(new Point3(x, y, z)).Id;
-
-    private SegmentId Segment(NodeId a, NodeId b, params Point3[] via) =>
-        _roads.AddSegment(a, b, via.Length == 0 ? null : new PolylineShape(via)).Id;
-
     [Fact]
     public void A_route_to_the_same_node_has_no_steps()
     {

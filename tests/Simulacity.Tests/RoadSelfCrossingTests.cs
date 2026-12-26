@@ -4,17 +4,10 @@ using Simulacity.Core.Roads;
 namespace Simulacity.Tests;
 
 /// <summary>Decision 0016: a road that crosses or touches itself, and nodes in the same place.</summary>
-public class RoadSelfCrossingTests
+public class RoadSelfCrossingTests : RoadNetworkTest
 {
-    private readonly RoadNetwork _roads = new();
-
-    private NodeId Node(double x, double y, double z = 0) => _roads.AddNode(new Point3(x, y, z)).Id;
-
     private static PolylineShape Through(params (double X, double Y, double Z)[] points) =>
         new(points.Select(point => new Point3(point.X, point.Y, point.Z)));
-
-    private static PolylineShape Through(params (double X, double Y)[] points) =>
-        new(points.Select(point => new Point3(point.X, point.Y, 0)));
 
     private void AssertNoLoopSegments() =>
         Assert.All(_roads.Segments, segment => Assert.NotEqual(segment.Start, segment.End));

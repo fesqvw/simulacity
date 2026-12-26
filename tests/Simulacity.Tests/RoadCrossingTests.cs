@@ -3,12 +3,8 @@ using Simulacity.Core.Roads;
 
 namespace Simulacity.Tests;
 
-public class RoadCrossingTests
+public class RoadCrossingTests : RoadNetworkTest
 {
-    private readonly RoadNetwork _roads = new();
-
-    private NodeId Node(double x, double y, double z = 0) => _roads.AddNode(new Point3(x, y, z)).Id;
-
     [Fact]
     public void A_road_that_crosses_nothing_is_one_segment()
     {

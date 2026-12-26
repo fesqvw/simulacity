@@ -1,20 +1,14 @@
-using Simulacity.Core;
 using Simulacity.Core.Geometry;
-using Simulacity.Core.Land;
 using Simulacity.Core.Roads;
 using Simulacity.Simulator;
 
 namespace Simulacity.Tests;
 
 /// <summary>The commands used to build maps, and map scripts (decision 0013).</summary>
-public class MapCommandTests
+public class MapCommandTests : InterpreterTest
 {
-    private readonly RecordingPublisher _publisher = new();
-    private readonly CommandInterpreter _interpreter;
 
-    public MapCommandTests() => _interpreter = new CommandInterpreter(new Simulation(new World(new LandGrid(10, 10, 10))), _publisher);
-
-    private World World => _interpreter.Simulation.World;
+    public MapCommandTests() : base(10, 10) { }
 
     [Fact]
     public async Task New_starts_an_empty_map_of_the_given_size()
