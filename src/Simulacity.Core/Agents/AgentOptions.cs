@@ -23,6 +23,33 @@ public sealed class AgentOptions
     /// <summary>The default time a vehicle gives way at a junction before it goes before those with priority, in seconds.</summary>
     public const double DefaultJunctionPatienceSeconds = 10;
 
+    /// <summary>The default rate at which a vehicle picks up speed, in metres per second squared.</summary>
+    public const double DefaultAcceleration = 2.5;
+
+    /// <summary>The default rate at which a vehicle brakes, in metres per second squared.</summary>
+    public const double DefaultDeceleration = 3.5;
+
+    /// <summary>The default time a vehicle keeps between itself and the one ahead, in seconds.</summary>
+    public const double DefaultTimeHeadway = 1.5;
+
+    /// <summary>
+    /// The most a vehicle's speed goes up in a second, in metres per second squared (decision 0032). Above
+    /// zero; <see cref="double.PositiveInfinity"/> reaches any speed at once.
+    /// </summary>
+    public double Acceleration { get; init; } = DefaultAcceleration;
+
+    /// <summary>
+    /// The hardest a vehicle brakes, in metres per second squared, and what it plans its stops with (decision
+    /// 0032). Above zero; <see cref="double.PositiveInfinity"/> stops at once.
+    /// </summary>
+    public double Deceleration { get; init; } = DefaultDeceleration;
+
+    /// <summary>
+    /// The time a vehicle keeps to the one ahead on top of <see cref="MinimumSpacing"/>, in seconds: at a
+    /// steady speed it follows <c>MinimumSpacing + speed * TimeHeadway</c> behind (decision 0032). Zero or more.
+    /// </summary>
+    public double TimeHeadway { get; init; } = DefaultTimeHeadway;
+
     /// <summary>
     /// A vehicle closer than this to a junction's node, measured along the road, is in the junction, and waiting
     /// vehicles stop this far short of it (decision 0031). Above zero.
@@ -76,6 +103,21 @@ public sealed class AgentOptions
         if (!double.IsFinite(MinimumGap) || MinimumGap < 0)
         {
             throw new ArgumentOutOfRangeException(nameof(MinimumGap), "The gap must be a finite number of metres, zero or more.");
+        }
+
+        if (!(Acceleration > 0))
+        {
+            throw new ArgumentOutOfRangeException(nameof(Acceleration), "The acceleration must be a number above zero.");
+        }
+
+        if (!(Deceleration > 0))
+        {
+            throw new ArgumentOutOfRangeException(nameof(Deceleration), "The deceleration must be a number above zero.");
+        }
+
+        if (!double.IsFinite(TimeHeadway) || TimeHeadway < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(TimeHeadway), "The headway must be a finite number of seconds, zero or more.");
         }
 
         if (!double.IsFinite(JunctionRadius) || JunctionRadius <= 0)

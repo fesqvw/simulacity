@@ -17,7 +17,7 @@ public class AgentTests
 
     public AgentTests()
     {
-        _simulation = new Simulation(_world);
+        _simulation = Instant.Simulation(_world);
         _a = Node(0, 0);
         _b = Node(10, 0);
         _c = Node(10, 10);
@@ -308,7 +308,7 @@ public class AgentTests
     [Fact]
     public void A_negative_time_step_is_refused()
     {
-        var technique = new AgentTechnique();
+        var technique = Instant.Technique();
 
         Assert.Throws<ArgumentOutOfRangeException>(() => technique.Step(_world, -1));
         Assert.Throws<ArgumentOutOfRangeException>(() => technique.Step(_world, double.NaN));
@@ -327,7 +327,7 @@ public class AgentTests
     private static List<Point3> Run()
     {
         var world = new World(new LandGrid(4, 4, 10));
-        var simulation = new Simulation(world);
+        var simulation = Instant.Simulation(world);
         var nodes = new List<NodeId>();
         for (int i = 0; i < 6; i++)
         {
@@ -360,7 +360,7 @@ public class AgentTests
     public void Agents_are_independent_of_each_other()
     {
         Agent alone = Send(_a, _d, 7);
-        var other = new Simulation(_world);
+        var other = Instant.Simulation(_world);
         Agent crowded = other.AddAgent(AgentKind.Vehicle, _a, 7);
         other.AddAgent(AgentKind.Person, _b);
         other.SendAgent(crowded, _d);
@@ -553,7 +553,7 @@ public class AgentTests
     [Fact]
     public void AddRoad_splitting_the_agents_segment_leaves_it_on_the_piece_it_is_on()
     {
-        var simulation = new Simulation(_world);
+        var simulation = Instant.Simulation(_world);
         NodeId west = Node(0, 100), east = Node(100, 100), south = Node(30, 50), north = Node(30, 150);
         _world.AddRoad(west, east);
         Agent agent = simulation.AddAgent(AgentKind.Vehicle, west, 10);

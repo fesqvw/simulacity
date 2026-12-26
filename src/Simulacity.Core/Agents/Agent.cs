@@ -121,6 +121,12 @@ public sealed class Agent
     /// </summary>
     internal double JunctionWaitSeconds { get; set; }
 
+    /// <summary>The speed a vehicle is going, which it can only change so fast (decision 0032). Zero for people.</summary>
+    internal double Velocity { get; set; }
+
+    /// <summary>Whether the vehicle is not on the road yet, waiting for a gap to set off into (decision 0032).</summary>
+    internal bool IsWaitingToSetOff { get; set; }
+
     /// <summary>
     /// Whether the agent stopped because it stood in a jam too long (decision 0028). It is then
     /// <see cref="AgentState.Idle"/> at a node near where it was, until sent somewhere again.

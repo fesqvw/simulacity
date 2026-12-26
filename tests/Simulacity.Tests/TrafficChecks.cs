@@ -12,6 +12,11 @@ internal static class TrafficChecks
     /// </summary>
     public static bool IsOnTheRoad(RoadNetwork roads, Agent agent)
     {
+        if (agent.IsWaitingToSetOff)
+        {
+            return false;
+        }
+
         if (agent is not { StepIndex: 0, DistanceOnStep: 0, Holds.Count: 0 })
         {
             return true;

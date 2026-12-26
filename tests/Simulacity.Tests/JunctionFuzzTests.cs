@@ -96,7 +96,7 @@ public class JunctionFuzzTests(ITestOutputHelper output)
 
     // A jittered grid of nodes joined to some neighbours, with diagonals that cross, stubs a few metres long,
     // speed limits and signals.
-    private static NodeId[] RandomRoads(World world, Random random)
+    internal static NodeId[] RandomRoads(World world, Random random)
     {
         const int size = 5;
         var grid = new NodeId[size, size];

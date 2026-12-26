@@ -18,6 +18,12 @@ public sealed record TrafficSignal(double GreenSeconds)
     /// </summary>
     public const double MaxGreenSeconds = 45;
 
+    /// <summary>
+    /// How long a phase shows amber after its green, in seconds (decision 0032). A vehicle that can still
+    /// stop at the line does; one that can't goes on.
+    /// </summary>
+    public const double AmberSeconds = 3;
+
     /// <summary>How long every arm is red between two phases, in seconds.</summary>
     public const double AllRedSeconds = 2;
 }
@@ -176,22 +182,38 @@ public sealed class Junction
 
     /// <summary>
     /// Whether an arm has a green light at a time, under the given signals. The phases take turns, each green
-    /// for <see cref="TrafficSignal.GreenSeconds"/> and then every arm red for <see cref="TrafficSignal.AllRedSeconds"/>.
-    /// Time 0 is the start of the first phase.
+    /// for <see cref="TrafficSignal.GreenSeconds"/>, then amber, then every arm red for
+    /// <see cref="TrafficSignal.AllRedSeconds"/>. Time 0 is the start of the first phase.
     /// </summary>
     public bool IsGreen(JunctionArm arm, TrafficSignal signal, double seconds)
     {
         ArgumentNullException.ThrowIfNull(signal);
 
+        double into = IntoPhaseOf(arm, signal, seconds);
+        return into >= 0 && into < signal.GreenSeconds;
+    }
+
+    /// <summary>Whether an arm has an amber light at a time (see <see cref="IsGreen"/>).</summary>
+    public bool IsAmber(JunctionArm arm, TrafficSignal signal, double seconds)
+    {
+        ArgumentNullException.ThrowIfNull(signal);
+
+        double into = IntoPhaseOf(arm, signal, seconds);
+        return into >= signal.GreenSeconds && into < signal.GreenSeconds + TrafficSignal.AmberSeconds;
+    }
+
+    /// <summary>How long ago the arm's phase last began, or -1 for an arm that isn't here or isn't in it now.</summary>
+    private double IntoPhaseOf(JunctionArm arm, TrafficSignal signal, double seconds)
+    {
         int i = IndexOf(arm);
         if (i < 0)
         {
-            return false;
+            return -1;
         }
 
-        double phase = signal.GreenSeconds + TrafficSignal.AllRedSeconds;
+        double phase = signal.GreenSeconds + TrafficSignal.AmberSeconds + TrafficSignal.AllRedSeconds;
         double into = seconds % (phase * PhaseCount);
-        return (int)(into / phase) == _phase[i] && into - (_phase[i] * phase) < signal.GreenSeconds;
+        return (int)(into / phase) == _phase[i] ? into - (_phase[i] * phase) : -1;
     }
 
     private int IndexOf(JunctionArm arm)

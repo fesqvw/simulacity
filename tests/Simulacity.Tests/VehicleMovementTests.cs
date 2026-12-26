@@ -12,7 +12,7 @@ public class VehicleMovementTests
     private const double Spacing = AgentOptions.DefaultVehicleLength + AgentOptions.DefaultMinimumGap;
 
     private readonly World _world = new(new LandGrid(60, 60, 10));
-    private readonly AgentTechnique _technique = new();
+    private readonly AgentTechnique _technique = Instant.Technique();
 
     private NodeId Node(double x, double y) => _world.Roads.AddNode(new Point3(x, y, 0)).Id;
 

@@ -20,7 +20,7 @@ public class AgentSpeedLimitTests
             world.Roads.SetSpeedLimit(segment.Id, SpeedLimits.FromKilometresPerHour(kmh));
         }
 
-        return (new Simulation(world), a.Id, b.Id);
+        return (Instant.Simulation(world), a.Id, b.Id);
     }
 
     [Fact]
@@ -87,7 +87,7 @@ public class AgentSpeedLimitTests
         world.Roads.SetSpeedLimit(direct.Id, SpeedLimits.FromKilometresPerHour(10));
         world.AddRoad(a.Id, top.Id);
         world.AddRoad(top.Id, b.Id);
-        var simulation = new Simulation(world);
+        var simulation = Instant.Simulation(world);
         Agent vehicle = simulation.AddAgent(AgentKind.Vehicle, a.Id);
         Agent person = simulation.AddAgent(AgentKind.Person, a.Id);
 

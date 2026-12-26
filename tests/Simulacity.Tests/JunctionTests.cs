@@ -12,7 +12,7 @@ public class JunctionTests
     private const double Radius = AgentOptions.DefaultJunctionRadius;
 
     private readonly World _world = new(new LandGrid(100, 100, 10));
-    private readonly AgentTechnique _technique = new();
+    private readonly AgentTechnique _technique = Instant.Technique();
 
     private NodeId Node(double x, double y) => _world.Roads.AddNode(new Point3(x, y, 0)).Id;
 
@@ -144,7 +144,7 @@ public class JunctionTests
     [InlineData(double.PositiveInfinity, false)]
     public void A_side_road_gets_in_after_waiting_long_enough(double patience, bool getsIn)
     {
-        var technique = new AgentTechnique(new AgentOptions { JunctionPatienceSeconds = patience });
+        var technique = new AgentTechnique(Instant.With(junctionPatience: patience));
         var (w, e, s, n, _) = Cross(northSouthLimit: 30 / 3.6);
         Agent Send(NodeId from, NodeId to)
         {
@@ -223,11 +223,11 @@ public class JunctionTests
         Assert.True(Through(north));
         Assert.False(Through(east) || Through(west));
 
-        Step(21); // Seconds 1 to 21: still not their turn.
+        Step(24); // Seconds 1 to 24: still not their turn.
         Assert.False(Through(east) || Through(west));
         Assert.Equal(0, east.WaitingSeconds); // Waiting at a red light isn't being jammed.
         Step();
-        Assert.True(Through(east) && Through(west)); // Second 22, after 2 s all red.
+        Assert.True(Through(east) && Through(west)); // Second 25, after 3 s amber and 2 s all red.
     }
 
     [Fact]
