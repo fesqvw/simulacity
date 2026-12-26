@@ -63,7 +63,7 @@ public sealed class World(LandGrid land)
                 $"or lower it more than {RoadProfile.GradeTolerance} m below the bed for a tunnel.");
         }
 
-        foreach (Building building in Buildings.All.OrderBy(building => building.Id.Value))
+        foreach (Building building in BuildingRules.BuildingsAlong(Land, Buildings, polyline))
         {
             if (BuildingRules.RunsThroughCellAtGround(Land, polyline, building.X, building.Y))
             {
@@ -178,7 +178,7 @@ public sealed class World(LandGrid land)
             }
         }
 
-        RevertIfRoadInWater(Revert);
+        RevertIfRoadInWater(Revert, west, south, east, north);
         foreach (Building building in Buildings.All.OrderBy(building => building.Id.Value))
         {
             if (building.X >= west && building.X <= east && building.Y >= south && building.Y <= north
@@ -237,9 +237,11 @@ public sealed class World(LandGrid land)
             throw;
         }
 
-        RevertIfRoadInWater(Revert);
+        if (previous.Count == 0)
+        {
+            return;
+        }
 
-        // Where the ground moves, a bridge can come down to ground level inside a building's cell.
         // A cell only depends on its own four corners.
         var cells = new HashSet<(int X, int Y)>();
         foreach ((int i, int j, _) in previous)
@@ -250,6 +252,10 @@ public sealed class World(LandGrid land)
             }
         }
 
+        RevertIfRoadInWater(
+            Revert, cells.Min(cell => cell.X), cells.Min(cell => cell.Y), cells.Max(cell => cell.X), cells.Max(cell => cell.Y));
+
+        // Where the ground moves, a bridge can also come down to ground level inside a building's cell.
         foreach ((int x, int y) in cells.OrderBy(cell => cell.Y).ThenBy(cell => cell.X))
         {
             if (Buildings.TryGetAt(x, y, out Building? building)
@@ -263,15 +269,19 @@ public sealed class World(LandGrid land)
         }
     }
 
-    private void RevertIfRoadInWater(Action revert)
+    // Only roads by the cells that changed are checked, as elsewhere nothing is different.
+    private void RevertIfRoadInWater(Action revert, int west, int south, int east, int north)
     {
-        foreach (RoadSegment segment in Roads.Segments.OrderBy(segment => segment.Id.Value))
+        double size = Land.CellSize;
+        const double margin = RoadNetwork.SnapDistance;
+        foreach (SegmentId id in Roads.SegmentsIn(
+            (west * size) - margin, (south * size) - margin, ((east + 1) * size) + margin, ((north + 1) * size) + margin))
         {
-            if (RoadProfile.TryFindGroundLevelWater(Land, Roads.PolylineOf(segment.Id), out Point3 where))
+            if (RoadProfile.TryFindGroundLevelWater(Land, Roads.PolylineOf(id), out Point3 where))
             {
                 revert();
                 throw new InvalidOperationException(
-                    $"Road {segment.Id} would then run at ground level through water near {Describe(where)}. " +
+                    $"Road {id} would then run at ground level through water near {Describe(where)}. " +
                     "Water can only be crossed on a bridge or in a tunnel.");
             }
         }

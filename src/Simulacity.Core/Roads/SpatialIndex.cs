@@ -113,6 +113,38 @@ internal sealed class SegmentGrid
         return result;
     }
 
+    /// <summary>
+    /// The segments that might have a point in a box in plan: every one that has, and possibly more.
+    /// </summary>
+    /// <returns>The candidates' IDs, or <see langword="null"/> if every segment is a candidate.</returns>
+    public HashSet<SegmentId>? Candidates(double minX, double minY, double maxX, double maxY)
+    {
+        if (!(minX >= -MaxCoordinate && maxX <= MaxCoordinate && minY >= -MaxCoordinate && maxY <= MaxCoordinate))
+        {
+            return null;
+        }
+
+        int x0 = Cell(minX), x1 = Cell(maxX), y0 = Cell(minY), y1 = Cell(maxY);
+        if ((double)(x1 - x0 + 1) * (y1 - y0 + 1) > _cells.Count)
+        {
+            return null; // Looking in every cell of the box would cost more than checking every segment.
+        }
+
+        var result = new HashSet<SegmentId>(_everywhere);
+        for (int x = x0; x <= x1; x++)
+        {
+            for (int y = y0; y <= y1; y++)
+            {
+                if (_cells.TryGetValue(Key(x, y), out List<SegmentId>? ids))
+                {
+                    result.UnionWith(ids);
+                }
+            }
+        }
+
+        return result;
+    }
+
     /// <summary>Adds the cells a straight piece touches. <see langword="false"/> if there are too many to list.</summary>
     private bool CellsAlong(Point3 a, Point3 b, HashSet<long> cells, int depth)
     {
@@ -154,10 +186,10 @@ internal sealed class SegmentGrid
     internal static long Key(int x, int y) => ((long)x << 32) | (uint)y;
 }
 
-/// <summary>A grid of nodes, so a node near a position is found without checking every node.</summary>
+/// <summary>A grid of nodes, so nodes near a position are found without checking every node.</summary>
 internal sealed class NodeGrid
 {
-    private const double CellSize = 1;
+    private const double CellSize = 32;
     private const double MaxCoordinate = 1e9;
 
     private readonly Dictionary<long, List<RoadNode>> _cells = [];
@@ -197,6 +229,52 @@ internal sealed class NodeGrid
                     foreach (RoadNode node in nodes)
                     {
                         yield return node;
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Visits nodes outwards from a position, a ring of cells at a time, so roughly nearest first.
+    /// <paramref name="visit"/> returns how far from the position nodes still matter, in metres: every
+    /// node at least that close is visited, and possibly more.
+    /// </summary>
+    public void VisitOutwards(double x, double y, double reach, Func<RoadNode, double> visit)
+    {
+        int centreX = Cell(x), centreY = Cell(y);
+
+        // A node in ring r is at least r - 1 cells away. The extra millimetre keeps ties despite rounding.
+        for (int r = 0; (r - 1) * CellSize <= reach + 0.001; r++)
+        {
+            if (8L * r > _cells.Count)
+            {
+                // The ring has more cells than are in use, so go through the ones that are left instead.
+                foreach ((long key, List<RoadNode> nodes) in _cells)
+                {
+                    if (Math.Max(Math.Abs((long)(int)(key >> 32) - centreX), Math.Abs((long)(int)key - centreY)) >= r)
+                    {
+                        foreach (RoadNode node in nodes)
+                        {
+                            reach = visit(node);
+                        }
+                    }
+                }
+
+                return;
+            }
+
+            for (int dx = -r; dx <= r; dx++)
+            {
+                // The whole column at the ring's sides, and only its two ends in between.
+                for (int dy = -r; dy <= r; dy += Math.Abs(dx) == r ? 1 : 2 * r)
+                {
+                    if (_cells.TryGetValue(SegmentGrid.Key(centreX + dx, centreY + dy), out List<RoadNode>? nodes))
+                    {
+                        foreach (RoadNode node in nodes)
+                        {
+                            reach = visit(node);
+                        }
                     }
                 }
             }

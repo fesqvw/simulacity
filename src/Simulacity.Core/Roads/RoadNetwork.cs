@@ -377,6 +377,16 @@ public sealed class RoadNetwork
         return node is not null;
     }
 
+    /// <summary>
+    /// The segments that might have a point in a box in plan, in ID order: every one that has, and possibly more.
+    /// </summary>
+    internal IEnumerable<SegmentId> SegmentsIn(double minX, double minY, double maxX, double maxY) =>
+        (_segmentGrid?.Candidates(minX, minY, maxX, maxY) ?? (IEnumerable<SegmentId>)_segments.Keys).OrderBy(id => id.Value);
+
+    /// <summary>Visits nodes outwards from a position (see <see cref="NodeGrid.VisitOutwards"/>).</summary>
+    internal void VisitNodesOutwards(double x, double y, double reach, Func<RoadNode, double> visit) =>
+        _nodeGrid.VisitOutwards(x, y, reach, visit);
+
     /// <summary>Whether the graph has a node with the given ID.</summary>
     public bool ContainsNode(NodeId id) => _nodes.ContainsKey(id);
 
