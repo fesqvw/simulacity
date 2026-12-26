@@ -237,6 +237,7 @@ public sealed class RoadNetwork
 
         List<Piece> roadPieces = PlanPieces(
             start, end, road, roadDistances, InnerCuts(roadCuts, roadLength), newNodes, speedLimit: null);
+        roadPieces.RemoveAll(piece => IsThereAlready(piece, splits));
         CheckBentPieces([.. splits.SelectMany(split => split.Pieces), .. roadPieces], cutsBySegment, splits, checkBentPiece);
 
         // Nothing can be refused from here on.
@@ -255,6 +256,31 @@ public sealed class RoadNetwork
         }
 
         return new RoadAddition(AddPieces(roadPieces), replaced, newNodes);
+    }
+
+    /// <summary>
+    /// Whether a straight piece of the new road would lie exactly on a straight segment that will be
+    /// there anyway, between the same two nodes. That happens where the road crosses a segment at a
+    /// shallow angle just short of its end, and also passes within the snap distance of that end.
+    /// </summary>
+    private bool IsThereAlready(Piece piece, List<(SegmentId Removed, List<Piece> Pieces)> splits)
+    {
+        if (piece.Polyline.Count != 2)
+        {
+            return false;
+        }
+
+        if (splits.Any(split => split.Pieces.Any(other => other.Polyline.Count == 2 && Joins(other.Start, other.End))))
+        {
+            return true;
+        }
+
+        return _segmentsAtNode.TryGetValue(piece.Start, out List<SegmentId>? ids)
+            && ids.Any(id => _geometry[id].Polyline.Count == 2
+                && Joins(_segments[id].Start, _segments[id].End)
+                && !splits.Any(split => split.Removed == id));
+
+        bool Joins(NodeId a, NodeId b) => (a == piece.Start && b == piece.End) || (a == piece.End && b == piece.Start);
     }
 
     private List<RoadSegment> AddPieces(List<Piece> pieces) =>
@@ -633,8 +659,8 @@ public sealed class RoadNetwork
     }
 
     /// <summary>
-    /// The node for a meeting away from any road's end: one the road already uses in that place, or
-    /// else a new one, planned but not yet added. A new node takes the height of the road already there
+    /// The node for a meeting away from any road's end: one the road already uses in that place, one
+    /// with no roads that stands there, or else a new one, planned but not yet added. A new node takes the height of the road already there
     /// (decision 0025), or halfway between the two visits of a road that meets itself.
     /// </summary>
     private NodeId NodeAt(Meeting meeting, List<RoadNode> used, List<RoadNode> newNodes)
@@ -654,6 +680,14 @@ public sealed class RoadNetwork
         }
 
         double height = meeting.Other is null ? (meeting.OnRoad.Z + meeting.OnOther.Z) / 2 : meeting.OnOther.Z;
+
+        // A node with no roads that already stands there becomes the junction, so there aren't two in one place.
+        if (TryFindNode(meeting.OnRoad with { Z = height }, out RoadNode? lone) && _segmentsAtNode[lone.Id].Count == 0)
+        {
+            used.Add(lone);
+            return lone.Id;
+        }
+
         RoadNode planned = PlanNode(meeting.OnRoad with { Z = height }, newNodes);
         used.Add(planned);
         return planned.Id;
