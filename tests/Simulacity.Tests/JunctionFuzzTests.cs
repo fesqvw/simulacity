@@ -1,0 +1,237 @@
+using Simulacity.Core;
+using Simulacity.Core.Agents;
+using Simulacity.Core.Geometry;
+using Simulacity.Core.Land;
+using Simulacity.Core.Roads;
+using Simulacity.Core.Routing;
+using Xunit.Abstractions;
+
+namespace Simulacity.Tests;
+
+/// <summary>
+/// Random networks, limits, signals and traffic: no two vehicles whose paths cross are ever in a junction
+/// in the same step, and every trip ends (decision 0031).
+/// </summary>
+public class JunctionFuzzTests(ITestOutputHelper output)
+{
+    private const double Radius = AgentOptions.DefaultJunctionRadius;
+
+    [Fact]
+    public void Crossing_vehicles_never_share_a_junction_and_every_trip_ends()
+    {
+        int gaveUp = 0, trips = 0, visits = 0, shared = 0;
+        for (int seed = 0; seed < 60; seed++)
+        {
+            var random = new Random(seed);
+            var world = new World(new LandGrid(100, 100, 10));
+            NodeId[] nodes = RandomRoads(world, random);
+            var technique = new AgentTechnique();
+            var vehicles = new List<Agent>();
+            for (int i = 0; i < 80; i++)
+            {
+                Agent agent = technique.AddAgent(world, AgentKind.Vehicle, nodes[random.Next(nodes.Length)], 2 + (random.NextDouble() * 18));
+                technique.Send(world, agent, nodes[random.Next(nodes.Length)]);
+                trips += agent.State == AgentState.Travelling ? 1 : 0;
+                vehicles.Add(agent);
+            }
+
+            for (int tick = 0; tick < 4000 && vehicles.Any(v => v.State == AgentState.Travelling); tick++)
+            {
+                double dt = seed % 3 == 0 ? 0.5 : 1;
+                var before = vehicles.Where(v => v.State == AgentState.Travelling)
+                    .Select(v => (Agent: v, v.Route!, v.StepIndex, v.DistanceOnStep)).ToList();
+
+                technique.Step(world, dt);
+
+                var inJunction = new Dictionary<NodeId, List<(Agent Agent, (SegmentId, bool)? In, (SegmentId, bool)? Out)>>();
+                foreach (var (agent, route, index, distance) in before)
+                {
+                    double moved = agent.CurrentSpeed * dt;
+                    foreach (var (node, at, from, to) in Passes(world.Roads, route, index, distance))
+                    {
+                        bool settingOff = index == 0 && distance == 0 && moved == 0;
+                        if (!settingOff && 0 < at + Radius - 1e-5 && moved > at - Radius + 1e-5)
+                        {
+                            if (!inJunction.TryGetValue(node, out var list))
+                            {
+                                inJunction[node] = list = [];
+                            }
+
+                            visits++;
+                            foreach (var other in list)
+                            {
+                                shared++;
+                                Assert.False(
+                                    Cross(world.Roads, node, (from, to), (other.In, other.Out)),
+                                    $"seed {seed} tick {tick}: {agent.Id} and {other.Agent.Id} cross at {node}");
+                            }
+
+                            list.Add((agent, from, to));
+                        }
+                    }
+                }
+
+                // Send a few of those that have arrived off again for a while, to keep the traffic up.
+                if (tick < 200)
+                {
+                    foreach (Agent agent in vehicles.Where(v => v.State != AgentState.Travelling && random.Next(5) == 0))
+                    {
+                        gaveUp += agent.GaveUp ? 1 : 0;
+                        technique.Send(world, agent, nodes[random.Next(nodes.Length)]);
+                        trips += agent.State == AgentState.Travelling ? 1 : 0;
+                    }
+                }
+            }
+
+            gaveUp += vehicles.Count(v => v.GaveUp);
+            Assert.True(vehicles.All(v => v.State != AgentState.Travelling), $"seed {seed}: still travelling");
+        }
+
+        output.WriteLine($"{trips} trips, {gaveUp} given up, {visits} junction visits, {shared} pairs sharing");
+
+        // The test would be pointless without traffic at junctions, or if giving up were how it got through.
+        Assert.True(visits > 10000 && shared > 500, $"{visits} visits, {shared} shared");
+        Assert.True(gaveUp < trips / 50, $"{gaveUp} of {trips} trips given up");
+    }
+
+    // A jittered grid of nodes joined to some neighbours, with diagonals that cross, stubs a few metres long,
+    // speed limits and signals.
+    private static NodeId[] RandomRoads(World world, Random random)
+    {
+        const int size = 5;
+        var grid = new NodeId[size, size];
+        for (int i = 0; i < size; i++)
+        {
+            for (int j = 0; j < size; j++)
+            {
+                grid[i, j] = world.Roads.AddNode(new Point3(100 + (i * 70) + random.Next(-15, 16), 100 + (j * 70) + random.Next(-15, 16), 0)).Id;
+            }
+        }
+
+        void TryRoad(NodeId from, NodeId to)
+        {
+            try
+            {
+                world.AddRoad(from, to);
+            }
+            catch (ArgumentException)
+            {
+            }
+        }
+
+        for (int i = 0; i < size; i++)
+        {
+            for (int j = 0; j < size; j++)
+            {
+                if (i + 1 < size && random.Next(8) != 0)
+                {
+                    TryRoad(grid[i, j], grid[i + 1, j]);
+                }
+
+                if (j + 1 < size && random.Next(8) != 0)
+                {
+                    TryRoad(grid[i, j], grid[i, j + 1]);
+                }
+
+                if (i + 1 < size && j + 1 < size && random.Next(5) == 0)
+                {
+                    TryRoad(grid[i, j], grid[i + 1, j + 1]);
+                }
+
+                if (random.Next(6) == 0)
+                {
+                    Point3 at = world.Roads.GetNode(grid[i, j]).Position;
+                    TryRoad(grid[i, j], world.Roads.AddNode(new Point3(at.X + random.Next(2, 12), at.Y - random.Next(2, 12), 0)).Id);
+                }
+            }
+        }
+
+        foreach (RoadSegment segment in world.Roads.Segments.OrderBy(s => s.Id.Value).ToList())
+        {
+            if (random.Next(3) == 0)
+            {
+                world.Roads.SetSpeedLimit(segment.Id, 3 + (random.NextDouble() * 20));
+            }
+        }
+
+        NodeId[] nodes = [.. world.Roads.Nodes.Select(n => n.Id).Where(n => world.Roads.SegmentsAt(n).Count > 0).OrderBy(n => n.Value)];
+        foreach (NodeId node in nodes)
+        {
+            if (world.Roads.SegmentsAt(node).Count >= 3 && random.Next(4) == 0)
+            {
+                world.Roads.SetSignal(node, new TrafficSignal(5 + random.Next(20)));
+            }
+        }
+
+        return nodes;
+    }
+
+    // Every junction on a route from the step a vehicle was on, how far ahead of it, and the arms it uses.
+    private static IEnumerable<(NodeId Node, double At, (SegmentId, bool)? In, (SegmentId, bool)? Out)> Passes(
+        RoadNetwork roads, Route route, int index, double distance)
+    {
+        bool Junction(NodeId node) => roads.SegmentsAt(node).Count >= 3;
+
+        if (index == 0 && distance < Radius && Junction(route.Steps[0].From))
+        {
+            yield return (route.Steps[0].From, -distance, null, (route.Steps[0].Segment, route.Steps[0].Forward));
+        }
+
+        double at = -distance;
+        for (int i = 0; i < route.Steps.Count; i++)
+        {
+            RouteStep step = route.Steps[i];
+            if (i < index)
+            {
+                continue;
+            }
+
+            at += step.Length;
+            if (Junction(step.To))
+            {
+                (SegmentId, bool)? next = i + 1 < route.Steps.Count ? (route.Steps[i + 1].Segment, route.Steps[i + 1].Forward) : null;
+                yield return (step.To, at, (step.Segment, !step.Forward), next);
+            }
+        }
+
+        // The junction it has just left.
+        if (index > 0 && distance < Radius && Junction(route.Steps[index].From))
+        {
+            RouteStep last = route.Steps[index - 1];
+            yield return (route.Steps[index].From, -distance, (last.Segment, !last.Forward), (route.Steps[index].Segment, route.Steps[index].Forward));
+        }
+    }
+
+    // Whether two paths through a node meet, worked out from where the lanes are: traffic keeps to the right,
+    // so round the node each arm has its way out just clockwise of it and its way in just the other side.
+    private static bool Cross(
+        RoadNetwork roads, NodeId node, ((SegmentId Segment, bool AtStart)? In, (SegmentId Segment, bool AtStart)? Out) a,
+        ((SegmentId Segment, bool AtStart)? In, (SegmentId Segment, bool AtStart)? Out) b)
+    {
+        if (a.In == b.In)
+        {
+            return false;
+        }
+
+        if (a.In is null || a.Out is null || b.In is null || b.Out is null || a.In == a.Out || b.In == b.Out || a.Out == b.Out)
+        {
+            return true;
+        }
+
+        (double X, double Y) Point((SegmentId Segment, bool AtStart) arm, double side)
+        {
+            IReadOnlyList<Point3> points = roads.PolylineOf(arm.Segment);
+            Point3 from = roads.GetNode(node).Position, to = arm.AtStart ? points[1] : points[^2];
+            double angle = Math.Atan2(to.Y - from.Y, to.X - from.X) + side;
+            return (Math.Cos(angle), Math.Sin(angle));
+        }
+
+        var p = Point(a.In.Value, 0.002);
+        var q = Point(a.Out.Value, -0.002);
+        var r = Point(b.In.Value, 0.002);
+        var s = Point(b.Out.Value, -0.002);
+        static double Side((double X, double Y) from, (double X, double Y) to, (double X, double Y) point) =>
+            ((to.X - from.X) * (point.Y - from.Y)) - ((to.Y - from.Y) * (point.X - from.X));
+        return Side(p, q, r) * Side(p, q, s) < 0 && Side(r, s, p) * Side(r, s, q) < 0;
+    }
+}

@@ -35,6 +35,7 @@ public sealed class RoadNetwork
     private readonly Dictionary<NodeId, List<SegmentId>> _segmentsAtNode = [];
     private readonly Dictionary<SegmentId, SegmentGeometry> _geometry = [];
     private readonly Dictionary<SegmentId, SplitPiece[]> _splits = [];
+    private readonly Dictionary<NodeId, TrafficSignal> _signals = [];
     private readonly NodeGrid _nodeGrid = new();
     private readonly SegmentGrid? _segmentGrid;
     private int _nextNodeId = 1;
@@ -414,6 +415,7 @@ public sealed class RoadNetwork
         _segmentsAtNode.Remove(id);
         _nodeGrid.Remove(_nodes[id]);
         _nodes.Remove(id);
+        _signals.Remove(id);
         Version++;
         return true;
     }
@@ -500,6 +502,33 @@ public sealed class RoadNetwork
     {
         SpeedLimits.RequireSpeed(freeFlowSpeed, nameof(freeFlowSpeed));
         return SpeedLimitOf(id) is { } limit ? Math.Min(freeFlowSpeed, limit) : freeFlowSpeed;
+    }
+
+    /// <summary>The traffic signals on a node, or <see langword="null"/> if there are none.</summary>
+    public TrafficSignal? SignalAt(NodeId id) => _signals.GetValueOrDefault(id);
+
+    /// <summary>
+    /// Puts traffic signals on a node, or with <see langword="null"/> takes them away. They only work while
+    /// the node is a junction (<see cref="Junction.MinArms"/> road ends or more).
+    /// </summary>
+    /// <exception cref="KeyNotFoundException">There is no such node.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The green time is out of range.</exception>
+    public void SetSignal(NodeId id, TrafficSignal? signal)
+    {
+        GetNode(id);
+        if (signal is null)
+        {
+            _signals.Remove(id);
+            return;
+        }
+
+        if (!(signal.GreenSeconds >= TrafficSignal.MinGreenSeconds && signal.GreenSeconds <= TrafficSignal.MaxGreenSeconds))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(signal), $"The green time must be from {TrafficSignal.MinGreenSeconds} to {TrafficSignal.MaxGreenSeconds} seconds.");
+        }
+
+        _signals[id] = signal;
     }
 
     /// <summary>

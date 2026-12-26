@@ -133,6 +133,7 @@ public class AgentReplanTests
         var (a, b, c, straight, detour) = Fork();
         var technique = new AgentTechnique();
         Agent stalled = Vehicle(technique, _world, b, c, speed: 0);
+        stalled.DistanceOnStep = 5; // On the road just past the junction.
         Agent vehicle = Vehicle(technique, _world, a, c);
 
         Step(technique, _world, 42);

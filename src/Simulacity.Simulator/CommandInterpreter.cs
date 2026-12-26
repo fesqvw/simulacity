@@ -41,7 +41,7 @@ public sealed class CommandInterpreter(
     /// <summary>Every command, leaving out the aliases <c>?</c> and <c>exit</c>. Only these are run, and each is in <see cref="HelpText"/>.</summary>
     public static IReadOnlyList<string> CommandNames { get; } =
     [
-        "step", "run", "status", "new", "load", "node", "road", "limit", "remove", "roads", "building", "remove-building",
+        "step", "run", "status", "new", "load", "node", "road", "limit", "signals", "remove", "roads", "building", "remove-building",
         "buildings", "agent", "remove-agent", "agents", "send", "commuters", "land", "height", "hill", "help", "quit",
     ];
 
@@ -66,6 +66,8 @@ public sealed class CommandInterpreter(
                                        there or add one. It joins roads it crosses at the same height.
                                        With limit=, vehicles are held to that speed on it
           limit <segment> <km/h|none>  set, or with none clear, a road segment's speed limit for vehicles
+          signals <node> [<s>|off]     put traffic signals on a junction, green for s seconds
+                                       at a time (default 20, 5 to 45), or take them off
           remove <segment>             remove a road segment (its nodes stay)
           roads                        list the road nodes and segments, with their speed limits
           building <type> <x> <y>      add a residential, commercial or industrial building
@@ -96,6 +98,8 @@ public sealed class CommandInterpreter(
         A building takes one cell of dry ground, and no road can run through it at ground level.
         A speed limit holds vehicles back, not people on foot, and splitting a road keeps it on both pieces.
         Agents move along roads, one second of simulated time per step. Vehicles queue behind each other and people pass through each other.
+        At a junction (three or more roads), vehicles whose paths cross take turns and keep to the right. Without
+        signals the faster road goes first, then the one that carries straight on, then those not turning left.
         Nodes are written n1, n2…, segments s1, s2…, buildings b1, b2… and agents a1, a2… (the letter is optional).
         An agent command can name a node by its position instead, as x,y[,z], where a node already is.
         'run' only works when typed, not in a map script. Map scripts shouldn't 'step' either, so the city starts at tick 0.
@@ -209,6 +213,7 @@ public sealed class CommandInterpreter(
             "node" => AddNode(arguments),
             "road" => AddRoad(arguments),
             "limit" => SetLimit(arguments),
+            "signals" => SetSignals(arguments),
             "remove" => RemoveRoad(arguments),
             "roads" => Ok(ListRoads()),
             "building" => AddBuilding(arguments),
@@ -644,6 +649,61 @@ public sealed class CommandInterpreter(
             changed: true);
     }
 
+    private Outcome SetSignals(string[] arguments)
+    {
+        string usage = $"Usage: signals <node> [<green seconds>|off], with {Format(TrafficSignal.MinGreenSeconds)} to "
+            + $"{Format(TrafficSignal.MaxGreenSeconds)} seconds of green, such as signals n3 20.";
+        if (arguments.Length is < 1 or > 2)
+        {
+            return Fail(usage);
+        }
+
+        TrafficSignal? signal = new(TrafficSignal.DefaultGreenSeconds);
+        if (arguments.Length == 2)
+        {
+            if (arguments[1].Equals("off", StringComparison.OrdinalIgnoreCase))
+            {
+                signal = null;
+            }
+            else if (TryParseNumber(arguments[1], out double green)
+                && green is >= TrafficSignal.MinGreenSeconds and <= TrafficSignal.MaxGreenSeconds)
+            {
+                signal = new TrafficSignal(green);
+            }
+            else
+            {
+                return Fail(usage);
+            }
+        }
+
+        if (FindNode(arguments[0], out NodeId node) is { } failure)
+        {
+            return failure;
+        }
+
+        if (World.Roads.SignalAt(node) == signal)
+        {
+            return Ok(signal is null ? $"Node {node} has no signals." : $"Node {node} already has those signals.");
+        }
+
+        if (signal is null)
+        {
+            World.Roads.SetSignal(node, null);
+            return Ok($"Took the signals off node {node}.", changed: true);
+        }
+
+        if (Junction.At(World.Roads, node) is not { } junction)
+        {
+            return Fail($"Node {node} isn't a junction: signals need at least {Junction.MinArms} roads to meet there.");
+        }
+
+        World.Roads.SetSignal(node, signal);
+        return Ok(
+            $"Put signals on node {node}: {junction.PhaseCount} {(junction.PhaseCount == 1 ? "phase" : "phases")}, "
+            + $"each green for {Format(signal.GreenSeconds)} s with {Format(TrafficSignal.AllRedSeconds)} s all red between.",
+            changed: true);
+    }
+
     /// <summary>Parses a speed limit in km/h into metres per second.</summary>
     private static bool TryParseSpeedLimit(string text, out double metresPerSecond)
     {
@@ -671,7 +731,8 @@ public sealed class CommandInterpreter(
         text.Append(CultureInfo.InvariantCulture, $"Nodes ({roads.Nodes.Count}):");
         foreach (RoadNode node in roads.Nodes.OrderBy(node => node.Id.Value))
         {
-            text.AppendLine().Append(CultureInfo.InvariantCulture, $"  {node.Id} at {FormatPoint(node.Position)}");
+            string signals = roads.SignalAt(node.Id) is { } signal ? $", signals ({Format(signal.GreenSeconds)} s green)" : string.Empty;
+            text.AppendLine().Append(CultureInfo.InvariantCulture, $"  {node.Id} at {FormatPoint(node.Position)}{signals}");
         }
 
         text.AppendLine().Append(CultureInfo.InvariantCulture, $"Roads ({roads.Segments.Count}):");

@@ -37,6 +37,8 @@ public class VehicleMovementTests
     }
 
     // How far a vehicle still has to the junction, negative once it is past.
+    private const double Radius = AgentOptions.DefaultJunctionRadius;
+
     private static double ToJunction(Agent agent) => agent.StepIndex == 0 ? 100 - agent.DistanceOnStep : -agent.DistanceOnStep;
 
     [Theory]
@@ -80,7 +82,7 @@ public class VehicleMovementTests
     }
 
     [Fact]
-    public void A_merging_vehicle_queues_behind_the_nearer_one_and_follows_it_in()
+    public void A_merging_vehicle_waits_for_the_one_in_the_junction_and_follows_it_in()
     {
         var (w, n, _, e) = Junction();
         Agent slow = Drive(w, e, 0.5, at: 98.5);
@@ -89,7 +91,9 @@ public class VehicleMovementTests
         for (int tick = 0; tick < 40; tick++)
         {
             _technique.Step(_world, 1);
-            Assert.True(ToJunction(fast) - ToJunction(slow) >= Spacing - 1e-6);
+            bool slowInJunction = Math.Abs(ToJunction(slow)) < Radius;
+            Assert.False(slowInJunction && Math.Abs(ToJunction(fast)) < Radius - 1e-6);
+            Assert.True(fast.StepIndex == 0 || ToJunction(fast) - ToJunction(slow) >= Spacing - 1e-6);
         }
 
         Assert.Equal(1, slow.StepIndex);
@@ -100,7 +104,7 @@ public class VehicleMovementTests
     public void A_merging_vehicle_that_can_get_well_clear_goes_past_the_waiting_one()
     {
         var (w, n, _, e) = Junction();
-        Agent slow = Drive(w, e, 0.5, at: 98.5);
+        Agent slow = Drive(w, e, 0.5, at: 95);
         Agent fast = Drive(n, e, 20, at: 90);
 
         _technique.Step(_world, 1);

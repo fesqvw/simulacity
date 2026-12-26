@@ -18,7 +18,7 @@ public static class SnapshotBuilder
     {
         ArgumentNullException.ThrowIfNull(simulation);
 
-        return new SimulationSnapshot(simulation.Tick, From(simulation.World.Land), From(simulation.World))
+        return new SimulationSnapshot(simulation.Tick, From(simulation.World.Land), From(simulation.World, simulation.ElapsedSeconds))
         {
             Buildings = [.. simulation.World.Buildings.All.OrderBy(building => building.Id.Value).Select(ToBuilding)],
             Agents = [.. simulation.Agents.OrderBy(agent => agent.Id.Value).Select(ToAgent)],
@@ -93,14 +93,17 @@ public static class SnapshotBuilder
         return new LandSnapshot(land.Width, land.Height, land.CellSize, cells, elevations);
     }
 
-    private static RoadsSnapshot From(World world)
+    private static RoadsSnapshot From(World world, double seconds)
     {
         RoadNetwork roads = world.Roads;
         RoadNodeSnapshot[] nodes =
         [
             .. roads.Nodes
                 .OrderBy(node => node.Id.Value)
-                .Select(node => new RoadNodeSnapshot(node.Id.Value, ToPosition(node.Position))),
+                .Select(node => new RoadNodeSnapshot(node.Id.Value, ToPosition(node.Position))
+                {
+                    Signals = SignalsAt(roads, node.Id, seconds),
+                }),
         ];
 
         RoadSegmentSnapshot[] segments =
@@ -120,6 +123,12 @@ public static class SnapshotBuilder
 
         return new RoadsSnapshot(nodes, segments);
     }
+
+    // The lights as they will be for the next step, which is the one that starts now.
+    private static SignalArmSnapshot[]? SignalsAt(RoadNetwork roads, NodeId node, double seconds) =>
+        roads.SignalAt(node) is { } signal && Junction.At(roads, node) is { } junction
+            ? [.. junction.Arms.Select(arm => new SignalArmSnapshot(arm.Segment.Value, arm.AtStart, junction.IsGreen(arm, signal, seconds)))]
+            : null;
 
     private static RoadStretchSnapshot ToStretch(RoadStretch stretch) =>
         new(

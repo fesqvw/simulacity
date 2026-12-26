@@ -120,6 +120,18 @@ public static class MapView
     /// <summary>The character for a road node.</summary>
     public const char Node = 'o';
 
+    /// <summary>The character for a road node with traffic signals (decision 0031).</summary>
+    public const char SignalNode = 'S';
+
+    /// <summary>The character on a road coming into a signalled junction whose light is green.</summary>
+    public const char GreenLight = 'g';
+
+    /// <summary>The character on a road coming into a signalled junction whose light is red.</summary>
+    public const char RedLight = 'x';
+
+    /// <summary>How far from the node a light is drawn, in characters.</summary>
+    private const double LightOffset = 1.5;
+
     /// <summary>The character for a residential building.</summary>
     public const char Residential = 'R';
 
@@ -144,6 +156,9 @@ public static class MapView
     /// <summary>The key to the characters, to print under the map. The buildings and the agents have keys of their own, <see cref="BuildingColours.Legend"/> and <see cref="AgentColours.Legend"/>.</summary>
     public const string Legend = ". ground   ~ water   # road   = bridge   : tunnel   o node";
 
+    /// <summary>What is added to the key while the map has traffic signals.</summary>
+    public const string SignalLegend = "   S signals   g green   x red";
+
     /// <summary>The key that replaces <see cref="Legend"/> while speed limits are shown.</summary>
     public const string SpeedLimitLegend =
         "Speed limits: a road's digit is its limit in tens of km/h (3 = 30), + over 90; # = : have none   o node";
@@ -155,9 +170,10 @@ public static class MapView
     private const int BuildingLayer = 3;
     private const int BridgeLayer = 4;
     private const int NodeLayer = 5;
-    private const int PersonLayer = 6;
-    private const int VehicleLayer = 7;
-    private const int HeldUpLayer = 8;
+    private const int LightLayer = 6;
+    private const int PersonLayer = 7;
+    private const int VehicleLayer = 8;
+    private const int HeldUpLayer = 9;
 
     /// <summary>
     /// Draws the whole map, scaled to fit in at most <paramref name="maxColumns"/> by
@@ -224,8 +240,10 @@ public static class MapView
 
         foreach (RoadNodeSnapshot node in snapshot.Roads.Nodes)
         {
-            canvas.Plot(node.Position.X, node.Position.Y, Node, NodeLayer);
+            canvas.Plot(node.Position.X, node.Position.Y, node.Signals is null ? Node : SignalNode, NodeLayer);
         }
+
+        DrawLights(canvas, snapshot, view);
 
         // Agents are on top of everything. Where a person and a vehicle share a character, the vehicle
         // shows, and a held-up vehicle shows over both; of two alike, the one with the higher ID.
@@ -241,6 +259,47 @@ public static class MapView
         }
 
         return canvas.Picture();
+    }
+
+    /// <summary>Puts each light on its road, a little way out from its node.</summary>
+    private static void DrawLights(Canvas canvas, SimulationSnapshot snapshot, MapViewport view)
+    {
+        if (snapshot.Roads.Nodes.All(node => node.Signals is null))
+        {
+            return;
+        }
+
+        Dictionary<int, RoadSegmentSnapshot> segments = snapshot.Roads.Segments.ToDictionary(segment => segment.Id);
+        foreach (SignalArmSnapshot light in snapshot.Roads.Nodes.SelectMany(node => node.Signals ?? []))
+        {
+            if (!segments.TryGetValue(light.Segment, out RoadSegmentSnapshot? segment) || segment.Points.Count < 2)
+            {
+                continue;
+            }
+
+            IReadOnlyList<Position> points = segment.Points;
+            int from = light.AtStart ? 0 : points.Count - 1;
+            int step = light.AtStart ? 1 : -1;
+
+            // Walk out along the road until it is far enough from the node on the screen.
+            for (int i = from + step; i >= 0 && i < points.Count; i += step)
+            {
+                Position a = points[i - step], b = points[i];
+                double columns = (b.X - points[from].X) / view.MetresPerColumn;
+                double rows = (b.Y - points[from].Y) / view.MetresPerRow;
+                double far = Math.Sqrt((columns * columns) + (rows * rows));
+                if (far < LightOffset && i + step >= 0 && i + step < points.Count)
+                {
+                    continue;
+                }
+
+                double pieceColumns = (b.X - a.X) / view.MetresPerColumn, pieceRows = (b.Y - a.Y) / view.MetresPerRow;
+                double piece = Math.Sqrt((pieceColumns * pieceColumns) + (pieceRows * pieceRows));
+                double back = piece > 0 ? Math.Clamp((far - LightOffset) / piece, 0, 1) : 0;
+                canvas.Plot(Lerp(b.X, a.X, back), Lerp(b.Y, a.Y, back), light.IsGreen ? GreenLight : RedLight, LightLayer);
+                break;
+            }
+        }
     }
 
     /// <summary>The ground elevation under a position, interpolated bilinearly between the corners of its cell (decision 0009).</summary>

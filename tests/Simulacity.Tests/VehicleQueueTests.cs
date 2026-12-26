@@ -210,7 +210,7 @@ public class VehicleQueueTests
     }
 
     [Fact]
-    public void Vehicles_merging_into_a_lane_keep_their_spacing_and_the_one_nearer_the_node_goes_first()
+    public void Vehicles_merging_into_a_lane_at_a_junction_go_through_one_after_the_other()
     {
         // Two streets, from the west and the north, meet at c and carry on east as one.
         var world = new World(new LandGrid(60, 60, 10));
@@ -233,16 +233,20 @@ public class VehicleQueueTests
         technique.Step(world, 1);
 
         // The west vehicle was nearer the node (5 m against 6 m) so it went first, though its ID is higher.
+        // The north vehicle's path meets it, so that one waits short of the junction until the next step.
         Assert.Equal(1, fromWest.StepIndex);
-        Assert.Equal(1, fromNorth.StepIndex);
         Assert.Equal(9, fromWest.DistanceOnStep, 6);
-        Assert.Equal(9 - Spacing, fromNorth.DistanceOnStep, 6);
+        Assert.Equal(0, fromNorth.StepIndex);
+        Assert.Equal(100 - AgentOptions.DefaultJunctionRadius, fromNorth.DistanceOnStep, 6);
         Assert.True(fromNorth.IsBlocked);
         Assert.False(fromWest.IsBlocked);
+
+        technique.Step(world, 1);
+        Assert.Equal(1, fromNorth.StepIndex);
     }
 
     [Fact]
-    public void Vehicles_merging_the_same_distance_from_the_node_are_ordered_by_id()
+    public void At_a_merge_the_road_that_carries_straight_on_goes_first()
     {
         var world = new World(new LandGrid(60, 60, 10));
         NodeId w = world.Roads.AddNode(new Point3(0, 400, 0)).Id;
@@ -263,8 +267,11 @@ public class VehicleQueueTests
 
         technique.Step(world, 1);
 
-        Assert.True(low.DistanceOnStep > high.DistanceOnStep);
-        Assert.Equal(Spacing, low.DistanceOnStep - high.DistanceOnStep, 6);
+        // The road from the west carries straight on, so it has priority over the side road from the north,
+        // though the vehicle there has the lower ID.
+        Assert.Equal(1, high.StepIndex);
+        Assert.Equal(0, low.StepIndex);
+        Assert.Equal(100 - AgentOptions.DefaultJunctionRadius, low.DistanceOnStep, 6);
     }
 
     [Fact]
@@ -432,11 +439,11 @@ public class VehicleQueueTests
         Assert.Equal(AgentState.Travelling, follower.State);
 
         var checker = new SpacingChecker(Spacing);
-        checker.Observe([leader, follower]);
+        checker.Observe([leader, follower], _world.Roads);
         for (int i = 0; i < 80; i++)
         {
             Step();
-            checker.Observe([leader, follower]);
+            checker.Observe([leader, follower], _world.Roads);
         }
 
         Assert.Equal(AgentState.Arrived, leader.State);
@@ -491,11 +498,11 @@ public class VehicleQueueTests
 
         technique.Step(world, 0);
         var checker = new SpacingChecker(Spacing);
-        checker.Observe(cars);
+        checker.Observe(cars, world.Roads);
         for (int tick = 0; tick < 150; tick++)
         {
             technique.Step(world, 1);
-            checker.Observe(cars);
+            checker.Observe(cars, world.Roads);
         }
 
         Assert.All(cars, car => Assert.True(car.State is AgentState.Travelling or AgentState.Arrived));
@@ -571,12 +578,12 @@ public class VehicleQueueTests
         }
 
         var checker = new SpacingChecker(Spacing);
-        checker.Observe(vehicles);
+        checker.Observe(vehicles, world.Roads);
         int blockedTicks = 0;
         for (int tick = 0; tick < 500; tick++)
         {
             technique.Step(world, 1);
-            checker.Observe(vehicles);
+            checker.Observe(vehicles, world.Roads);
             blockedTicks += vehicles.Count(vehicle => vehicle.IsBlocked);
             foreach (Agent vehicle in vehicles)
             {
@@ -630,11 +637,11 @@ public class VehicleQueueTests
 
         // The spacing holds for the next 20 steps too (what started too close may not get closer).
         var checker = new SpacingChecker(Spacing);
-        checker.Observe(vehicles);
+        checker.Observe(vehicles, world.Roads);
         for (int tick = 0; tick < 20; tick++)
         {
             technique.Step(world, 1);
-            checker.Observe(vehicles);
+            checker.Observe(vehicles, world.Roads);
         }
     }
 
@@ -704,9 +711,12 @@ public class VehicleQueueTests
         private Dictionary<(int Leader, int Follower), double> _previous = [];
         private HashSet<int> _travelling = [];
 
-        public void Observe(IEnumerable<Agent> agents)
+        public void Observe(IEnumerable<Agent> agents, RoadNetwork roads)
         {
-            List<Agent> travelling = [.. agents.Where(agent => agent.Kind == AgentKind.Vehicle && agent.State == AgentState.Travelling)];
+            List<Agent> travelling =
+            [
+                .. agents.Where(agent => agent.Kind == AgentKind.Vehicle && agent.State == AgentState.Travelling && TrafficChecks.IsOnTheRoad(roads, agent)),
+            ];
             var current = new Dictionary<(int, int), double>();
             foreach (var lane in travelling.GroupBy(agent =>
             {
