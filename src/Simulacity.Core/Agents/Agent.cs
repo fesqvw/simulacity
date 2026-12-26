@@ -27,6 +27,9 @@ public enum AgentState
     Arrived,
 }
 
+/// <summary>A junction a vehicle has taken: which way it goes through, and how far it has to go to be clear of it.</summary>
+internal record struct JunctionHold(NodeId Node, Movement Movement, double MetresLeft);
+
 /// <summary>
 /// A person or a vehicle moving through the road network (decision 0017). The agent's own state
 /// lives here; <see cref="AgentTechnique"/> changes it.
@@ -105,6 +108,18 @@ public sealed class Agent
 
     /// <summary>Whether, in the last step, what held it up was not in its own lane, so another way might help.</summary>
     internal bool HeldFromAhead { get; set; }
+
+    /// <summary>
+    /// The junctions the vehicle has taken and not yet got clear of (decision 0031). While it holds one, no
+    /// vehicle crossing its path may take it.
+    /// </summary>
+    internal List<JunctionHold> Holds { get; } = [];
+
+    /// <summary>
+    /// How long, in seconds, the vehicle has been kept from taking a junction it could reach, not counting red
+    /// lights. Zero once it takes one (decision 0031).
+    /// </summary>
+    internal double JunctionWaitSeconds { get; set; }
 
     /// <summary>
     /// Whether the agent stopped because it stood in a jam too long (decision 0028). It is then

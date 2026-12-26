@@ -169,3 +169,11 @@ remove-agent a11
 ## Time of day and speed limits on screen (decision 0029)
 # Nothing to add to the map: with commuters on, the renderer's info line shows the day and time, and L draws
 # every road that has a speed limit with its limit in tens of km/h.
+
+## Junctions and traffic signals (decision 0031)
+# Vehicles whose paths cross at a junction take turns. Without signals the faster road goes first, then the one that
+# carries straight on, then whoever isn't turning left. These two downtown crossings have signals: the arms opposite
+# each other are green together, for 20 s and 15 s at a time, with every arm red for 2 s in between. The renderer
+# draws a signalled node as S, with g or x on each road into it.
+signals 300,200
+signals 300,300 15

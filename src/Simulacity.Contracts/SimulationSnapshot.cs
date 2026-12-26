@@ -15,7 +15,8 @@ namespace Simulacity.Contracts;
 /// were added after the first snapshots. They aren't constructor parameters, so code and data from before
 /// them still work: a snapshot without buildings or agents has none, and one without a tick length has ticks of 1 s.
 /// The same goes for <see cref="Clock"/>, <see cref="RoadSegmentSnapshot.SpeedLimit"/>,
-/// <see cref="AgentSnapshot.CurrentSpeed"/> and <see cref="AgentSnapshot.IsBlocked"/> (decision 0029).
+/// <see cref="AgentSnapshot.CurrentSpeed"/> and <see cref="AgentSnapshot.IsBlocked"/> (decision 0029), and for
+/// <see cref="RoadNodeSnapshot.Signals"/> (decision 0031).
 /// </remarks>
 public sealed record SimulationSnapshot(long Tick, LandSnapshot Land, RoadsSnapshot Roads)
 {
@@ -89,7 +90,20 @@ public sealed record LandSnapshot(
 public sealed record RoadsSnapshot(IReadOnlyList<RoadNodeSnapshot> Nodes, IReadOnlyList<RoadSegmentSnapshot> Segments);
 
 /// <summary>A road node: an intersection or a dead end.</summary>
-public sealed record RoadNodeSnapshot(int Id, Position Position);
+public sealed record RoadNodeSnapshot(int Id, Position Position)
+{
+    /// <summary>
+    /// The lights of the traffic signals here, one for each road end that meets the node, or null if there are
+    /// no signals (decision 0031).
+    /// </summary>
+    public IReadOnlyList<SignalArmSnapshot>? Signals { get; init; }
+}
+
+/// <summary>The light for traffic coming into a signalled junction from one road.</summary>
+/// <param name="Segment">The ID of the road segment.</param>
+/// <param name="AtStart">Whether the junction is at the segment's start node rather than its end node.</param>
+/// <param name="IsGreen">Whether the light is green; otherwise it is red.</param>
+public sealed record SignalArmSnapshot(int Segment, bool AtStart, bool IsGreen);
 
 /// <summary>A road segment between two nodes.</summary>
 /// <param name="Id">The segment's ID.</param>

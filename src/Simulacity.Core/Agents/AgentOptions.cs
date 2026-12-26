@@ -17,6 +17,25 @@ public sealed class AgentOptions
     /// <summary>The default time a vehicle stands still in traffic before it gives up, in seconds.</summary>
     public const double DefaultGiveUpAfterSeconds = 120;
 
+    /// <summary>The default distance from a junction's node within which a vehicle is in the junction, in metres.</summary>
+    public const double DefaultJunctionRadius = 4;
+
+    /// <summary>The default time a vehicle gives way at a junction before it goes before those with priority, in seconds.</summary>
+    public const double DefaultJunctionPatienceSeconds = 10;
+
+    /// <summary>
+    /// A vehicle closer than this to a junction's node, measured along the road, is in the junction, and waiting
+    /// vehicles stop this far short of it (decision 0031). Above zero.
+    /// </summary>
+    public double JunctionRadius { get; init; } = DefaultJunctionRadius;
+
+    /// <summary>
+    /// How long a vehicle is kept out of a junction by others before it goes before them whatever its
+    /// priority, longest waiting first, so that a side road isn't shut out for good (decision 0031). Zero or
+    /// more; <see cref="double.PositiveInfinity"/> never does.
+    /// </summary>
+    public double JunctionPatienceSeconds { get; init; } = DefaultJunctionPatienceSeconds;
+
     /// <summary>
     /// How long a vehicle held up by traffic on the road ahead stands still before it looks for a way
     /// round, and again after each further such time (decision 0028). Above zero;
@@ -57,6 +76,16 @@ public sealed class AgentOptions
         if (!double.IsFinite(MinimumGap) || MinimumGap < 0)
         {
             throw new ArgumentOutOfRangeException(nameof(MinimumGap), "The gap must be a finite number of metres, zero or more.");
+        }
+
+        if (!double.IsFinite(JunctionRadius) || JunctionRadius <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(JunctionRadius), "The radius must be a finite number of metres above zero.");
+        }
+
+        if (!(JunctionPatienceSeconds >= 0))
+        {
+            throw new ArgumentOutOfRangeException(nameof(JunctionPatienceSeconds), "The time must be a number of seconds, zero or more.");
         }
 
         if (!(RerouteAfterSeconds > 0))

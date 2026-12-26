@@ -143,11 +143,9 @@ public class AgentReviewProbeTests(ITestOutputHelper output)
 
         technique.Step(world, 1);
 
-        // fast can't get 5.5 m past the node this tick, so it waits, the spacing farther from the node than slow.
+        // slow is in the junction, so fast waits short of it (decision 0031).
         Assert.Equal(0, fast.StepIndex);
-        double gap = (100 - fast.DistanceOnStep) - (100 - slow.DistanceOnStep);
-        output.WriteLine($"gap {gap}");
-        Assert.True(gap >= Spacing - 1e-6, $"gap {gap}");
+        Assert.Equal(100 - AgentOptions.DefaultJunctionRadius, fast.DistanceOnStep, 6);
         Assert.True(fast.IsBlocked);
     }
 
@@ -218,12 +216,12 @@ public class AgentReviewProbeTests(ITestOutputHelper output)
             }
 
             var checker = new Checker(Spacing);
-            checker.Observe(vehicles, seed, 0);
+            checker.Observe(world.Roads, vehicles, seed, 0);
             for (int tick = 1; tick <= 300; tick++)
             {
                 double dt = random.Next(4) switch { 0 => 0.1, 1 => 0.5, 2 => 1, _ => 3 };
                 technique.Step(world, dt);
-                checker.Observe(vehicles, seed, tick);
+                checker.Observe(world.Roads, vehicles, seed, tick);
                 foreach (Agent v in vehicles.Where(v => v.State != AgentState.Travelling))
                 {
                     int from = Array.IndexOf(nodes, v.Node ?? nodes[0]);
@@ -307,13 +305,13 @@ public class AgentReviewProbeTests(ITestOutputHelper output)
             }
 
             var checker = new Checker(Spacing, output);
-            checker.Observe(vehicles, 1000 + seed, 0);
+            checker.Observe(world.Roads, vehicles, 1000 + seed, 0);
             var lastProgress = new Dictionary<int, (Route Route, double Progress)>();
             for (int tick = 1; tick <= 300; tick++)
             {
                 double dt = random.Next(4) switch { 0 => 0.1, 1 => 0.5, 2 => 1, _ => 3 };
                 technique.Step(world, dt);
-                checker.Observe(vehicles, 1000 + seed, tick);
+                checker.Observe(world.Roads, vehicles, 1000 + seed, tick);
                 foreach (Agent v in vehicles.Where(v => v.State == AgentState.Travelling))
                 {
                     if (lastProgress.TryGetValue(v.Id.Value, out var before) && ReferenceEquals(before.Route, v.Route))
@@ -362,9 +360,9 @@ public class AgentReviewProbeTests(ITestOutputHelper output)
         private Dictionary<int, (Route Route, int Step, double At)> _previous = [];
         public int Exempt;
 
-        public void Observe(List<Agent> agents, int seed, int tick)
+        public void Observe(RoadNetwork roads, List<Agent> agents, int seed, int tick)
         {
-            List<Agent> travelling = [.. agents.Where(a => a.State == AgentState.Travelling)];
+            List<Agent> travelling = [.. agents.Where(a => a.State == AgentState.Travelling && TrafficChecks.IsOnTheRoad(roads, a))];
             var lanes = travelling.GroupBy(a => (a.Route!.Steps[a.StepIndex].Segment.Value, a.Route.Steps[a.StepIndex].Forward)).ToDictionary(g => g.Key, g => g.ToList());
             foreach (Agent b in travelling)
             {
