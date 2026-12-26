@@ -28,7 +28,7 @@
 - [x] Handle a road that crosses itself, and decide whether two nodes in the same place should be merged: they aren't merged, the road is refused (0016)
 - [x] Make the simulator's `node` command refuse to add a node where one already is (0016)
 - [x] Render the map: land, roads, bridges, tunnels and nodes, top-down and scaled to fit the console (`MapView`)
-- [ ] Fix the bugs confirmed in the 2026-12-21 review, A1-A3, R1-R4, C1-C4, S1-S6, starting with A1, R1, R2 and S1 ([review](reviews/2026-12-21-code-review.md)). Remove the `Skip` from each repro test as its bug is fixed
+- [x] Fix the bugs confirmed in the 2026-12-21 review ([review](reviews/2026-12-21-code-review.md), decisions [0024](decisions/0024-vehicle-order-and-merging.md)-[0027](decisions/0027-input-and-snapshot-limits.md))
 - [ ] Decide which simplifications from the review to apply (the review lists them with risks)
 
 ## Later
@@ -42,7 +42,7 @@
 - [x] Routing and agents in Core: shortest-path routes, agents moving along routes, fixed 1 s tick ([0017](decisions/0017-routing-and-agents.md))
 - [x] Show agents: in the snapshot, with `agent`, `agents`, `send`, `step` and `run` commands, drawn by the renderer ([0019](decisions/0019-agents-in-snapshot-and-commands.md))
 - [x] Commuters: residents are assigned to jobs and travel between home and work on a daily schedule, with a `commuters` command, on in the starting map ([0020](decisions/0020-commuters.md))
-- [ ] Optimal home-to-job assignment (min-cost flow), a world change counter instead of the per-tick fingerprint, and a spatial index for access nodes (0020)
+- [ ] Optimal home-to-job assignment (min-cost flow) and a spatial index for access nodes (0020)
 - [ ] Show only travelling agents and the time of day in the renderer, and mark homes and workplaces busy or empty (0020)
 - [ ] Shopping, school and other trip purposes, and population growth tied to housing and jobs (0020)
 - [x] Vehicles queue behind each other and keep a minimum spacing; people don't block ([0021](decisions/0021-vehicle-collision-and-queueing.md))

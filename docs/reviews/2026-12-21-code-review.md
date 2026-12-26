@@ -6,6 +6,8 @@ Every confirmed bug below was found with a failing repro. The three simulator bu
 
 ## Confirmed bugs
 
+**All fixed since** (decisions [0024](../decisions/0024-vehicle-order-and-merging.md)-[0027](../decisions/0027-input-and-snapshot-limits.md)), and the repro tests are no longer skipped. The rest of this section describes the code as reviewed.
+
 ### Vehicles (`AgentTechnique`), repros in `AgentReviewProbeTests.cs`
 
 | # | Bug | Severity |

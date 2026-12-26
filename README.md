@@ -99,7 +99,7 @@ People and vehicles are agents that move along the roads. `agent person 100,100`
 
 Residents can commute: `commuters on` sends the residents of the homes to jobs in the shops and factories by the shortest road route, and back again, once a day. A day lasts 24 simulated minutes and starts at 06:00, so the first commuters set off after about 60 steps. `commuters` shows how many residents are employed, how many jobs are vacant and how many commuter groups are on the road, and `commuters off` stops it. Commuters are agents that exist only while they travel, so they appear on the map as vehicles (`v`) on their way. The starting map turns them on ([decision 0020](docs/decisions/0020-commuters.md)).
 
-The terrain can be shaped with `height` (one corner, or a rectangle of corners) and `hill`. `load <file>` runs a map script, `new <width> <height>` starts an empty map, and `help` lists every command.
+The terrain can be shaped with `height` (one corner, or a rectangle of corners) and `hill`. `load <file>` runs a map script (`#` starts a comment at the start of a line or after a space), `new <width> <height>` starts an empty map of up to a million cells ([decision 0027](docs/decisions/0027-input-and-snapshot-limits.md)), and `help` lists every command.
 
 ## Project layout
 

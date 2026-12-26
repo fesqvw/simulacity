@@ -38,3 +38,7 @@ Don't edit an accepted decision to change it. Write a new record and set the old
 | [0021](0021-vehicle-collision-and-queueing.md) | Vehicles queue behind each other and keep a minimum spacing | Accepted |
 | [0022](0022-speed-limits.md) | Speed limits on road segments, and routing by travel time | Accepted |
 | [0023](0023-agents-use-speed-limits.md) | Vehicles obey speed limits and route by travel time | Accepted |
+| [0024](0024-vehicle-order-and-merging.md) | Vehicles move after those they follow, and give way where lanes merge | Accepted |
+| [0025](0025-junction-heights-and-overlaps.md) | A junction takes the existing road's height, and near-parallel roads count as overlapping | Accepted |
+| [0026](0026-commuters-follow-the-world.md) | Commuters follow every world change and keep hold of their agents | Accepted |
+| [0027](0027-input-and-snapshot-limits.md) | Limits on command input and snapshot size | Accepted |
