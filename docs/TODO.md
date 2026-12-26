@@ -65,6 +65,8 @@
 - [x] Use the spatial grid for land and height checks on roads (0012, 0016)
 - [x] Bridges and tunnels: only derived from road height against terrain, never stored ([0012](decisions/0012-bridges-and-tunnels-from-height.md))
 - [ ] Bridge clearance and maximum road slope, once building has a cost (0012)
+- [ ] Very shallow crossings near a node can leave centimetre slivers that overlap or meet without a junction: needs node snapping across nearby pieces (0025)
+- [ ] Let Ctrl+C interrupt a long `step`, as it does `run` (0027)
 - [ ] Spline road segments for smooth curves, as a second segment shape alongside polylines ([0009](decisions/0009-3d-world.md))
 - [ ] Connect the simulation core to a Godot project (first check that the Godot version can reference `net10.0` libraries, see 0006)
 - [ ] Import real cities from OpenStreetMap
