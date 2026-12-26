@@ -5,8 +5,8 @@ using Simulacity.Core.Roads;
 namespace Simulacity.Core.Buildings;
 
 /// <summary>
-/// How buildings relate to land and roads (decision 0018). It only reads the road network through
-/// its public members, and stores nothing.
+/// How buildings relate to land and roads (decision 0018). It only reads them, using the road
+/// network's spatial index (decision 0016), and stores nothing.
 /// </summary>
 internal static class BuildingRules
 {
@@ -47,17 +47,56 @@ internal static class BuildingRules
     /// <summary>Finds a road that runs through a cell at ground level.</summary>
     public static bool TryFindRoadThroughCell(LandGrid land, RoadNetwork roads, int x, int y, out SegmentId segment)
     {
-        foreach (RoadSegment candidate in roads.Segments.OrderBy(candidate => candidate.Id.Value))
+        (double west, double south, double east, double north) = Inset(land, x, y);
+        foreach (SegmentId id in roads.SegmentsIn(west, south, east, north))
         {
-            if (RunsThroughCellAtGround(land, roads.PolylineOf(candidate.Id), x, y))
+            if (RunsThroughCellAtGround(land, roads.PolylineOf(id), x, y))
             {
-                segment = candidate.Id;
+                segment = id;
                 return true;
             }
         }
 
         segment = default;
         return false;
+    }
+
+    /// <summary>
+    /// The buildings on the cells a road passes over, in ID order. Only these can be run through, as
+    /// running through a cell means going inside it.
+    /// </summary>
+    public static IEnumerable<Building> BuildingsAlong(LandGrid land, BuildingRegistry buildings, IReadOnlyList<Point3> polyline)
+    {
+        var found = new SortedDictionary<int, Building>();
+        double size = land.CellSize;
+        for (int i = 1; i < polyline.Count; i++)
+        {
+            Point3 a = polyline[i - 1], b = polyline[i];
+            if (a.X > b.X)
+            {
+                (a, b) = (b, a);
+            }
+
+            // Column by column, the rows between where the piece enters the column and where it leaves.
+            int last = (int)Math.Clamp(Math.Floor(b.X / size), -1, land.Width - 1);
+            for (int x = (int)Math.Clamp(Math.Floor(a.X / size), 0, land.Width); x <= last; x++)
+            {
+                double enter = a.X == b.X ? a.Y : YAt(a, b, Math.Max(a.X, x * size));
+                double leave = a.X == b.X ? b.Y : YAt(a, b, Math.Min(b.X, (x + 1) * size));
+                int top = (int)Math.Clamp(Math.Floor(Math.Max(enter, leave) / size), -1, land.Height - 1);
+                for (int y = (int)Math.Clamp(Math.Floor(Math.Min(enter, leave) / size), 0, land.Height); y <= top; y++)
+                {
+                    if (buildings.TryGetAt(x, y, out Building? building))
+                    {
+                        found[building.Id.Value] = building;
+                    }
+                }
+            }
+        }
+
+        return found.Values;
+
+        static double YAt(Point3 a, Point3 b, double x) => a.Y + ((b.Y - a.Y) * ((x - a.X) / (b.X - a.X)));
     }
 
     /// <summary>
@@ -72,20 +111,20 @@ internal static class BuildingRules
         double centreY = (building.Y + 0.5) * land.CellSize;
         NodeId? best = null;
         double bestDistance = double.PositiveInfinity;
-        foreach (RoadNode node in roads.Nodes.OrderBy(node => node.Id.Value))
+        roads.VisitNodesOutwards(centreX, centreY, maxDistance, node =>
         {
             double distance = Math.Sqrt(Square(node.Position.X - centreX) + Square(node.Position.Y - centreY));
-            if (distance > maxDistance
-                || distance >= bestDistance
-                || roads.SegmentsAt(node.Id).Count == 0
-                || RoadProfile.LevelAt(land, node.Position) != RoadLevel.Ground)
+            if (distance <= maxDistance
+                && (distance < bestDistance || (distance == bestDistance && node.Id.Value < best?.Value))
+                && roads.SegmentsAt(node.Id).Count > 0
+                && RoadProfile.LevelAt(land, node.Position) == RoadLevel.Ground)
             {
-                continue;
+                best = node.Id;
+                bestDistance = distance;
             }
 
-            best = node.Id;
-            bestDistance = distance;
-        }
+            return Math.Min(maxDistance, bestDistance);
+        });
 
         return best;
     }

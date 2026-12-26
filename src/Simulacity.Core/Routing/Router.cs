@@ -123,8 +123,7 @@ public static class Router
     /// <summary>
     /// The node nearest to a position in plan (x and y, ignoring height) and no further than
     /// <paramref name="maxDistance"/> metres away, or <see langword="null"/> if there is none. The
-    /// node with the lowest ID wins a tie. The search looks at every node (a spatial index is a
-    /// separate TODO, decision 0011).
+    /// node with the lowest ID wins a tie. The search goes outwards through the node grid (decision 0016).
     /// </summary>
     public static NodeId? FindNearestNode(RoadNetwork roads, Point3 position, double maxDistance = double.PositiveInfinity)
     {
@@ -137,21 +136,18 @@ public static class Router
         NodeId? best = null;
         double bestSquared = double.PositiveInfinity;
         double limitSquared = maxDistance * maxDistance;
-        foreach (RoadNode node in roads.Nodes)
+        roads.VisitNodesOutwards(position.X, position.Y, maxDistance, node =>
         {
             double dx = node.Position.X - position.X, dy = node.Position.Y - position.Y;
             double squared = (dx * dx) + (dy * dy);
-            if (squared > limitSquared)
-            {
-                continue;
-            }
-
-            if (squared < bestSquared || (squared == bestSquared && best is { } current && node.Id.Value < current.Value))
+            if (squared <= limitSquared && (squared < bestSquared || (squared == bestSquared && node.Id.Value < best?.Value)))
             {
                 best = node.Id;
                 bestSquared = squared;
             }
-        }
+
+            return Math.Min(maxDistance, Math.Sqrt(bestSquared));
+        });
 
         return best;
     }
