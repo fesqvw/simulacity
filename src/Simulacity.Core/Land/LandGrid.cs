@@ -56,8 +56,19 @@ public sealed class LandGrid
     public LandType this[int x, int y]
     {
         get => _cells[CellIndex(x, y)];
-        set => _cells[CellIndex(x, y)] = value;
+        set
+        {
+            int index = CellIndex(x, y);
+            if (_cells[index] != value)
+            {
+                _cells[index] = value;
+                Version++;
+            }
+        }
     }
+
+    /// <summary>Goes up every time a cell or a corner elevation changes (see <see cref="World.Version"/>).</summary>
+    internal long Version { get; private set; }
 
     /// <summary>Whether column <paramref name="x"/> and row <paramref name="y"/> are inside the grid.</summary>
     public bool Contains(int x, int y) => x >= 0 && x < Width && y >= 0 && y < Height;
@@ -96,7 +107,11 @@ public sealed class LandGrid
     {
         int index = CornerIndex(i, j);
         RequireFinite(elevation, nameof(elevation));
-        _cornerElevations[index] = elevation;
+        if (_cornerElevations[index] != elevation)
+        {
+            _cornerElevations[index] = elevation;
+            Version++;
+        }
     }
 
     /// <summary>

@@ -19,8 +19,8 @@ namespace Simulacity.Core.Demand;
 /// repeatable.
 /// </para>
 /// <para>
-/// <b>Replanning.</b> The plan is worked out again at the start of each day, and as soon as the
-/// buildings or roads change (a building or road added or removed). Commuters who still fit the plan
+/// <b>Replanning.</b> The plan is worked out again at the start of each day, and on the next tick after
+/// the world changes (<see cref="World.Version"/>: land, terrain, roads or buildings). Commuters who still fit the plan
 /// carry on. The others are retired: they finish the trip they are on, go home and disappear.
 /// </para>
 /// <para>
@@ -30,7 +30,10 @@ namespace Simulacity.Core.Demand;
 /// "Stuck" means the agent stopped because its way was cut. A vehicle waiting in a queue is still
 /// travelling (decision 0021), so it is never stuck, however long it waits.
 /// </para>
-/// The agents belong to this system: don't remove them or send them elsewhere.
+/// <para>
+/// The agents belong to this system: don't remove them. One that is sent elsewhere is sent back on its way
+/// once it stops there (decision 0026).
+/// </para>
 /// </remarks>
 public sealed class CommuterSystem
 {
@@ -43,7 +46,7 @@ public sealed class CommuterSystem
     private readonly HashSet<CommuterId> _gone = [];
     private int _nextId = 1;
     private long _plannedDay;
-    private PlanFingerprint _fingerprint;
+    private long _plannedVersion;
 
     /// <summary>Creates the system and works out the first plan. It starts at <see cref="CommuterOptions.StartHour"/> on day 0.</summary>
     /// <param name="world">The city.</param>
@@ -102,7 +105,7 @@ public sealed class CommuterSystem
     /// part of the new plan stay (and keep their IDs and their place in the day). Groups that don't are
     /// retired, and a retired group still at home is removed at once. Groups the plan has but there
     /// aren't yet are added at home. It is called by itself at the start of each day and when the
-    /// buildings or roads change, so there is rarely a reason to call it.
+    /// world changes, so there is rarely a reason to call it.
     /// </summary>
     public void Replan()
     {
@@ -113,7 +116,7 @@ public sealed class CommuterSystem
     private void Reconcile()
     {
         _plannedDay = Day;
-        _fingerprint = PlanFingerprint.Of(_world);
+        _plannedVersion = _world.Version;
 
         var wanted = new SortedDictionary<(int Home, int Work, int Chunk), int>();
         foreach (CommuteFlow flow in Assignment.Flows)
@@ -168,7 +171,7 @@ public sealed class CommuterSystem
         }
 
         ClockSeconds += deltaSeconds;
-        if (Day != _plannedDay || PlanFingerprint.Of(_world) != _fingerprint)
+        if (Day != _plannedDay || _world.Version != _plannedVersion)
         {
             Replan();
         }
@@ -274,6 +277,7 @@ public sealed class CommuterSystem
         }
 
         commuter.Agent = agent;
+        commuter.Target = target;
         commuter.Leg = toWork ? CommuterLeg.ToWork : CommuterLeg.ToHome;
         commuter.TroubleSince = null;
         if (toWork)
@@ -296,7 +300,7 @@ public sealed class CommuterSystem
                 commuter.TroubleSince = null;
                 break;
 
-            case AgentState.Arrived:
+            case AgentState.Arrived when agent.Node == commuter.Target:
                 _agents.RemoveAgent(agent);
                 commuter.Agent = null;
                 commuter.TroubleSince = null;
@@ -314,20 +318,23 @@ public sealed class CommuterSystem
         }
     }
 
-    /// <summary>The agent stopped on the road: its way was cut. Try its destination again, then home, then give up.</summary>
+    /// <summary>
+    /// The agent stopped short of where it was sent: its way was cut, or someone sent it elsewhere.
+    /// Try its destination again, then home, then give up.
+    /// </summary>
     private void Stuck(Commuter commuter, Agent agent)
     {
         double since = commuter.TroubleSince ??= ClockSeconds;
         if (ClockSeconds >= commuter.RetryAt)
         {
             commuter.RetryAt = ClockSeconds + Options.HourSeconds;
-            if (commuter.Leg == CommuterLeg.ToWork && SendTo(agent, commuter.Work))
+            if (commuter.Leg == CommuterLeg.ToWork && SendTo(commuter, agent, commuter.Work))
             {
                 commuter.TroubleSince = null;
                 return;
             }
 
-            if (SendTo(agent, commuter.Home))
+            if (SendTo(commuter, agent, commuter.Home))
             {
                 commuter.Leg = CommuterLeg.ToHome;
                 commuter.TroubleSince = null;
@@ -353,36 +360,19 @@ public sealed class CommuterSystem
         }
     }
 
-    private bool SendTo(Agent agent, BuildingId building) =>
-        AccessNode(building) is { } node && _agents.Send(_world, agent, node);
+    private bool SendTo(Commuter commuter, Agent agent, BuildingId building)
+    {
+        if (AccessNode(building) is not { } node || !_agents.Send(_world, agent, node))
+        {
+            return false;
+        }
+
+        commuter.Target = node;
+        return true;
+    }
 
     private NodeId? AccessNode(BuildingId building) =>
         _world.Buildings.Contains(building) ? _world.AccessNodeOf(building, Options.AccessDistance) : null;
 
     private static double Fraction(double value) => value - Math.Floor(value);
-
-    /// <summary>What counts as the world having changed, for replanning: which buildings, nodes and segments exist.</summary>
-    private readonly record struct PlanFingerprint(int Buildings, long BuildingIds, int Nodes, long NodeIds, int Segments, long SegmentIds)
-    {
-        public static PlanFingerprint Of(World world)
-        {
-            long buildings = 0, nodes = 0, segments = 0;
-            foreach (Building building in world.Buildings.All)
-            {
-                buildings += building.Id.Value;
-            }
-
-            foreach (RoadNode node in world.Roads.Nodes)
-            {
-                nodes += node.Id.Value;
-            }
-
-            foreach (RoadSegment segment in world.Roads.Segments)
-            {
-                segments += segment.Id.Value;
-            }
-
-            return new PlanFingerprint(world.Buildings.Count, buildings, world.Roads.Nodes.Count, nodes, world.Roads.Segments.Count, segments);
-        }
-    }
 }

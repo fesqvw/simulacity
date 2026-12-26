@@ -46,27 +46,19 @@ public class ReviewProbeRoutingDemandTests
         Assert.True(simulation.SendAgent(agent, c));
     }
 
-    // CommuterOptions.Validate accepts AgentSpeed = 0 (CommuterOptions.cs). The agent never moves, stays
-    // Travelling, so the commuter is never "stuck" (CommuterSystem.cs Travel/Stuck) and never gets home.
-    [Fact(Skip = "BUG: AgentSpeed = 0 is accepted and strands commuters on the road forever (never counted as stuck)")]
-    public void Commuters_with_zero_speed_do_not_hang_forever()
+    // A commuter that can't move would stay Travelling, so never count as "stuck" and never get home.
+    [Fact]
+    public void Commuters_with_zero_speed_are_refused()
     {
-        (World world, Simulation simulation) = Street();
-        world.AddBuilding(BuildingType.Residential, 0, 10);
-        world.AddBuilding(BuildingType.Commercial, 10, 10);
-        CommuterSystem system = simulation.EnableCommuters(new CommuterOptions { AgentSpeed = 0, DepartureSpreadHours = 0 });
-        for (int i = 0; i < 3 * 1440; i++)
-        {
-            simulation.Step();
-        }
+        (_, Simulation simulation) = Street();
 
-        Assert.Equal(0, system.Statistics.Travelling);
+        Assert.Throws<ArgumentOutOfRangeException>(() => simulation.EnableCommuters(new CommuterOptions { AgentSpeed = 0 }));
+        Assert.Null(simulation.Commuters);
     }
 
-    // The replan fingerprint (CommuterSystem.cs PlanFingerprint) only covers which buildings, nodes and segments
-    // exist. World.AccessNodeOf also depends on the terrain (a node must be at ground level), so raising the
-    // land can remove a home's access node without the plan being redone until midnight.
-    [Fact(Skip = "BUG: a terrain change that removes a building's access node doesn't trigger a replan (stale Assignment/Statistics until midnight)")]
+    // World.AccessNodeOf depends on the terrain (a node must be at ground level), so raising the land can
+    // remove a home's access node, and the plan has to be redone.
+    [Fact]
     public void Terrain_change_that_removes_an_access_node_updates_the_plan()
     {
         (World world, Simulation simulation) = Street();
@@ -84,7 +76,7 @@ public class ReviewProbeRoutingDemandTests
 
     // Reachable through the simulator's 'send' command, although the CommuterSystem docs say the agents are
     // not to be redirected: the commuter is marked AtWork as soon as its agent arrives anywhere.
-    [Fact(Skip = "BUG: redirecting a commuter's agent (send command) makes the commuter appear at work wherever the agent ended up")]
+    [Fact]
     public void Redirecting_a_commuters_agent_does_not_teleport_the_commuter()
     {
         (World world, Simulation simulation) = Street();
@@ -98,12 +90,21 @@ public class ReviewProbeRoutingDemandTests
 
         Agent agent = simulation.Agents[0];
         Assert.True(simulation.SendAgent(agent, new NodeId(3)));
-        while (agent.State == AgentState.Travelling)
+        while (agent.Position.X < 200)
         {
             simulation.Step();
         }
 
-        simulation.Step();
-        Assert.NotEqual(CommuterLeg.AtWork, system.Commuters[0].Leg);
+        // Node 3, past the workplace: not at work, and on the way back.
+        Assert.Equal(CommuterLeg.ToWork, system.Commuters[0].Leg);
+        Assert.Equal(AgentState.Travelling, agent.State);
+
+        while (system.Commuters[0].Leg == CommuterLeg.ToWork)
+        {
+            simulation.Step();
+        }
+
+        Assert.Equal(CommuterLeg.AtWork, system.Commuters[0].Leg);
+        Assert.Equal(world.AccessNodeOf(system.Commuters[0].Work, system.Options.AccessDistance), agent.Node);
     }
 }

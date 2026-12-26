@@ -28,7 +28,7 @@ Buildings have capacities ([0018](0018-buildings.md): 20 residents per home, 10 
   - *Agents only while travelling*: they are created at departure and removed on arrival, so `Simulation.Agents` is exactly "who is on the road".
 - **Replanning**
   - *Only at midnight*: statistics and behaviour lag behind a building the player has just placed.
-  - *At midnight and whenever buildings or roads are added or removed* (spotted by a cheap fingerprint of which buildings, nodes and segments exist): the plan follows the world, and groups that still fit the plan keep going.
+  - *At midnight and whenever buildings or roads are added or removed* (spotted by a cheap fingerprint of which buildings, nodes and segments exist): the plan follows the world, and groups that still fit the plan keep going. (Since [0026](0026-commuters-follow-the-world.md), any change to the world counts.)
 
 ## Decision
 
