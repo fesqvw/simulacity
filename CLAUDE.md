@@ -42,7 +42,7 @@ All project knowledge goes in `docs/`. Keep it current as part of the work, not 
 
 See [decision 0006](docs/decisions/0006-solution-layout.md) for the full rationale.
 
-- `src/Simulacity.Core`: the simulation. It references nothing else in the solution. Never add a Godot, renderer or transport dependency to it. `World` holds the land, roads and buildings; `Simulation` owns a `World` and steps one technique ([decision 0017](docs/decisions/0017-routing-and-agents.md)). Folders: `Geometry`, `Land`, `Roads`, `Buildings`, `Routing`, `Agents` (the agent-based technique, with vehicle queueing and speed limits) and `Demand` (commuters).
+- `src/Simulacity.Core`: the simulation. It references nothing else in the solution. Never add a Godot, renderer or transport dependency to it. `World` holds the land, roads and buildings; `Simulation` owns a `World` and steps one technique ([decision 0017](docs/decisions/0017-routing-and-agents.md)). Folders: `Geometry`, `Land`, `Roads`, `Buildings`, `Routing`, `Agents` (the agent-based technique, with vehicle queueing, speed limits, junction rules and signals) and `Demand` (commuters).
 - `src/Simulacity.Contracts`: `IStatePublisher`, `IStateReceiver` and `SimulationSnapshot`. Also free of Godot and transport dependencies.
 - `src/Simulacity.Transport.NamedPipes`: the named-pipe implementations of the Contracts interfaces.
 - `src/Simulacity.Simulator`: the simulator console app. `CommandInterpreter` holds the commands.
@@ -54,7 +54,7 @@ Change the world through `World.AddRoad`, `World.AddBuilding`, `World.SetLand` a
 
 Shared build settings (`net10.0`, nullable, warnings as errors) are in `Directory.Build.props`. Don't repeat them in project files.
 
-A `SimulationSnapshot` is the full drawable state of the world (land, terrain heights, roads as polylines split into ground, bridge and tunnel stretches, buildings and agents, speed limits, held-up vehicles, the time of day and the tick), sent as length-prefixed JSON after every change ([decision 0010](docs/decisions/0010-snapshot-contents.md), extended by [0018](docs/decisions/0018-buildings.md) [0019](docs/decisions/0019-agents-in-snapshot-and-commands.md) and [0029](docs/decisions/0029-showing-queues-limits-and-time.md)). The simulator builds it in `SnapshotBuilder`. Renderers must be able to draw from any single snapshot.
+A `SimulationSnapshot` is the full drawable state of the world (land, terrain heights, roads as polylines split into ground, bridge and tunnel stretches, buildings and agents, speed limits, held-up vehicles, signal lights, the time of day and the tick), sent as length-prefixed JSON after every change ([decision 0010](docs/decisions/0010-snapshot-contents.md), extended by [0018](docs/decisions/0018-buildings.md) [0019](docs/decisions/0019-agents-in-snapshot-and-commands.md) [0029](docs/decisions/0029-showing-queues-limits-and-time.md) and [0031](docs/decisions/0031-junction-rules.md)). The simulator builds it in `SnapshotBuilder`. Renderers must be able to draw from any single snapshot.
 
 ## Commands
 

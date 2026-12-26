@@ -45,3 +45,4 @@ Don't edit an accepted decision to change it. Write a new record and set the old
 | [0028](0028-replanning-split-roads-and-jams.md) | Agents under way: new limits, split roads and jams | Accepted |
 | [0029](0029-showing-queues-limits-and-time.md) | Speed limits, queues and time of day in the renderer, and `remove-agent` | Accepted |
 | [0030](0030-land-changes-check-nearby-roads.md) | Land and height changes only check the roads near them | Accepted |
+| [0031](0031-junction-rules.md) | Junction rules: taking turns, priority and traffic signals | Accepted |
