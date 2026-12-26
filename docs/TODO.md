@@ -68,8 +68,33 @@
 - [ ] Very shallow crossings near a node can leave centimetre slivers that overlap or meet without a junction: needs node snapping across nearby pieces (0025)
 - [ ] Let Ctrl+C interrupt a long `step`, as it does `run` (0027)
 - [ ] Spline road segments for smooth curves, as a second segment shape alongside polylines ([0009](decisions/0009-3d-world.md))
-- [ ] Connect the simulation core to a Godot project (first check that the Godot version can reference `net10.0` libraries, see 0006)
-- [ ] Import real cities from OpenStreetMap
+
+## Godot front end
+
+Notes: [research/godot.md](research/godot.md). Godot 4.8 .NET can reference our `net10.0` libraries.
+
+- [ ] Decision record: a Godot renderer over the named pipe first, and where the project lives
+- [ ] Project in the solution: receive snapshots, draw terrain and water, camera
+- [ ] Draw roads, bridges, tunnels, buildings, agents and the time
+- [ ] Snapshot: change counters for land, roads and buildings, and what smooth movement needs
+- [ ] Road widths and building heights, in the model or the renderer
+- [ ] CI: build and test, later an export check
+
+## OpenStreetMap import
+
+Notes: [research/openstreetmap.md](research/openstreetmap.md), in the order the blockers need fixing.
+
+- [ ] Spike: drivable roads of a 1-2 km inland area, flat, reporting rule breaks
+- [ ] Decide how to bulk-load a world and save large maps (decision record)
+- [ ] One-way roads
+- [ ] Road classes with default limits and per-kind access (see above)
+- [ ] Let vehicles exceed 50 km/h where the limit allows
+- [ ] Send the static map once, then only changes and agents
+- [ ] Per-building capacity, with larger footprints
+- [ ] Scale commuter assignment and routing to tens of thousands of buildings and agents
+- [ ] Show "© OpenStreetMap contributors" with imported maps, and keep their files under ODbL
+
+## Other
 - [ ] *(optional)* Utilities: water, electricity
 - [ ] *(optional)* Special industry
 
