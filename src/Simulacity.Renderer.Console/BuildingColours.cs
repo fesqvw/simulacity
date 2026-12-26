@@ -8,44 +8,19 @@ namespace Simulacity.Renderer.Console;
 public static class BuildingColours
 {
     private const int Text = 15;
-    private const string Reset = "\u001b[0m";
 
     // Residential blue, commercial purple, industrial red: none of them is in the height colours.
-    private static readonly (char Glyph, string Name, int Background)[] Types =
-    [
+    private static readonly GlyphKey Key = new(
+        "Buildings",
+        Text,
         (MapView.Residential, "residential", 33),
         (MapView.Commercial, "commercial", 127),
-        (MapView.Industrial, "industrial", 160),
-    ];
+        (MapView.Industrial, "industrial", 160));
 
     /// <summary>The colours of a building character, as a background and a foreground, or null for any other character.</summary>
-    public static (int Background, int Foreground)? Of(char glyph)
-    {
-        foreach ((char candidate, _, int background) in Types)
-        {
-            if (candidate == glyph)
-            {
-                return (background, Text);
-            }
-        }
-
-        return null;
-    }
+    public static (int Background, int Foreground)? Of(char glyph) => Key.Of(glyph);
 
     /// <summary>The key to the building characters, to print under the map.</summary>
     /// <returns>The plain text, and the same with colour codes.</returns>
-    public static (string Text, string Coloured) Legend()
-    {
-        var text = new System.Text.StringBuilder("Buildings:");
-        var coloured = new System.Text.StringBuilder("Buildings:");
-        foreach ((char glyph, string name, int background) in Types)
-        {
-            text.Append("  ").Append(glyph).Append(' ').Append(name);
-            coloured.Append("  ")
-                .Append($"\u001b[48;5;{background};38;5;{Text}m").Append(glyph).Append(Reset)
-                .Append(' ').Append(name);
-        }
-
-        return (text.ToString(), coloured.ToString());
-    }
+    public static (string Text, string Coloured) Legend() => Key.Legend();
 }
