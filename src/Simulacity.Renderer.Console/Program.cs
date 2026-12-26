@@ -23,27 +23,35 @@ receiver.ConnectionChanged += connected =>
     }
 };
 
-screen.ShowMessage("Waiting for the simulator to start...");
-Task keys = Task.Run(() => screen.ReadKeysAsync(exit), exit.Token);
-
+// Drawing hides the cursor, so show it again however the renderer exits.
 try
 {
-    await foreach (SimulationSnapshot snapshot in receiver.ReceiveAsync(exit.Token))
+    screen.ShowMessage("Waiting for the simulator to start...");
+    Task keys = Task.Run(() => screen.ReadKeysAsync(exit), exit.Token);
+
+    try
     {
-        screen.Show(snapshot);
+        await foreach (SimulationSnapshot snapshot in receiver.ReceiveAsync(exit.Token))
+        {
+            screen.Show(snapshot);
+        }
+    }
+    catch (OperationCanceledException) when (exit.IsCancellationRequested)
+    {
+    }
+
+    exit.Cancel();
+    try
+    {
+        await keys;
+    }
+    catch (OperationCanceledException)
+    {
     }
 }
-catch (OperationCanceledException) when (exit.IsCancellationRequested)
+finally
 {
-}
-
-exit.Cancel();
-try
-{
-    await keys;
-}
-catch (OperationCanceledException)
-{
+    Screen.RestoreCursor();
 }
 
 /// <summary>
@@ -65,6 +73,14 @@ internal sealed class Screen
     private (int Columns, int Rows) _space;
     private (int Width, int Height) _window;
     private bool _showHeights = true;
+
+    public static void RestoreCursor()
+    {
+        if (!Console.IsOutputRedirected)
+        {
+            Console.CursorVisible = true;
+        }
+    }
 
     public void ShowMessage(string message)
     {

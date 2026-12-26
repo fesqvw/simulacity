@@ -127,6 +127,30 @@ public class NamedPipeChannelTests
         await publisher.PublishAsync(Snapshot(2));
     }
 
+    [Fact]
+    public async Task A_snapshot_too_big_to_read_is_not_sent_and_the_renderer_stays_connected()
+    {
+        await using var publisher = new NamedPipeStatePublisher(_pipeName);
+        var dropped = new List<string>();
+        publisher.SnapshotDropped += dropped.Add;
+        using var cancel = new CancellationTokenSource(Timeout);
+        await using var receiver = new NamedPipeStateReceiver(_pipeName);
+        await using IAsyncEnumerator<SimulationSnapshot> snapshots = receiver.ReceiveAsync(cancel.Token).GetAsyncEnumerator(cancel.Token);
+        ValueTask<bool> next = snapshots.MoveNextAsync();
+        await WaitUntilAsync(() => publisher.ConnectedRenderers == 1);
+
+        double[] heights = new double[3_500_000];
+        Array.Fill(heights, -1.2345678901234567e-300); // About 25 bytes each as JSON, so over 64 MiB.
+        SimulationSnapshot huge = Snapshot(1) with { Land = new LandSnapshot(2, 1, 10, [], heights) };
+        await publisher.PublishAsync(huge);
+        await publisher.PublishAsync(Snapshot(2));
+
+        Assert.True(await next);
+        Assert.Equal(2, snapshots.Current.Tick);
+        Assert.Single(dropped);
+        Assert.Equal(1, publisher.ConnectedRenderers);
+    }
+
     /// <summary>A small but complete snapshot: a 2 × 1 grid with a water cell, one bridge, two buildings and two agents.</summary>
     private static SimulationSnapshot Snapshot(long tick) =>
         new(

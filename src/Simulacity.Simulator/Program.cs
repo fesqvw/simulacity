@@ -27,6 +27,7 @@ switch (args)
 }
 
 await using var publisher = new NamedPipeStatePublisher();
+publisher.SnapshotDropped += reason => Console.Error.WriteLine($"The renderer wasn't updated. {reason}");
 var interpreter = new CommandInterpreter(new Simulation(new World(new LandGrid(64, 32, 10))), publisher);
 
 Console.WriteLine("Simulacity simulator. Type 'help' for the list of commands.");
@@ -39,7 +40,7 @@ if (mapPath is not null)
     {
         lines = await File.ReadAllLinesAsync(mapPath);
     }
-    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
     {
         Console.Error.WriteLine($"Can't read the map '{mapPath}': {exception.Message}");
         return 1;

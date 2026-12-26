@@ -35,6 +35,16 @@ public readonly record struct ScriptResult(bool Succeeded, int Commands, string 
 public sealed class CommandInterpreter(
     Simulation simulation, IStatePublisher publisher, Func<TimeSpan, CancellationToken, Task>? delay = null)
 {
+    /// <summary>The most cells <c>new</c> allows in all, so that a snapshot of the map can always be sent (decision 0027).</summary>
+    public const int MaxMapCells = 1_000_000;
+
+    /// <summary>Every command, leaving out the aliases <c>?</c> and <c>exit</c>. Only these are run, and each is in <see cref="HelpText"/>.</summary>
+    public static IReadOnlyList<string> CommandNames { get; } =
+    [
+        "step", "run", "status", "new", "load", "node", "road", "limit", "remove", "roads", "building", "remove-building",
+        "buildings", "agent", "agents", "send", "commuters", "land", "height", "hill", "help", "quit",
+    ];
+
     /// <summary>The help text listing the available commands.</summary>
     public const string HelpText =
         """
@@ -44,7 +54,8 @@ public sealed class CommandInterpreter(
                                        speed times faster (default 1). Ctrl+C stops it
           status                       show the current state
           new <width> <height> [cell]  start an empty map of width × height cells
-                                       (cell size in metres, default 10)
+                                       (cell size in metres, 1 to 1000, default 10), with up to
+                                       4000 cells each way and 1000000 in all
           load <file>                  run the commands in a map script
           node <x> <y> [z]             add a road node at a world position, in metres
                                        (z defaults to the ground height there)
@@ -87,13 +98,18 @@ public sealed class CommandInterpreter(
         An agent command can name a node by its position instead, as x,y[,z], where a node already is.
         'run' only works when typed, not in a map script. Map scripts shouldn't 'step' either, so the city starts at tick 0.
         Land cells and corners are counted from 0 at the south-west corner of the map.
-        In a map script, each line is a command, and everything after # is a comment.
+        Numbers of metres can be up to 10000000 either way, and speed limits are 0.1 to 500 km/h.
+        In a map script, each line is a command. A # at the start of a line or after a space starts a comment.
         """;
 
     private const int MaxScriptDepth = 8;
     private const double MaxRunSeconds = 86400;
     private const double MaxRunSpeed = 1000;
+    private const double MinSpeedLimitKmh = 0.1;
     private const double MaxSpeedLimitKmh = 500;
+    private const double MaxNumber = 1e7; // Keeps lengths, heights and interpolation between them finite (decision 0027).
+    private const int MaxCellsAcross = 4000;
+    private const double MinCellSize = 1;
     private const double FrameSeconds = 0.1; // How often 'run' sends a frame at the most, in real time.
 
     private int _scriptDepth;
@@ -159,9 +175,29 @@ public sealed class CommandInterpreter(
         }
 
         string command = words[0].ToLowerInvariant();
-        string[] arguments = words[1..];
+        command = command switch { "?" => "help", "exit" => "quit", _ => command };
+        if (!CommandNames.Contains(command))
+        {
+            return (Unknown(words[0]), false);
+        }
 
-        Outcome outcome = command switch
+        try
+        {
+            return (Dispatch(command, words[1..]), command == "quit");
+        }
+#pragma warning disable CA1031 // No command input may end the simulator (decision 0027).
+        catch (Exception exception)
+#pragma warning restore CA1031
+        {
+            // The command may have got part of the way, so send the state as it is now.
+            return (new Outcome($"The command failed unexpectedly: {exception.Message}", Changed: true, Failed: true), false);
+        }
+    }
+
+    private static Outcome Unknown(string word) => Fail($"Unknown command '{word}'. Type 'help' for the list of commands.");
+
+    private Outcome Dispatch(string command, string[] arguments) =>
+        command switch
         {
             "step" => Step(arguments),
             "run" => Fail("'run' only works when typed at the prompt, not in a map script."),
@@ -183,13 +219,10 @@ public sealed class CommandInterpreter(
             "land" => PaintLand(arguments),
             "height" => SetHeight(arguments),
             "hill" => RaiseHill(arguments),
-            "help" or "?" => Ok(HelpText),
-            "quit" or "exit" => Ok(string.Empty),
-            _ => Fail($"Unknown command '{words[0]}'. Type 'help' for the list of commands."),
+            "help" => Ok(HelpText),
+            "quit" => Ok(string.Empty),
+            _ => Unknown(command),
         };
-
-        return (outcome, command is "quit" or "exit");
-    }
 
     private (ScriptResult Result, bool Changed) RunScript(IEnumerable<string> lines, string source)
     {
@@ -298,6 +331,12 @@ public sealed class CommandInterpreter(
             stopped = true;
             await PublishAsync(CancellationToken.None).ConfigureAwait(false); // Whatever was stepped but not yet sent.
         }
+#pragma warning disable CA1031 // No command input may end the simulator (decision 0027).
+        catch (Exception exception)
+#pragma warning restore CA1031
+        {
+            return new CommandResult($"The run failed unexpectedly: {exception.Message} {Status()}", Succeeded: false);
+        }
 
         double simulated = (Simulation.Tick - start) * Simulation.TickSeconds;
         return new CommandResult($"{(stopped ? "Stopped after" : "Ran")} {Format(simulated)} s of simulated time. {Status()}");
@@ -311,17 +350,23 @@ public sealed class CommandInterpreter(
 
     private Outcome NewMap(string[] arguments)
     {
-        const int maxCells = 4000;
         double cellSize = 10;
         if (arguments.Length is < 2 or > 3
             || !TryParseInt(arguments[0], out int width)
             || !TryParseInt(arguments[1], out int height)
             || (arguments.Length == 3 && !TryParseNumber(arguments[2], out cellSize))
-            || width is < 1 or > maxCells
-            || height is < 1 or > maxCells
-            || cellSize is <= 0 or > 1000)
+            || width is < 1 or > MaxCellsAcross
+            || height is < 1 or > MaxCellsAcross
+            || cellSize is < MinCellSize or > 1000)
         {
-            return Fail($"Usage: new <width> <height> [cell size], with 1 to {maxCells} cells each way and cells up to 1000 m.");
+            return Fail($"Usage: new <width> <height> [cell size], with 1 to {MaxCellsAcross} cells each way and cells of {MinCellSize} to 1000 m.");
+        }
+
+        if ((long)width * height > MaxMapCells)
+        {
+            return Fail(
+                $"A map of {width} × {height} cells is too big to send to a renderer. "
+                + $"Use at most {MaxMapCells} cells in all, such as 1000 × 1000. The map is unchanged.");
         }
 
         Simulation = new Simulation(new World(new LandGrid(width, height, cellSize)));
@@ -443,7 +488,7 @@ public sealed class CommandInterpreter(
             {
                 if (speedLimit is not null || !TryParseSpeedLimit(argument["limit=".Length..], out double limit))
                 {
-                    return Fail($"Give the limit once, as limit=<km/h>, above 0 and up to {MaxSpeedLimitKmh} km/h.");
+                    return Fail($"Give the limit once, as limit=<km/h>, from {Format(MinSpeedLimitKmh)} up to {MaxSpeedLimitKmh} km/h.");
                 }
 
                 speedLimit = limit;
@@ -459,43 +504,49 @@ public sealed class CommandInterpreter(
         }
 
         var addedNodes = new List<RoadNode>();
-        NodeId end = default;
-        Outcome? failure = ResolveEnd(arguments[0], addedNodes, out NodeId start);
-        failure ??= ResolveEnd(arguments[1], addedNodes, out end);
-        if (failure is null && start == end)
-        {
-            failure = Fail("A road must join two different nodes.");
-        }
-
+        NodeId start = default, end = default;
         RoadAddition? addition = null;
-        if (failure is null)
+        try
         {
+            Outcome? failure = ResolveEnd(arguments[0], addedNodes, out start);
+            failure ??= ResolveEnd(arguments[1], addedNodes, out end);
+            if (failure is { } failed)
+            {
+                return failed;
+            }
+
+            if (start == end)
+            {
+                return Fail("A road must join two different nodes.");
+            }
+
             try
             {
                 addition = World.AddRoad(start, end, new PolylineShape(points));
-                if (speedLimit is { } limit)
-                {
-                    foreach (RoadSegment segment in addition.Segments)
-                    {
-                        World.Roads.SetSpeedLimit(segment.Id, limit);
-                    }
-                }
             }
             catch (ArgumentException exception)
             {
-                failure = Fail(exception.Message);
+                return Fail(exception.Message);
+            }
+
+            if (speedLimit is { } limit)
+            {
+                foreach (RoadSegment segment in addition.Segments)
+                {
+                    World.Roads.SetSpeedLimit(segment.Id, limit);
+                }
             }
         }
-
-        if (failure is { } failed)
+        finally
         {
-            // Take back the nodes this command added for its ends, so a refused road leaves nothing behind.
-            foreach (RoadNode node in addedNodes)
+            // Take back the nodes this command added for its ends, so a failed road leaves nothing behind.
+            if (addition is null)
             {
-                World.Roads.RemoveNode(node.Id);
+                foreach (RoadNode node in addedNodes.Where(node => World.Roads.SegmentsAt(node.Id).Count == 0))
+                {
+                    World.Roads.RemoveNode(node.Id);
+                }
             }
-
-            return failed;
         }
 
         var text = new StringBuilder();
@@ -504,7 +555,7 @@ public sealed class CommandInterpreter(
             text.Append(CultureInfo.InvariantCulture, $"Added node {node.Id} at {FormatPoint(node.Position)}.").AppendLine();
         }
 
-        text.Append(DescribeAddition(start, end, addition!));
+        text.Append(DescribeAddition(start, end, addition));
         if (speedLimit is { } set)
         {
             text.AppendLine().Append(CultureInfo.InvariantCulture, $"Speed limit {FormatLimit(set)} for vehicles on the new road.");
@@ -599,7 +650,7 @@ public sealed class CommandInterpreter(
         {
             if (!TryParseSpeedLimit(arguments[1], out double parsed))
             {
-                return Fail($"{usage} The limit is above 0 and up to {MaxSpeedLimitKmh} km/h.");
+                return Fail($"{usage} The limit is from {Format(MinSpeedLimitKmh)} up to {MaxSpeedLimitKmh} km/h.");
             }
 
             limit = parsed;
@@ -626,7 +677,7 @@ public sealed class CommandInterpreter(
     private static bool TryParseSpeedLimit(string text, out double metresPerSecond)
     {
         metresPerSecond = 0;
-        if (!TryParseNumber(text, out double kmh) || kmh <= 0 || kmh > MaxSpeedLimitKmh)
+        if (!TryParseNumber(text, out double kmh) || kmh < MinSpeedLimitKmh || kmh > MaxSpeedLimitKmh)
         {
             return false;
         }
@@ -842,7 +893,13 @@ public sealed class CommandInterpreter(
 
     private static string[] Words(string line)
     {
+        // A # only starts a comment at the start of a word, so a path such as maps/a#1.txt stays whole.
         int comment = line.IndexOf('#', StringComparison.Ordinal);
+        while (comment > 0 && !char.IsWhiteSpace(line[comment - 1]))
+        {
+            comment = line.IndexOf('#', comment + 1);
+        }
+
         return (comment >= 0 ? line[..comment] : line).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
     }
 
@@ -966,6 +1023,11 @@ public sealed class CommandInterpreter(
             return Fail("The hill doesn't reach any corner of the map. Give a larger radius or move it onto the map.");
         }
 
+        if (corners.Any(corner => !(Math.Abs(corner.Item3) <= MaxNumber)))
+        {
+            return Fail($"The ground would then be more than {Format(MaxNumber)} m above or below zero.");
+        }
+
         try
         {
             World.SetCornerElevations(corners);
@@ -1025,7 +1087,7 @@ public sealed class CommandInterpreter(
         int.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out value);
 
     private static bool TryParseNumber(string text, out double value) =>
-        double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value) && double.IsFinite(value);
+        double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value) && Math.Abs(value) <= MaxNumber;
 
     /// <summary>Parses an ID such as "n3" or "3", where the letter is optional.</summary>
     private static bool TryParseId(string text, char prefix, out int value)
