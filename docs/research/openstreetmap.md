@@ -1,5 +1,31 @@
 # Importing real cities from OpenStreetMap: exploration notes
 
+## Start here (added 2026-12-27)
+
+Four follow-up notes go deeper, and **where they disagree with the first exploration below, they win**:
+
+- [data-and-licensing.md](osm/data-and-licensing.md): licences, elevation (Copernicus GLO-30, not SRTM), hosts to allow, real city counts
+- [import-pipeline.md](osm/import-pipeline.md): bulk load, saved map format, water, buildings, heights, draft decisions
+- [road-model.md](osm/road-model.md): one-way, classes, speeds, roundabouts, junctions, tag parsing
+- [scale.md](osm/scale.md): measured bottlenecks and the order to fix them
+
+Main corrections: a 10 km square of Utrecht is about 20,000 road segments and 139,000 buildings (far fewer
+segments than guessed below), so aim for 2 km first and 5 km as the first city-sized target. Publicly showing
+something made from an altered map means offering that map, or the method that reproduces it (ODbL 4.6).
+
+### Implementation order
+
+1. Decide `World.Load` and the saved map file (import-pipeline, drafts A-C).
+2. Importer for roads on flat terrain, with a report of what it dropped. Synthetic `.osm` fixtures.
+3. Road model: top speed apart from unsigned speed, then one-way, roundabouts, classes and access (road-model).
+4. Water, then per-building capacity and buildings, then elevation.
+5. Scale: tick fixes and lazy commuter assignment, then static/dynamic binary snapshots, then A* (scale).
+6. Lanes, turn restrictions and driving on the left.
+
+Needed from the project owner before testing on a chosen city: allow `download.geofabrik.de` (and
+`wiki.openstreetmap.org`, `osmfoundation.org` to verify what is still unverified) in the environment's
+network settings, or provide extract files.
+
 Exploration only (2026-12-26). No product code changed, and nothing here is a decision.
 
 **Short answer:** a roads-only import of a small area could be built today with little change to Core. A *useful* city (right one-way streets, speeds, buildings, hills) needs model changes first, and a city of more than a few km across needs a different snapshot and demand design.

@@ -87,17 +87,16 @@ Notes: [research/godot.md](research/godot.md). Godot 4.8 .NET can reference our 
 
 ## OpenStreetMap import
 
-Notes: [research/openstreetmap.md](research/openstreetmap.md), in the order the blockers need fixing.
+Plan and notes: [research/openstreetmap.md](research/openstreetmap.md). In order:
 
-- [ ] Spike: drivable roads of a 1-2 km inland area, flat, reporting rule breaks
-- [ ] Decide how to bulk-load a world and save large maps (decision record)
-- [ ] One-way roads
-- [ ] Road classes with default limits and per-kind access (see above)
-- [ ] Let vehicles exceed 50 km/h where the limit allows
-- [ ] Send the static map once, then only changes and agents
-- [ ] Per-building capacity, with larger footprints
-- [ ] Scale commuter assignment and routing to tens of thousands of buildings and agents
-- [ ] Show "© OpenStreetMap contributors" with imported maps, and keep their files under ODbL
+- [ ] Decide how to bulk-load a world and the saved map format
+- [ ] Importer: roads of a 1-2 km area on flat terrain, with a report; synthetic fixtures
+- [ ] Vehicle top speed apart from the speed on unsigned roads
+- [ ] One-way roads, then roundabouts, road classes and per-kind access
+- [ ] Water, per-building capacity and buildings, then elevation
+- [ ] Faster ticks and commuter assignment; static and dynamic snapshots; A* routing
+- [ ] Lanes, turn restrictions, driving on the left
+- [ ] Show "© OpenStreetMap contributors", and offer altered map data under ODbL
 
 ## Other
 - [ ] *(optional)* Utilities: water, electricity
