@@ -180,10 +180,11 @@ signals 300,300 15
 
 ## Multi-lane roads (decision 0037)
 # lanes=<n> gives a road n lanes each way, and lanes=<n>/<back> gives it n from its first end to its second and <back>
-# the other way. Where these two cross, the arrows on the lanes are worked out from the roads there; 'turnlanes' sets
-# them by hand. Vehicles all drive in the lane next to the centre line so far.
+# the other way. These two cross at 1200,350, where the arrows on the lanes are worked out from the roads there;
+# 'turnlanes' sets them by hand. Vehicles get into the lane for their next turn before they reach it (decision 0039).
+# The north end stops short of the hill, so that both roads are level where they cross.
 road 1000,350 1500,350 lanes=2
-road 1200,250 1200,450 lanes=3/2
+road 1200,250 1200,400 lanes=3/2
 
 ## Signal stages and offsets (decision 0038)
 # With left=, the lanes only for turning left get a green of their own before the roads they are on. 'greenwave' then

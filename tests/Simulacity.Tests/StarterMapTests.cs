@@ -67,6 +67,21 @@ public class StarterMapTests
     }
 
     [Fact]
+    public async Task The_multi_lane_roads_meet_at_a_junction_with_arrows_worked_out_from_it()
+    {
+        await LoadAsync();
+        RoadNetwork roads = World.Roads;
+
+        RoadNode crossing = roads.Nodes.Single(node => node.Position is { X: 1200, Y: 350 });
+        JunctionArm[] arms = [.. Junction.At(roads, crossing.Id)!.Arms];
+
+        Assert.Equal(4, arms.Length);
+        Assert.All(arms, arm => Assert.True(roads.LanesInto(arm) >= 2));
+        Assert.All(arms, arm => Assert.Null(roads.TurnArrowsSetAt(arm)));
+        Assert.All(arms, arm => Assert.Equal(TurnArrows.Left, roads.TurnArrowsAt(arm)[0]));
+    }
+
+    [Fact]
     public async Task The_road_over_the_hill_stays_on_the_ground_and_the_one_through_it_is_a_tunnel()
     {
         await LoadAsync();
