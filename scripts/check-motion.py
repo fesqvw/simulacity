@@ -106,7 +106,8 @@ def data_overlaps(data, length):
         for t, a in states.items():
             road = a.get("OnRoad")
             # One yet to set off (standing at the start of its road) is drawn parked, not there.
-            if a["Kind"] != 1 or a["State"] != 1 or not road or (a["CurrentSpeed"] < 0.05 and road["Distance"] < 0.01):
+            if (a["Kind"] != 1 or a["State"] != 1 or not road or road.get("IsPullingOut")
+                    or (a["CurrentSpeed"] < 0.05 and road["Distance"] < 0.01)):
                 continue
             h, right = a["Heading"], LANE * (road.get("Lane", 0) + 0.5)
             x, y = a["Position"]["X"] + math.sin(h) * right, a["Position"]["Y"] - math.cos(h) * right

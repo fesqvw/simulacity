@@ -1,5 +1,6 @@
 using Simulacity.Core.Agents;
 using Simulacity.Core.Buildings;
+using Simulacity.Core.Geometry;
 using Simulacity.Core.Roads;
 
 namespace Simulacity.Core.Demand;
@@ -265,7 +266,7 @@ public sealed class CommuterSystem
     {
         BuildingId from = toWork ? commuter.Home : commuter.Work;
         BuildingId to = toWork ? commuter.Work : commuter.Home;
-        if (AccessNode(from) is not { } origin || AccessNode(to) is not { } target)
+        if (AccessPoint(from) is not { } origin || AccessPoint(to) is not { } target)
         {
             return false;
         }
@@ -278,7 +279,7 @@ public sealed class CommuterSystem
         }
 
         commuter.Agent = agent;
-        commuter.Target = target;
+        commuter.Target = target.PositionIn(_world.Roads);
         commuter.Leg = toWork ? CommuterLeg.ToWork : CommuterLeg.ToHome;
         commuter.TroubleSince = null;
         if (toWork)
@@ -301,7 +302,7 @@ public sealed class CommuterSystem
                 commuter.TroubleSince = null;
                 break;
 
-            case AgentState.Arrived when agent.Node == commuter.Target:
+            case AgentState.Arrived when IsAt(agent, commuter.Target):
                 _agents.RemoveAgent(agent);
                 commuter.Agent = null;
                 commuter.TroubleSince = null;
@@ -370,17 +371,21 @@ public sealed class CommuterSystem
 
     private bool SendTo(Commuter commuter, Agent agent, BuildingId building)
     {
-        if (AccessNode(building) is not { } node || !_agents.Send(_world, agent, node))
+        if (AccessPoint(building) is not { } point || !_agents.Send(_world, agent, point))
         {
             return false;
         }
 
-        commuter.Target = node;
+        commuter.Target = point.PositionIn(_world.Roads);
         return true;
     }
 
-    private NodeId? AccessNode(BuildingId building) =>
-        _world.Buildings.Contains(building) ? _world.AccessNodeOf(building, Options.AccessDistance) : null;
+    private RoadPoint? AccessPoint(BuildingId building) =>
+        _world.Buildings.Contains(building) ? _world.AccessPointOf(building, Options.AccessDistance) : null;
+
+    // Beside the road at the place it was sent to, give or take the height change where a road was split.
+    private static bool IsAt(Agent agent, Point3 target) =>
+        agent.At is not null && agent.Position.DistanceTo(target) <= 1;
 
     private static double Fraction(double value) => value - Math.Floor(value);
 }

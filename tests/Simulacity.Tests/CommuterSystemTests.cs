@@ -167,7 +167,6 @@ public class CommuterSystemTests
         Point3 start = agent.Position;
         Assert.Equal(AgentKind.Vehicle, agent.Kind);
         Assert.Equal(AgentState.Travelling, agent.State);
-        Assert.Equal(_world.Roads.GetNode(_n[1]).Position, new Point3(100, 100, 0));
 
         Steps(3);
         Assert.True(agent.Position.X > start.X);
@@ -175,7 +174,7 @@ public class CommuterSystemTests
         StepUntil(() => commuters.Commuters.All(commuter => commuter.Leg == CommuterLeg.AtWork));
         Assert.Empty(_simulation.Agents);
         Assert.Equal(AgentState.Arrived, agent.State);
-        Assert.Equal(_world.Roads.GetNode(_n[1]).Position, agent.Position);
+        Assert.Equal(new Point3(106.5, 100, 0), agent.Position); // Outside the shop, clear of the node.
         Assert.Equal(2, commuters.Statistics.AtWork);
         AssertConsistent();
     }
@@ -194,11 +193,11 @@ public class CommuterSystemTests
         Assert.Equal(17.0, commuters.TimeOfDayHours, 6);
         Assert.All(commuters.Commuters, commuter => Assert.Equal(CommuterLeg.ToHome, commuter.Leg));
         Agent agent = _simulation.Agents[0];
-        Assert.Equal(new Point3(100, 100, 0), agent.Position);
+        Assert.Equal(new Point3(106.5, 100, 0), agent.Position);
 
         StepUntil(() => commuters.Commuters.All(commuter => commuter.Leg == CommuterLeg.AtHome));
         Assert.Empty(_simulation.Agents);
-        Assert.Equal(new Point3(0, 100, 0), agent.Position);
+        Assert.Equal(new Point3(6.5, 100, 0), agent.Position);
         AssertConsistent();
     }
 
@@ -327,7 +326,7 @@ public class CommuterSystemTests
         Assert.All(_simulation.Agents, agent => Assert.Equal(AgentKind.Person, agent.Kind));
         Assert.All(_simulation.Agents, agent => Assert.Equal(Agent.DefaultPersonSpeed, agent.Speed));
         int walk = StepUntil(() => commuters.Commuters.All(commuter => commuter.Leg == CommuterLeg.AtWork));
-        Assert.InRange(walk, 70, 73);
+        Assert.InRange(walk, 77, 79); // 108.5 m from door to door for the farther shop.
     }
 
     [Fact]

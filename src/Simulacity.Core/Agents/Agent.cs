@@ -65,6 +65,15 @@ public sealed class Agent
         Position = at.Position;
     }
 
+    internal Agent(AgentId id, AgentKind kind, double speed, RoadPoint at, RoadNetwork roads)
+    {
+        Id = id;
+        Kind = kind;
+        Speed = speed;
+        At = at;
+        Position = at.PositionIn(roads);
+    }
+
     /// <summary>The agent's stable ID.</summary>
     public AgentId Id { get; }
 
@@ -97,11 +106,41 @@ public sealed class Agent
     /// </summary>
     public NodeId? Node { get; internal set; }
 
+    /// <summary>
+    /// Where along a road the agent is standing while it isn't travelling, if that isn't at a node: beside a
+    /// building, say (decision 0045). Otherwise <see langword="null"/>.
+    /// </summary>
+    public RoadPoint? At { get; internal set; }
+
+    /// <summary>
+    /// Where along the last segment of the route the trip ends, if that is short of the node (decision 0045).
+    /// </summary>
+    public RoadPoint? Goal { get; internal set; }
+
+    /// <summary>
+    /// Whether the agent is a vehicle that has been sent off from beside a road and has yet to pull out on to it
+    /// (decision 0045). It is then in nobody's way.
+    /// </summary>
+    public bool IsPullingOut { get; internal set; }
+
+    /// <summary>Whether a step of the route is the last and the trip ends part way along it.</summary>
+    public bool EndsShort(int step) =>
+        !RouteCutShort && Goal is { } goal && Route is { } route && step == route.Steps.Count - 1
+        && route.Steps[step].Segment == goal.Segment;
+
+    /// <summary>How far along a step of the route, in its direction, the agent goes: all of it, unless the trip ends first.</summary>
+    public double EndOf(int step)
+    {
+        RouteStep on = Route!.Steps[step];
+        return !EndsShort(step) ? on.Length
+            : Math.Clamp(on.Forward ? Goal!.Value.Offset : on.Length - Goal!.Value.Offset, 0, on.Length);
+    }
+
     /// <summary>The route being followed. <see langword="null"/> when not travelling.</summary>
     public Route? Route { get; internal set; }
 
-    /// <summary>The node the agent is heading for. <see langword="null"/> when not travelling.</summary>
-    public NodeId? Destination => State == AgentState.Travelling ? Route?.End : null;
+    /// <summary>The node the agent is heading for. <see langword="null"/> when not travelling, or if it is heading for a <see cref="Goal"/>.</summary>
+    public NodeId? Destination => State == AgentState.Travelling && Goal is null ? Route?.End : null;
 
     /// <summary>
     /// Set when the road ahead was removed and there was no other way to the destination, so the

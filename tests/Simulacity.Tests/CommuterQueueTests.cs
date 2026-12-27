@@ -113,17 +113,26 @@ public class CommuterQueueTests
     [Fact]
     public void Commuters_who_give_up_on_a_jam_are_put_back_home()
     {
-        StepUntil(() => _simulation.Agents.Count > 0);
-        Agent leader = _simulation.Agents[0];
+        // Those still waiting outside home behind the one that stands are in nobody's way, so they are ten times as
+        // patient (decision 0043): a short patience keeps this within the day.
+        var simulation = new Simulation(_world, new AgentTechnique(Instant.With(giveUp: 30)));
+        CommuterSystem commuters = simulation.EnableCommuters(
+            new CommuterOptions { ResidentsPerAgent = 1, DepartureSpreadHours = 0 });
+        while (simulation.Agents.Count == 0)
+        {
+            simulation.Step();
+        }
+
+        Agent leader = simulation.Agents[0];
         leader.Speed = 0;
 
         // Long enough for the other nineteen to give up one at a time, well within the same day.
-        for (int tick = 0; tick < 400; tick++)
+        for (int tick = 0; tick < 600; tick++)
         {
-            _simulation.Step();
+            simulation.Step();
         }
 
-        Assert.Same(leader, Assert.Single(_simulation.Agents));
-        Assert.Equal(19, _commuters.Statistics.AtHome);
+        Assert.Same(leader, Assert.Single(simulation.Agents));
+        Assert.Equal(19, commuters.Statistics.AtHome);
     }
 }

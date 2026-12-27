@@ -195,6 +195,24 @@ public sealed class World(LandGrid land)
         return BuildingRules.NearestAccessNode(Land, Roads, Buildings.Get(id), maxDistance);
     }
 
+    /// <summary>
+    /// Finds the place on a road outside a building, where trips to and from it end and start (decision 0045): the
+    /// nearest point of any road on the ground, measured in plan from the middle of the building's cell, that is
+    /// clear of the junctions and ends of its road. Like <see cref="AccessNodeOf"/> it is worked out when asked.
+    /// </summary>
+    /// <returns>The point, or <see langword="null"/> if there is none that close.</returns>
+    /// <exception cref="KeyNotFoundException">There is no such building.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The distance isn't a finite number of at least 0.</exception>
+    public RoadPoint? AccessPointOf(BuildingId id, double maxDistance)
+    {
+        if (!double.IsFinite(maxDistance) || maxDistance < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(maxDistance), maxDistance, "The distance must be a finite number of metres, 0 or more.");
+        }
+
+        return BuildingRules.NearestAccessPoint(Land, Roads, Buildings.Get(id), maxDistance);
+    }
+
     /// <summary>A segment split into stretches on the ground, on bridges and in tunnels (decision 0012).</summary>
     /// <exception cref="KeyNotFoundException">There is no such segment.</exception>
     public IReadOnlyList<RoadStretch> StretchesOf(SegmentId id) => RoadProfile.Stretches(Land, Roads.PolylineOf(id));

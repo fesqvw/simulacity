@@ -1,6 +1,6 @@
 using Simulacity.Core.Agents;
 using Simulacity.Core.Buildings;
-using Simulacity.Core.Roads;
+using Simulacity.Core.Geometry;
 
 namespace Simulacity.Core.Demand;
 
@@ -78,8 +78,8 @@ public sealed class Commuter
     /// </summary>
     public bool Retired { get; internal set; }
 
-    /// <summary>The node the agent was last sent to. Arriving anywhere else doesn't end the trip.</summary>
-    internal NodeId Target { get; set; }
+    /// <summary>Where the agent was last sent to. Arriving anywhere else doesn't end the trip.</summary>
+    internal Point3 Target { get; set; }
 
     internal long LastMorningDay { get; set; } = -1;
 

@@ -325,6 +325,17 @@ public sealed record RoadLocationSnapshot(int Segment, bool Forward, double Dist
     /// </summary>
     public bool IsLast { get; init; }
 
+    /// <summary>
+    /// Where on this segment the route ends, as <see cref="Distance"/> is measured, if it is the last and the trip
+    /// ends short of the node, such as outside a building (decision 0045). Otherwise null.
+    /// </summary>
+    public double? EndDistance { get; init; }
+
+    /// <summary>
+    /// Whether it is a vehicle still off the road beside this place, waiting to pull out (decision 0045).
+    /// </summary>
+    public bool IsPullingOut { get; init; }
+
     /// <summary>The lane it is in, 0 being the leftmost of its direction (decision 0037).</summary>
     public int Lane { get; init; }
 }
@@ -336,4 +347,7 @@ public sealed record RoadLegSnapshot(int Segment, bool Forward)
 {
     /// <summary>The lane it will take there, 0 being the leftmost of its direction (decision 0037).</summary>
     public int Lane { get; init; }
+
+    /// <summary>Where on it the route ends, if it is the last and the trip ends short of its far end (decision 0045).</summary>
+    public double? EndDistance { get; init; }
 }

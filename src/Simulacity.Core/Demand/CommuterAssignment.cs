@@ -7,7 +7,7 @@ namespace Simulacity.Core.Demand;
 /// <param name="Home">The residential building.</param>
 /// <param name="Work">The commercial or industrial building.</param>
 /// <param name="Residents">How many residents. At least 1.</param>
-/// <param name="Distance">The road distance between the two access nodes, in metres.</param>
+/// <param name="Distance">The road distance between the two access points, in metres.</param>
 public readonly record struct CommuteFlow(BuildingId Home, BuildingId Work, int Residents, double Distance);
 
 /// <summary>
@@ -16,8 +16,8 @@ public readonly record struct CommuteFlow(BuildingId Home, BuildingId Work, int 
 /// </summary>
 /// <remarks>
 /// <para>
-/// Only buildings with an access node (<see cref="World.AccessNodeOf"/>) take part, and a home and a
-/// workplace are matched only if the road distance between their nodes is at most
+/// Only buildings with an access node (<see cref="World.AccessPointOf"/>) take part, and a home and a
+/// workplace are matched only if the road distance between their access points is at most
 /// <see cref="CommuterOptions.MaxCommuteDistance"/>. Of all such pairs the nearest is matched first, and
 /// as many residents as the home still has and the workplace still has room for are put together; then
 /// the next nearest, and so on. Ties go to the lower home ID, then the lower workplace ID, and
@@ -58,10 +58,10 @@ public sealed class CommuterAssignment
     /// <summary>The jobs nobody has: <see cref="Jobs"/> minus <see cref="Employed"/>.</summary>
     public int Vacancies => Jobs - Employed;
 
-    /// <summary>The residents of homes with no access node. They are counted in <see cref="Unemployed"/> too.</summary>
+    /// <summary>The residents of homes with no access point. They are counted in <see cref="Unemployed"/> too.</summary>
     public int UnconnectedResidents { get; }
 
-    /// <summary>The jobs in workplaces with no access node. They are counted in <see cref="Vacancies"/> too.</summary>
+    /// <summary>The jobs in workplaces with no access point. They are counted in <see cref="Vacancies"/> too.</summary>
     public int UnconnectedJobs { get; }
 
     /// <summary>Works out who commutes where in a world.</summary>
@@ -72,8 +72,8 @@ public sealed class CommuterAssignment
         ArgumentNullException.ThrowIfNull(options);
         options.Validate();
 
-        var homes = new List<(Building Building, NodeId Node)>();
-        var workplaces = new List<(Building Building, NodeId Node)>();
+        var homes = new List<(Building Building, RoadPoint At)>();
+        var workplaces = new List<(Building Building, RoadPoint At)>();
         int residents = 0, jobs = 0, unconnectedResidents = 0, unconnectedJobs = 0;
         foreach (Building building in world.Buildings.All.OrderBy(building => building.Id.Value))
         {
@@ -82,10 +82,10 @@ public sealed class CommuterAssignment
                 continue;
             }
 
-            NodeId? node = world.AccessNodeOf(building.Id, options.AccessDistance);
+            RoadPoint? point = world.AccessPointOf(building.Id, options.AccessDistance);
             residents += building.Residents;
             jobs += building.Jobs;
-            if (node is not { } access)
+            if (point is not { } access)
             {
                 unconnectedResidents += building.Residents;
                 unconnectedJobs += building.Jobs;
@@ -100,14 +100,15 @@ public sealed class CommuterAssignment
             }
         }
 
-        // One bounded shortest-path search per distinct home node, then every pair within reach.
+        // One bounded shortest-path search per distinct home point, then every pair within reach.
         var candidates = new List<(double Distance, int Home, int Work)>();
-        foreach (IGrouping<NodeId, (Building Building, NodeId Node)> group in homes.GroupBy(home => home.Node))
+        foreach (IGrouping<RoadPoint, (Building Building, RoadPoint At)> group in homes.GroupBy(home => home.At))
         {
             Dictionary<NodeId, double> reach = RoadDistances.From(world.Roads, group.Key, options.MaxCommuteDistance);
             foreach (var work in workplaces)
             {
-                if (reach.TryGetValue(work.Node, out double distance))
+                double distance = RoadDistances.Between(world.Roads, reach, group.Key, work.At);
+                if (distance <= options.MaxCommuteDistance)
                 {
                     foreach (var home in group)
                     {
@@ -154,21 +155,18 @@ public sealed class CommuterAssignment
     }
 }
 
-/// <summary>Shortest road distances from one node to the others, by length along the roads (the same cost as <see cref="Routing.Router"/>).</summary>
+/// <summary>Shortest road distances from a point on a road, by length along the roads (the same cost as <see cref="Routing.Router"/>).</summary>
 internal static class RoadDistances
 {
-    /// <summary>The distance from <paramref name="source"/> to every node within <paramref name="maxDistance"/> metres of it, itself included.</summary>
-    public static Dictionary<NodeId, double> From(RoadNetwork roads, NodeId source, double maxDistance)
+    /// <summary>The distance from <paramref name="source"/> to every node within <paramref name="maxDistance"/> metres of it.</summary>
+    public static Dictionary<NodeId, double> From(RoadNetwork roads, RoadPoint source, double maxDistance)
     {
         var distance = new Dictionary<NodeId, double>();
-        if (!roads.ContainsNode(source))
-        {
-            return distance;
-        }
-
-        var best = new Dictionary<NodeId, double> { [source] = 0 };
+        RoadSegment on = roads.GetSegment(source.Segment);
+        var best = new Dictionary<NodeId, double>();
         var queue = new PriorityQueue<NodeId, (double Distance, int Node)>();
-        queue.Enqueue(source, (0, source.Value));
+        Offer(on.Start, source.Offset);
+        Offer(on.End, roads.LengthOf(source.Segment) - source.Offset);
         while (queue.TryDequeue(out NodeId current, out (double Distance, int Node) key))
         {
             if (distance.ContainsKey(current) || key.Distance > best[current])
@@ -181,15 +179,43 @@ internal static class RoadDistances
             {
                 RoadSegment segment = roads.GetSegment(segmentId);
                 NodeId next = segment.Start == current ? segment.End : segment.Start;
-                double candidate = key.Distance + roads.LengthOf(segmentId);
-                if (candidate <= maxDistance && !distance.ContainsKey(next) && (!best.TryGetValue(next, out double known) || candidate < known))
+                if (!distance.ContainsKey(next))
                 {
-                    best[next] = candidate;
-                    queue.Enqueue(next, (candidate, next.Value));
+                    Offer(next, key.Distance + roads.LengthOf(segmentId));
                 }
             }
         }
 
         return distance;
+
+        void Offer(NodeId node, double candidate)
+        {
+            if (candidate <= maxDistance && (!best.TryGetValue(node, out double known) || candidate < known))
+            {
+                best[node] = candidate;
+                queue.Enqueue(node, (candidate, node.Value));
+            }
+        }
+    }
+
+    /// <summary>
+    /// The distance from one point to another, given the distances from the first to the nodes; infinity if it is
+    /// out of their reach.
+    /// </summary>
+    public static double Between(RoadNetwork roads, Dictionary<NodeId, double> reach, RoadPoint from, RoadPoint to)
+    {
+        RoadSegment segment = roads.GetSegment(to.Segment);
+        double best = from.Segment == to.Segment ? Math.Abs(to.Offset - from.Offset) : double.PositiveInfinity;
+        if (reach.TryGetValue(segment.Start, out double start))
+        {
+            best = Math.Min(best, start + to.Offset);
+        }
+
+        if (reach.TryGetValue(segment.End, out double end))
+        {
+            best = Math.Min(best, end + roads.LengthOf(to.Segment) - to.Offset);
+        }
+
+        return best;
     }
 }

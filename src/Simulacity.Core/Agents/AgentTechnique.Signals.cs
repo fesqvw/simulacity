@@ -48,7 +48,7 @@ public sealed partial class AgentTechnique
                 for (int i = agent.StepIndex; i < steps.Count; i++)
                 {
                     distance += steps[i].Length;
-                    if (distance > reach)
+                    if (distance > reach || agent.EndsShort(i))
                     {
                         break;
                     }

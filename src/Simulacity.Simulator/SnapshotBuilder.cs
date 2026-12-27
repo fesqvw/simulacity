@@ -66,26 +66,28 @@ public static class SnapshotBuilder
             CurrentSpeed = agent.State == AgentState.Travelling ? agent.CurrentSpeed : 0,
             IsBlocked = agent.State == AgentState.Travelling && agent.IsBlocked,
             OnRoad = agent.State == AgentState.Travelling && agent.Route is { } route && agent.StepIndex < route.Steps.Count
-                ? ToLocation(
-                    route,
-                    agent.StepIndex,
-                    agent.DistanceOnStep,
-                    agent.Lane,
-                    simulation.Technique is AgentTechnique technique ? technique.NextLane(simulation.World.Roads, agent) : 0)
+                ? ToLocation(agent, route, simulation.Technique is AgentTechnique technique ? technique.NextLane(simulation.World.Roads, agent) : 0)
                 : null,
         };
 
-    private static RoadLocationSnapshot ToLocation(Route route, int index, double distance, int lane, int nextLane)
+    private static RoadLocationSnapshot ToLocation(Agent agent, Route route, int nextLane)
     {
+        int index = agent.StepIndex;
         RouteStep step = route.Steps[index];
         bool last = index + 1 >= route.Steps.Count;
-        return new RoadLocationSnapshot(step.Segment.Value, step.Forward, Math.Min(distance, step.Length))
+        return new RoadLocationSnapshot(step.Segment.Value, step.Forward, Math.Min(agent.DistanceOnStep, step.Length))
         {
             Next = last
                 ? null
-                : new RoadLegSnapshot(route.Steps[index + 1].Segment.Value, route.Steps[index + 1].Forward) { Lane = nextLane },
+                : new RoadLegSnapshot(route.Steps[index + 1].Segment.Value, route.Steps[index + 1].Forward)
+                {
+                    Lane = nextLane,
+                    EndDistance = agent.EndsShort(index + 1) ? agent.EndOf(index + 1) : null,
+                },
             IsLast = last,
-            Lane = lane,
+            EndDistance = agent.EndsShort(index) ? agent.EndOf(index) : null,
+            IsPullingOut = agent.IsPullingOut,
+            Lane = agent.Lane,
         };
     }
 
