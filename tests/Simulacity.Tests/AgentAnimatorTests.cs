@@ -89,7 +89,8 @@ public class AgentAnimatorTests() : InterpreterTest(50, 40, (_, _) => Task.Compl
         foreach (SimulationSnapshot snapshot in snapshots)
         {
             AgentSnapshot agent = snapshot.Agents.Single(a => a.Id == 1);
-            if (agent.State == AgentSnapshotState.Travelling && agent.CurrentSpeed > 1 && agent.Position.X is < 250 or (> 295 and < 430))
+            // It sets off from beside the dead end, a car's length along, where the simulation soon passes it.
+            if (agent.State == AgentSnapshotState.Travelling && agent.CurrentSpeed > 1 && agent.Position.X is (> 60 and < 250) or (> 295 and < 430))
             {
                 AgentPose pose = drawn[1].MinBy(d => Math.Abs(d.Time - snapshot.Tick))!.Pose;
                 Assert.Equal(agent.Position.X, pose.Front.X, 0.5);
@@ -231,7 +232,74 @@ public class AgentAnimatorTests() : InterpreterTest(50, 40, (_, _) => Task.Compl
 
         // a3 turns right, south, at (270, 200). It never strays past the lane it turns into or goes back to it.
         Assert.Contains(snapshots.SelectMany(s => s.Agents), a => a.Id == 3 && a.OnRoad is { Next: not null });
-        Assert.All(drawn[3], d => Assert.True(d.Pose.Front.X < 270 - AgentAnimator.LaneOffset + 0.3, $"at x {d.Pose.Front.X:F2}"));
+        // Not looking at its end, where it turns round at the dead end.
+        Assert.All(drawn[3].Where(d => d.Pose.Front.Y > 80), d => Assert.True(d.Pose.Front.X < 270 - AgentAnimator.LaneOffset + 0.3, $"at x {d.Pose.Front.X:F2}"));
+    }
+
+    [Fact]
+    public async Task At_a_dead_end_vehicles_wait_and_park_beside_the_road_not_past_its_end()
+    {
+        // Five set off from one end of a road and park at the other.
+        var commands = new List<string> { "road 100,200 300,200" };
+        for (int i = 1; i <= 5; i++)
+        {
+            commands.AddRange(["agent vehicle 100,200", $"send a{i} 300,200"]);
+        }
+
+        await RunAllAsync([.. commands]);
+        _publisher.Published.Clear();
+        await _interpreter.PublishAsync();
+        await RunAllAsync("run 90 1");
+        Dictionary<int, List<Drawn>> drawn = Play(_publisher.Published);
+
+        foreach (Drawn d in drawn.Values.SelectMany(frames => frames))
+        {
+            // A turn begun late swings a little past the end.
+            Assert.InRange(d.Pose.Front.X, 99.9, 305);
+            Assert.InRange(d.Pose.Back.X, 99.9, 305);
+        }
+
+        foreach (List<Drawn> frames in drawn.Values)
+        {
+            // Waiting and parked: beside the road, clear of its lanes, facing the way out.
+            Assert.True(frames[0].Pose.Front.Y < 200 - RoadDimensions.HalfWidth, $"waits at y {frames[0].Pose.Front.Y:F2}");
+            AgentPose parked = frames[^1].Pose;
+            Assert.True(parked.Front.Y > 200 + RoadDimensions.HalfWidth, $"parks at y {parked.Front.Y:F2}");
+            Assert.True(parked.Front.X < parked.Back.X);
+        }
+
+        AssertApart([.. drawn.Values.Select(frames => frames[^1].Pose)]);
+    }
+
+    [Fact]
+    public async Task Opposite_left_turns_pass_each_other()
+    {
+        await RunAllAsync(
+            "road 100,200 400,200", "road 250,50 250,350",
+            "agent vehicle 100,200", "send a1 250,350", "agent vehicle 400,200", "send a2 250,50");
+        _publisher.Published.Clear();
+        await _interpreter.PublishAsync();
+        await RunAllAsync("run 40 1");
+        Dictionary<int, List<Drawn>> drawn = Play(_publisher.Published);
+
+        foreach (var moment in drawn.Values.SelectMany(frames => frames).GroupBy(d => d.Frame))
+        {
+            AssertApart([.. moment.Select(d => d.Pose)]);
+        }
+    }
+
+    // No two vehicles' middles come within a car's width of each other.
+    private static void AssertApart(AgentPose[] cars)
+    {
+        for (int i = 0; i < cars.Length; i++)
+        {
+            for (int j = i + 1; j < cars.Length; j++)
+            {
+                double gap = Distance(
+                    PolylinePath.Lerp(cars[i].Front, cars[i].Back, 0.75), PolylinePath.Lerp(cars[j].Front, cars[j].Back, 0.75));
+                Assert.True(gap > 1.75, $"a{cars[i].Id} and a{cars[j].Id} are {gap:F2} m apart");
+            }
+        }
     }
 
     [Fact]

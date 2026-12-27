@@ -24,6 +24,7 @@ public sealed class LaneTrack
     public const double Spread = 16;
 
     private const int CurvePieces = 16;
+    private const double LeftTurnFlatness = 0.3;
 
     // How far past where two lanes meet a turn between them starts and ends.
     private const double TightestTurn = 2;
@@ -125,6 +126,13 @@ public sealed class LaneTrack
         t3 = Tangent(onto, curveAfter);
         double chord = Math.Sqrt(((p3.X - p0.X) * (p3.X - p0.X)) + ((p3.Y - p0.Y) * (p3.Y - p0.Y)));
         double handle = turn < 1e-3 ? chord / 3 : chord * 2 / 3 * Math.Tan(turn / 4) / Math.Sin(turn / 2);
+        // Opposite left turns pass each other near side to near side, so a left turn cuts its corner close to the
+        // straight line across it rather than bulging into the other's way.
+        if (cross > 0.5)
+        {
+            handle *= LeftTurnFlatness;
+        }
+
         var p1 = new Position(p0.X + (t0.X * handle), p0.Y + (t0.Y * handle), p0.Z);
         var p2 = new Position(p3.X - (t3.X * handle), p3.Y - (t3.Y * handle), p3.Z);
 

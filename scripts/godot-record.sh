@@ -44,11 +44,12 @@ dotnet build "$repo/src/Simulacity.Simulator" -v quiet -nologo >&2
 mkdir -p "$folder"
 rm -f "$folder"/frame*.png "$folder/capture.jsonl" "$folder/motion.mp4"
 work=$(mktemp -d)
-simulator= capturer=
+simulator= capturer= replayer=
 cleanup() {
     exec 3>&- || true
     [ -z "$simulator" ] || kill "$simulator" 2>/dev/null || true
     [ -z "$capturer" ] || kill "$capturer" 2>/dev/null || true
+    [ -z "$replayer" ] || pkill -KILL -f -- "--record $folder --fps" || true
     rm -rf "$work"
 }
 trap cleanup EXIT
@@ -77,7 +78,21 @@ if [ -z "${VK_ICD_FILENAMES:-}" ] && [ -f /opt/lavapipe/lvp_icd.json ]; then
 fi
 xvfb-run -a -s "-screen 0 1920x1080x24" "$GODOT" --path "$project" "${driver[@]}" --audio-driver Dummy \
     --resolution 960x540 -- --replay "$folder/capture.jsonl" --record "$folder" --fps "$fps" --from "$from" \
-    "${replay[@]}" "$@" >&2
+    "${replay[@]}" "$@" > "$work/replay.log" 2>&1 &
+replayer=$!
+# Godot now and then hangs on quitting. Once everything is written it has 30 s to go, and then is stopped.
+left=30
+while kill -0 "$replayer" 2>/dev/null; do
+    sleep 1
+    grep -q '^Recorded ' "$work/replay.log" || continue
+    left=$((left - 1))
+    [ "$left" -gt 0 ] || { echo "Godot hung on quitting; stopping it" >&2; pkill -KILL -f -- "--record $folder --fps" || true; break; }
+done
+status=0
+wait "$replayer" || status=$?
+replayer=
+cat "$work/replay.log" >&2
+grep -q '^Recorded ' "$work/replay.log" || exit "$((status ? status : 1))"
 
 if command -v ffmpeg >/dev/null && [ -f "$folder/frame00000.png" ]; then
     ffmpeg -y -loglevel error -framerate "$fps" -i "$folder/frame%05d.png" -pix_fmt yuv420p "$folder/motion.mp4"
