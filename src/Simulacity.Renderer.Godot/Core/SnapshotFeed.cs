@@ -12,11 +12,12 @@ namespace Simulacity.Renderer.GodotView;
 public sealed class SnapshotFeed : IDisposable
 {
     private readonly CancellationTokenSource _stop = new();
+    private readonly Task _receiving;
 
     public SnapshotFeed(string pipeName)
     {
         CancellationToken stop = _stop.Token;
-        _ = Task.Run(() => ReceiveAsync(pipeName, stop), stop);
+        _receiving = Task.Run(() => ReceiveAsync(pipeName, stop), stop);
     }
 
     public SnapshotInbox Inbox { get; } = new();
@@ -27,6 +28,17 @@ public sealed class SnapshotFeed : IDisposable
     public void Dispose()
     {
         _stop.Cancel();
+
+        // Godot unloads the code on quitting, so none of it should still be running by then.
+        try
+        {
+            _receiving.Wait(TimeSpan.FromSeconds(2));
+        }
+        catch (AggregateException)
+        {
+            // Cancelled before it started.
+        }
+
         _stop.Dispose();
     }
 

@@ -18,8 +18,9 @@ internal sealed class AgentDrive
     private const double CloseUpSpeed = 3;
     private const double CatchUpSpeed = 4;
     private const double EaseOff = 5;
+    private const double LeadMetres = 30;
     // The simulation's speed for turning off the road, which a vehicle rolls to its spot at.
-    private const double TurnOffSpeed = 3;
+    public const double TurnOffSpeed = 3;
     private const double ParkingBraking = 2.5;
     private const double PullOverMetres = 10;
     private const int CurvePieces = 24;
@@ -28,11 +29,18 @@ internal sealed class AgentDrive
     private const double MergeFrom = -5;
     private const double MergeOver = 9;
 
+    // How far one moves over to or from the verge in, past others at a dead end.
+    private const double SharpMergeOver = 6;
+
+    // Turning round at a dead end: how short of the end its front stays, and how far the curve's handles reach.
+    private const double ShortOfEnd = 0.3;
+    private const double TurnReach = 6;
+
     private Position[] _curve = [];
     private double[] _curveLengths = [0];
     private double _joinAt;
     private Position _shift;
-    private double _shiftOver, _startedAt;
+    private double _shiftOver, _startedAt, _moveOver;
 
     private AgentDrive(IReadOnlyList<Leg> legs, LaneTrack track)
     {
@@ -54,6 +62,9 @@ internal sealed class AgentDrive
     /// <summary>The simulated time the drive has been drawn up to.</summary>
     public double Time { get; set; }
 
+    /// <summary>The simulated time it started.</summary>
+    public double Since { get; private init; }
+
     /// <summary>Where it stops, or null while it is catching up with the simulation.</summary>
     public double? Stop { get; private set; }
 
@@ -67,6 +78,9 @@ internal sealed class AgentDrive
     public int Node { get; private set; }
 
     public bool RemoveAfter { get; set; }
+
+    /// <summary>Whether it stops by turning round at a dead end, so faces the other way on the way there.</summary>
+    public bool TurnsRound { get; private init; }
 
     /// <summary>The simulation's place, along the path, at the start and end of the step being drawn.</summary>
     public (double From, double To, double FromTime, double ToTime) Target { get; set; }
@@ -94,10 +108,13 @@ internal sealed class AgentDrive
     /// Pulls out from a place beside the road, joining the lane <paramref name="joinAt"/> metres along the track.
     /// </summary>
     public static AgentDrive PullOutBeside(
-        IReadOnlyList<Leg> legs, LaneTrack track, Position from, double along, double time)
+        IReadOnlyList<Leg> legs, LaneTrack track, Position from, double along, bool sharp, double time)
     {
-        // Along the verge past where others queue for the node, then over into the lane.
-        double joinAt = MergeFrom + MergeOver;
+        // Along the verge past where others queue for the node, then over into the lane. At a dead end, one with
+        // others standing ahead of it moves over at once, to be clear of the next.
+        double mergeFrom = Math.Max(along, MergeFrom);
+        double mergeOver = sharp ? SharpMergeOver : MergeOver;
+        double joinAt = mergeFrom + mergeOver;
         var drive = new AgentDrive(legs, track) { _joinAt = joinAt, Time = time };
         Position start = track.At(along);
         int pieces = (int)Math.Ceiling(joinAt - along);
@@ -105,7 +122,7 @@ internal sealed class AgentDrive
         for (int k = 0; k <= pieces; k++)
         {
             double d = along + ((joinAt - along) * k / pieces);
-            double left = 1 - Smooth((d - MergeFrom) / MergeOver);
+            double left = 1 - Smooth((d - mergeFrom) / mergeOver);
             Position lane = track.At(d);
             drive._curve[k] = new Position(
                 lane.X + ((from.X - start.X) * left), lane.Y + ((from.Y - start.Y) * left), lane.Z + ((from.Z - start.Z) * left));
@@ -132,12 +149,7 @@ internal sealed class AgentDrive
         drive._curve = new Position[CurvePieces + 1];
         for (int k = 0; k <= CurvePieces; k++)
         {
-            double u = (double)k / CurvePieces, v = 1 - u;
-            double a = v * v * v, b = 3 * v * v * u, c = 3 * v * u * u, d = u * u * u;
-            drive._curve[k] = new Position(
-                (a * from.X) + (b * p1.X) + (c * p2.X) + (d * end.X),
-                (a * from.Y) + (b * p1.Y) + (c * p2.Y) + (d * end.Y),
-                from.Z + ((end.Z - from.Z) * u));
+            drive._curve[k] = Bezier(from, p1, p2, end, (double)k / CurvePieces);
         }
 
         drive.Measure();
@@ -160,7 +172,7 @@ internal sealed class AgentDrive
     /// </summary>
     public static AgentDrive PullOver(
         IReadOnlyList<Leg> legs, LaneTrack track, Position from, double along, double stopAlong, double speed,
-        Position park, (double X, double Y) facing, int node, double time)
+        Position park, (double X, double Y) facing, int node, double moveOver, double time)
     {
         Position lane = track.At(along), end = track.At(stopAlong);
         double stop = Math.Max(stopAlong, along);
@@ -174,9 +186,89 @@ internal sealed class AgentDrive
             Facing = facing,
             Node = node,
             Time = time,
+            Since = time,
+            _moveOver = Math.Min(PullOverMetres, moveOver),
             _shift = new Position(from.X - lane.X, from.Y - lane.Y, from.Z - lane.Z),
             _shiftOver = Math.Max(6, Math.Sqrt(((from.X - lane.X) * (from.X - lane.X)) + ((from.Y - lane.Y) * (from.Y - lane.Y))) * 4),
         };
+    }
+
+    /// <summary>
+    /// Drives to a dead end, <paramref name="nodeAt"/> along the track, turns round there and drives back to a
+    /// stand at <paramref name="park"/>, on the verge <paramref name="parkAt"/> metres from the end.
+    /// <paramref name="back"/> is the lane it comes back along, by distance from the end.
+    /// </summary>
+    public static AgentDrive TurnRound(
+        IReadOnlyList<Leg> legs, LaneTrack track, Position from, (double X, double Y) heading, double along,
+        double nodeAt, Func<double, Position> back, Position park, (double X, double Y) facing, double parkAt,
+        int node, double speed, double time)
+    {
+        var points = new List<Position> { from };
+
+        // Up the lane to where the turn starts, taking out any way it was off the lane.
+        double reach = ShortOfEnd + (0.75 * TurnReach);
+        double turnAt = Math.Max(along, nodeAt - reach);
+        Position lane = track.At(along);
+        int pieces = (int)Math.Ceiling(turnAt - along);
+        for (int k = 1; k <= pieces; k++)
+        {
+            double d = along + ((turnAt - along) * k / pieces);
+            double left = 1 - Smooth((d - along) / 6);
+            Position p = track.At(d);
+            points.Add(new Position(p.X + ((from.X - lane.X) * left), p.Y + ((from.Y - lane.Y) * left), p.Z));
+        }
+
+        // Round to the way back: straight into the first spot, or into the lane and along it to a further one.
+        bool first = parkAt < reach + PullOverMetres / 2;
+        Position start = points[^1], end = first ? park : back(reach);
+        (double X, double Y) into = pieces > 0 ? (-facing.X, -facing.Y) : heading;
+        var p1 = new Position(start.X + (into.X * TurnReach), start.Y + (into.Y * TurnReach), start.Z);
+        var p2 = new Position(end.X - (facing.X * TurnReach), end.Y - (facing.Y * TurnReach), end.Z);
+        for (int k = 1; k <= CurvePieces; k++)
+        {
+            points.Add(Bezier(start, p1, p2, end, (double)k / CurvePieces));
+        }
+
+        if (!first)
+        {
+            Position beside = back(parkAt);
+            double mergeFrom = Math.Max(reach, parkAt - SharpMergeOver);
+            int steps = (int)Math.Ceiling(parkAt - reach);
+            for (int k = 1; k <= steps; k++)
+            {
+                double d = reach + ((parkAt - reach) * k / steps);
+                double weight = Smooth((d - mergeFrom) / Math.Max(1, parkAt - mergeFrom));
+                Position p = back(d);
+                points.Add(new Position(
+                    p.X + ((park.X - beside.X) * weight), p.Y + ((park.Y - beside.Y) * weight),
+                    p.Z + ((park.Z - beside.Z) * weight)));
+            }
+        }
+
+        var drive = new AgentDrive(legs, track)
+        {
+            _joinAt = nodeAt,
+            _curve = [.. points],
+            Speed = speed,
+            Park = park,
+            Facing = facing,
+            Node = node,
+            Time = time,
+            Since = time,
+            TurnsRound = true,
+        };
+        drive.Measure();
+        drive.Stop = drive._curveLengths[^1];
+        return drive;
+    }
+
+    private static Position Bezier(Position p0, Position p1, Position p2, Position p3, double u)
+    {
+        double v = 1 - u, a = v * v * v, b = 3 * v * v * u, c = 3 * v * u * u, d = u * u * u;
+        return new Position(
+            (a * p0.X) + (b * p1.X) + (c * p2.X) + (d * p3.X),
+            (a * p0.Y) + (b * p1.Y) + (c * p2.Y) + (d * p3.Y),
+            p0.Z + ((p3.Z - p0.Z) * u));
     }
 
     /// <summary>
@@ -209,6 +301,14 @@ internal sealed class AgentDrive
             double wanted = Math.Min(pace + Math.Min(CatchUpSpeed, Math.Sqrt(2 * Math.Max(0, target - Distance))), Following(room));
             Speed = Math.Clamp(wanted, Math.Max(0, Speed - (EaseOff * seconds)), Speed + (PickUp * seconds));
             double reached = Math.Max(Distance, Math.Min(target, Distance + Math.Min(Speed * seconds, room)));
+            // One that set off from a spot ahead of where the simulation has it doesn't stand waiting to be passed:
+            // it moves off slower than that, and is caught up with.
+            double ahead = Distance - target;
+            if (ahead > 0 && pace > 0)
+            {
+                reached = Distance + Math.Min(pace * Math.Max(0, 1 - (ahead / LeadMetres)) * seconds, room);
+            }
+
             Speed = seconds > 0 ? (reached - Distance) / seconds : Speed;
             Distance = reached;
         }
@@ -223,12 +323,15 @@ internal sealed class AgentDrive
     public (Position Front, double Parking) At(double distance)
     {
         double curve = _curveLengths[^1];
-        if (distance < curve)
+        if (distance < curve || TurnsRound)
         {
             int i = Array.BinarySearch(_curveLengths, distance);
             i = Math.Clamp(i < 0 ? ~i - 1 : i, 0, _curve.Length - 2);
             double piece = _curveLengths[i + 1] - _curveLengths[i];
-            return (PolylinePath.Lerp(_curve[i], _curve[i + 1], piece > 0 ? (distance - _curveLengths[i]) / piece : 0), 0);
+            double t = piece > 0 ? Math.Clamp((distance - _curveLengths[i]) / piece, 0, 1) : 0;
+
+            // Turning round, its rear is brought into line over the last few metres.
+            return (PolylinePath.Lerp(_curve[i], _curve[i + 1], t), TurnsRound ? Smooth(distance - curve + 2) : 0);
         }
 
         Position point = Track.At(ToTrack(distance));
@@ -241,7 +344,7 @@ internal sealed class AgentDrive
         point = new Position(point.X + (_shift.X * left), point.Y + (_shift.Y * left), point.Z + (_shift.Z * left));
 
         // Only at the very end, once past anything already parked short of its spot.
-        double over = Math.Max(1, Math.Min(PullOverMetres, stop - _startedAt));
+        double over = Math.Max(1, Math.Min(_moveOver, stop - _startedAt));
         double weight = Smooth((distance - (stop - over)) / over);
         Position end = Track.At(ToTrack(stop));
         return (
