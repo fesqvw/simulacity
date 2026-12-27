@@ -148,6 +148,21 @@ public class LaneTests : RoadNetworkTest
         Assert.Equal(3, junction.LanesOutOf(exits['t']));
     }
 
+    [Theory]
+    [InlineData(3, 2, new[] { 0, 0, 1 })]
+    [InlineData(3, 3, new[] { 0, 1, 2 })]
+    [InlineData(2, 1, new[] { 0, 0 })]
+    [InlineData(4, 2, new[] { 0, 0, 1, 1 })]
+    public void A_left_turn_pocket_is_not_counted_going_through_to_fewer_lanes(int lanes, int exitLanes, int[] expected)
+    {
+        (Junction junction, JunctionArm arm, Dictionary<char, JunctionArm> exits) = Approach(lanes, "ltr");
+        _roads.SetLanes(exits['t'].Segment, exitLanes, exitLanes);
+        junction = Junction.At(_roads, _roads.GetSegment(arm.Segment).End)!;
+
+        Assert.Equal(1, junction.PocketLanes(arm));
+        Assert.Equal(expected, Enumerable.Range(0, lanes).Select(lane => junction.OutLane(new Movement(arm, exits['t']), lane)));
+    }
+
     [Fact]
     public void A_turn_no_lane_has_an_arrow_for_is_made_from_the_near_side()
     {

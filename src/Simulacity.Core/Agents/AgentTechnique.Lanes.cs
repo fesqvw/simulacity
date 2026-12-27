@@ -52,11 +52,16 @@ public sealed partial class AgentTechnique
     }
 
     /// <summary>
-    /// What the next junction on a route asks of the lane on one of its steps.
+    /// What the next junction on a route asks of the lane on one of its steps. A lane is carried on to the junction as
+    /// <c>Math.Clamp(lane + Shift, Low, High)</c> (see <see cref="LanePlans.Shift"/>).
     /// </summary>
-    /// <param name="Narrow">The fewest lanes of any road from this step to the junction.</param>
-    /// <param name="Allowed">The lanes of the road into the junction the turn may be made from; null if any will do.</param>
-    private readonly record struct Wanted(int Narrow, IReadOnlyList<int>? Allowed)
+    /// <param name="Shift">How far the lane numbers move over on the way.</param>
+    /// <param name="Low">The leftmost lane of the road into the junction that can be reached without a change.</param>
+    /// <param name="High">The rightmost one.</param>
+    /// <param name="Allowed">
+    /// The lanes of the road into the junction the turn may be made from, in order; null if any will do.
+    /// </param>
+    private readonly record struct Wanted(int Shift, int Low, int High, IReadOnlyList<int>? Allowed)
     {
         /// <summary>How many lanes out a lane is, once it has been carried on to the junction. 0 if it will do.</summary>
         public int Miss(int lane)
@@ -66,7 +71,7 @@ public sealed partial class AgentTechnique
                 return 0;
             }
 
-            int there = Math.Min(lane, Narrow - 1);
+            int there = Math.Clamp(lane + Shift, Low, High);
             int miss = int.MaxValue;
             for (int i = 0; i < Allowed.Count; i++)
             {
@@ -87,8 +92,12 @@ public sealed partial class AgentTechnique
             (int Miss, int Off, int Lane) best = (int.MaxValue, int.MaxValue, natural);
             foreach (int allowed in Allowed)
             {
-                // Lanes from the narrowest road's last one up are all carried on to that one.
-                int lane = allowed < Narrow - 1 ? allowed : Math.Clamp(natural, Narrow - 1, count - 1);
+                // The lanes carried on to the one allowed, or else to the nearest to it that can be reached: one
+                // lane, or at either end of the range all those beyond.
+                int there = Math.Clamp(allowed, Low, High);
+                int first = there == Low ? 0 : there - Shift;
+                int last = there == High ? count - 1 : there - Shift;
+                int lane = Math.Clamp(natural, Math.Clamp(first, 0, count - 1), Math.Clamp(last, 0, count - 1));
                 (int, int, int) candidate = (Miss(lane), Math.Abs(lane - natural), lane);
                 if (candidate.CompareTo(best) < 0)
                 {
@@ -109,6 +118,7 @@ public sealed partial class AgentTechnique
         private readonly long _version = roads.Version;
         private readonly Dictionary<NodeId, Junction?> _junctions = [];
         private readonly Dictionary<(NodeId Node, Movement Movement), IReadOnlyList<int>> _allowed = [];
+        private readonly Dictionary<JunctionArm, int> _pockets = [];
 
         public bool IsOf(RoadNetwork network) => network == roads && network.Version == _version;
 
@@ -138,22 +148,81 @@ public sealed partial class AgentTechnique
         }
 
         /// <summary>
+        /// How far lane numbers move over going straight on from one road to the next through a node that isn't a
+        /// junction: by the lanes gained that are for a left-turn pocket at the junction ahead, so that the others
+        /// carry straight on. Other lanes are gained, and all lanes lost, on the kerb side (decision 0041).
+        /// </summary>
+        public int Shift(RouteStep from, RouteStep to)
+        {
+            int gained = LanesOn(to) - LanesOn(from);
+            return gained > 0 && from.Segment != to.Segment ? Math.Min(gained, PocketAhead(InBy(to))) : 0;
+        }
+
+        // How many of the leftmost lanes of a road, travelled towards an arm's node, lead into a left-turn pocket at
+        // the next junction.
+        private int PocketAhead(JunctionArm arm)
+        {
+            if (_pockets.TryGetValue(arm, out int known))
+            {
+                return known;
+            }
+
+            // On to the junction, then back again.
+            var way = new List<JunctionArm> { arm };
+            var seen = new HashSet<SegmentId> { arm.Segment };
+            int pocket = 0;
+            while (true)
+            {
+                JunctionArm last = way[^1];
+                RoadSegment segment = roads.GetSegment(last.Segment);
+                NodeId node = last.AtStart ? segment.Start : segment.End;
+                if (JunctionAt(node) is { } junction)
+                {
+                    pocket = junction.PocketLanes(last);
+                    break;
+                }
+
+                SegmentId onward = roads.SegmentsAt(node).FirstOrDefault(id => id != last.Segment, last.Segment);
+                if (!seen.Add(onward))
+                {
+                    break; // A dead end, or round in a ring.
+                }
+
+                way.Add(new JunctionArm(onward, roads.GetSegment(onward).Start != node));
+            }
+
+            for (int i = way.Count - 2; i >= 0; i--)
+            {
+                pocket -= Math.Clamp(roads.LanesInto(way[i + 1]) - roads.LanesInto(way[i]), 0, pocket);
+            }
+
+            return _pockets[arm] = pocket;
+        }
+
+        /// <summary>
         /// What the next junction, looking through nodes that aren't one, asks of the lane on a step. A route that
         /// ends first asks nothing.
         /// </summary>
         public Wanted WantedOn(IReadOnlyList<RouteStep> steps, int i)
         {
-            int narrow = int.MaxValue;
+            int shift = 0, low = 0, high = LanesOn(steps[i]) - 1;
             for (int j = i; j < steps.Count; j++)
             {
-                narrow = Math.Min(narrow, LanesOn(steps[j]));
+                if (j > i)
+                {
+                    int by = Shift(steps[j - 1], steps[j]), last = LanesOn(steps[j]) - 1;
+                    shift += by;
+                    low = Math.Clamp(low + by, 0, last);
+                    high = Math.Clamp(high + by, 0, last);
+                }
+
                 if (JunctionAt(steps[j].To) is not null)
                 {
-                    return new Wanted(narrow, j + 1 < steps.Count ? Allowed(steps, j) : null);
+                    return new Wanted(shift, low, high, j + 1 < steps.Count ? Allowed(steps, j) : null);
                 }
             }
 
-            return new Wanted(narrow, null);
+            return new Wanted(shift, low, high, null);
         }
 
         /// <summary>
@@ -181,7 +250,7 @@ public sealed partial class AgentTechnique
 
             int natural = JunctionAt(step.From) is { } junction
                 ? junction.OutLane(movement, previous)
-                : Math.Min(previous, count - 1);
+                : Math.Min(previous + Shift(steps[i - 1], step), count - 1);
             return WantedOn(steps, i).Nearest(natural, count);
         }
     }

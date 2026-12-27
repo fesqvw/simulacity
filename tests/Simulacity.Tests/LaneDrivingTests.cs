@@ -291,4 +291,64 @@ public class LaneDrivingTests
         Assert.Equal(first, Trace(reversed: false));
         Assert.Equal(first, Trace(reversed: true));
     }
+
+    [Fact]
+    public void Through_lanes_carry_straight_on_past_a_left_turn_pocket()
+    {
+        // Two lanes, widening to three before a crossroads whose other arms have two.
+        NodeId west = At(300, 1000), widening = At(800, 1000), centre = At(1000, 1000);
+        NodeId east = At(1400, 1000), north = At(1000, 1400), south = At(1000, 600);
+        SegmentId narrow = Road(west, widening, 2), pocket = Road(widening, centre, 3), exit = Road(centre, east, 2);
+        Road(north, centre, 2);
+        Road(south, centre, 2);
+        Agent[] through = [Send(west, east), Send(west, east)];
+        Agent left = Send(west, north);
+        var lanes = _vehicles.ToDictionary(vehicle => vehicle, _ => new List<(SegmentId, int)>());
+
+        Run(after: _ =>
+        {
+            foreach (Agent agent in _vehicles.Where(v => v.State == AgentState.Travelling))
+            {
+                (SegmentId, int) now = (agent.Route!.Steps[agent.StepIndex].Segment, agent.Lane);
+                if (!lanes[agent].Contains(now))
+                {
+                    lanes[agent].Add(now);
+                }
+            }
+        });
+
+        Assert.All(through, agent =>
+        {
+            int lane = lanes[agent][0].Item2;
+            Assert.Equal([(narrow, lane), (pocket, lane + 1), (exit, lane)], lanes[agent]);
+        });
+        Assert.Equal([0, 1], through.Select(agent => lanes[agent][0].Item2).Order());
+        Assert.Equal([(narrow, 0), (pocket, 0)], lanes[left].Take(2));
+        Assert.Equal(0, _technique.WrongLaneTurns);
+    }
+
+    [Fact]
+    public void Lanes_gained_without_a_left_turn_pocket_are_on_the_kerb_side()
+    {
+        NodeId west = At(300, 1000), widening = At(800, 1000), centre = At(1000, 1000);
+        SegmentId narrow = Road(west, widening, 2), wide = Road(widening, centre, 3);
+        NodeId east = At(1400, 1000), north = At(1000, 1400);
+        Road(centre, east, 3);
+        Road(north, centre);
+        _world.Roads.SetTurnArrows(new JunctionArm(wide, false), [TurnArrows.Left | TurnArrows.Through, TurnArrows.Through, TurnArrows.Through]);
+        Agent[] agents = [Send(west, east), Send(west, east)];
+        var taken = new Dictionary<Agent, (int Narrow, int Wide)>();
+
+        Run(after: _ =>
+        {
+            foreach (Agent agent in agents.Where(a => a.State == AgentState.Travelling))
+            {
+                bool before = agent.Route!.Steps[agent.StepIndex].Segment == narrow;
+                (int Narrow, int Wide) lanes = taken.GetValueOrDefault(agent);
+                taken[agent] = before ? (agent.Lane, lanes.Wide) : (lanes.Narrow, agent.Lane);
+            }
+        });
+
+        Assert.All(taken.Values, lanes => Assert.Equal(lanes.Narrow, lanes.Wide));
+    }
 }
