@@ -103,7 +103,7 @@ Residents can commute: `commuters on` sends the residents of the homes to jobs i
 
 The terrain can be shaped with `height` (one corner, or a rectangle of corners) and `hill`. `load <file>` runs a map script (`#` starts a comment at the start of a line or after a space), `new <width> <height>` starts an empty map of up to a million cells ([decision 0027](docs/decisions/0027-input-and-snapshot-limits.md)), and `help` lists every command.
 
-`maps/city.txt` is a larger example: a small city with twelve sets of traffic lights and commuters crossing a river. Load it with `dotnet run --project src/Simulacity.Simulator -- --map maps/city.txt`.
+`maps/city.txt` is a larger example: a small city with twelve sets of traffic lights, a three-lane High Street with a green wave, turn lanes, and commuters crossing a river. Load it with `dotnet run --project src/Simulacity.Simulator -- --map maps/city.txt`.
 
 Roads can have any number of lanes each way (`road ... lanes=3`). Cars choose the lane for their next turn in advance and change lanes on the way. `turnlanes` sets which way each lane may turn, `signals <node> <green> left=<s> offset=<s>` adds a protected left turn and shifts the cycle, and `greenwave` times a row of lights together.
 

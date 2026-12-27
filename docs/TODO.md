@@ -59,6 +59,8 @@
 - [x] Turn lanes and lane preselection ([0039](decisions/0039-lane-choice-and-changing.md))
 - [ ] Draw vehicles in their lane and smooth lane changes in the 3D renderer
 - [ ] Stop vehicles at the stop line of wide junctions
+- [ ] A left-turn pocket makes traffic worse: lanes keep their number from the centre line across two-road nodes, so through traffic enters the pocket (0037, 0039)
+- [ ] `turnlanes` only takes segment numbers, which change when roads are added
 - [x] Signal turn phases, offsets and a `greenwave` command ([0038](decisions/0038-signal-phases-and-offsets.md))
 - [ ] Better junction throughput (0031)
 - [x] Smoother driving: acceleration and braking, and a speed-dependent following gap, so throughput is realistic (0021, [0032](decisions/0032-acceleration-braking-and-headway.md))
