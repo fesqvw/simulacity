@@ -57,7 +57,7 @@
 - [x] Any number of lanes per direction, with buildings kept clear of the road's width ([0037](decisions/0037-lanes.md))
 - [ ] Draw the lanes and arrows in the renderers
 - [ ] Turn lanes and lane preselection
-- [ ] Signal turn phases, offsets and a `greenwave` command
+- [x] Signal turn phases, offsets and a `greenwave` command ([0038](decisions/0038-signal-phases-and-offsets.md))
 - [ ] Better junction throughput (0031)
 - [x] Smoother driving: acceleration and braking, and a speed-dependent following gap, so throughput is realistic (0021, [0032](decisions/0032-acceleration-braking-and-headway.md))
 - [x] Slow for turns and sharp bends, and brake on arrival ([0036](decisions/0036-slowing-for-turns-and-arrivals.md))
