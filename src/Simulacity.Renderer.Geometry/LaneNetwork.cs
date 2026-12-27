@@ -64,6 +64,13 @@ public sealed class LaneNetwork
 
     public double Length(Leg leg) => _roads[leg.Segment].Centre.Length;
 
+    /// <summary>How many lanes the road has the way a leg travels it.</summary>
+    public int Lanes(Leg leg)
+    {
+        RoadSegmentSnapshot road = _roads[leg.Segment].Snapshot;
+        return Math.Max(1, leg.Forward ? road.LanesForward : road.LanesBackward);
+    }
+
     public int From(Leg leg) => leg.Forward ? _roads[leg.Segment].Snapshot.Start : _roads[leg.Segment].Snapshot.End;
 
     public int To(Leg leg) => leg.Forward ? _roads[leg.Segment].Snapshot.End : _roads[leg.Segment].Snapshot.Start;
