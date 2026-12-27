@@ -49,6 +49,14 @@ public sealed partial class AgentTechnique
         public Movement Movement => Path.Movement;
     }
 
+    private static JunctionArm InBy(RouteStep step) => new(step.Segment, AtStart: !step.Forward);
+
+    private static JunctionArm OutBy(RouteStep step) => new(step.Segment, AtStart: step.Forward);
+
+    /// <summary>The movement through the node at the end of a step.</summary>
+    private static Movement MovementAt(IReadOnlyList<RouteStep> steps, int i) =>
+        new(InBy(steps[i]), i + 1 < steps.Count ? OutBy(steps[i + 1]) : null);
+
     /// <summary>A travelling vehicle during one step.</summary>
     private sealed class Vehicle(Agent agent, Lane lane, double furthest, bool arrives)
     {
@@ -146,9 +154,12 @@ public sealed partial class AgentTechnique
     }
 
     /// <summary>The lanes, the junctions, and who is about to enter each, while the vehicles move for one step.</summary>
-    private sealed class Traffic(
-        RoadNetwork roads, AgentOptions options, Rings rings, Corners corners, double deltaSeconds, double seconds)
+    private sealed partial class Traffic(
+        RoadNetwork roads, AgentOptions options, Rings rings, Corners corners, LanePlans plans, double deltaSeconds, double seconds)
     {
+        /// <summary>Turns made from a lane without the arrow for them, this step.</summary>
+        public int WrongLaneTurns { get; private set; }
+
         private readonly double spacing = options.MinimumSpacing;
         private readonly double radius = options.JunctionRadius;
 
@@ -261,32 +272,6 @@ public sealed partial class AgentTechnique
             }
         }
 
-        private int LanesOn(RouteStep step) => roads.LanesInto(InBy(step));
-
-        /// <summary>
-        /// The lane the vehicle is to use on a step of its route, from the current one on. The same every time it is
-        /// asked within a step.
-        /// </summary>
-        private int LaneOn(Agent agent, int index)
-        {
-            List<int> plan = agent.Planned;
-            IReadOnlyList<RouteStep> steps = agent.Route!.Steps;
-            if (plan.Count == 0)
-            {
-                agent.PlannedFrom = agent.StepIndex;
-                plan.Add(Math.Clamp(agent.Lane, 0, LanesOn(steps[agent.StepIndex]) - 1));
-            }
-
-            while (agent.PlannedFrom + plan.Count <= index)
-            {
-                plan.Add(Math.Min(plan[^1], LanesOn(steps[agent.PlannedFrom + plan.Count]) - 1));
-            }
-
-            return plan[index - agent.PlannedFrom];
-        }
-
-        private LaneKey KeyOn(Agent agent, int index) => new(WayKey.Of(agent.Route!.Steps[index]), LaneOn(agent, index));
-
         /// <summary>The movement through the node at the end of a step, with the lanes used.</summary>
         private Path PathAt(Agent agent, int i)
         {
@@ -350,10 +335,6 @@ public sealed partial class AgentTechnique
             return junction;
         }
 
-        private static JunctionArm InBy(RouteStep step) => new(step.Segment, AtStart: !step.Forward);
-
-        private static JunctionArm OutBy(RouteStep step) => new(step.Segment, AtStart: step.Forward);
-
         private static List<T> ListAt<TKey, T>(Dictionary<TKey, List<T>> lists, TKey key)
             where TKey : notnull
         {
@@ -378,6 +359,11 @@ public sealed partial class AgentTechnique
             foreach (Agent agent in agents)
             {
                 agent.Planned.Clear();
+            }
+
+            ChooseStartingLanes(agents);
+            foreach (Agent agent in agents)
+            {
                 agent.Lane = LaneOn(agent, agent.StepIndex);
             }
 
@@ -555,7 +541,7 @@ public sealed partial class AgentTechnique
                     && !TakenWithOneBefore(agent, hold)
                     && BrakingDistance(agent.Velocity) <= stop + Epsilon
                     && roads.SignalAt(hold.Node) is { } signal
-                    && !JunctionAt(hold.Node)!.IsGreen(arm, signal, seconds))
+                    && !JunctionAt(hold.Node)!.IsGreen(arm, hold.InLane, signal, seconds))
                 {
                     from = Math.Min(from, hold.MetresLeft);
                 }
@@ -597,10 +583,6 @@ public sealed partial class AgentTechnique
             return false;
         }
 
-        /// <summary>The movement through the node at the end of a step.</summary>
-        private static Movement MovementAt(IReadOnlyList<RouteStep> steps, int i) =>
-            new(InBy(steps[i]), i + 1 < steps.Count ? OutBy(steps[i + 1]) : null);
-
         /// <summary>
         /// Lists the junctions a vehicle doesn't hold that it could come to in this step, and those so close
         /// after them that it would have to take them at the same time to get clear.
@@ -629,8 +611,8 @@ public sealed partial class AgentTechnique
                 }
 
                 // On amber, one that can't stop any more goes on.
-                bool red = movement.In is { } arm && roads.SignalAt(node) is { } signal && !junction.IsGreen(arm, signal, seconds)
-                    && !(junction.IsAmber(arm, signal, seconds) && BrakingDistance(agent.Velocity) > distance - radius + Epsilon);
+                bool red = movement.In is { } arm && roads.SignalAt(node) is { } signal && !junction.IsGreen(arm, path.InLane, signal, seconds)
+                    && !(junction.IsAmber(arm, path.InLane, signal, seconds) && BrakingDistance(agent.Velocity) > distance - radius + Epsilon);
                 (vehicle.Gates ??= []).Add(new Gate(node, distance, path, junction, red));
                 reach = Math.Max(reach, distance + radius);
             }
@@ -1355,7 +1337,9 @@ public sealed partial class AgentTechnique
             }
 
             int startStep = agent.StepIndex;
-            double moved = Walk(roads, agent, vehicle.Arrives && !agent.IsBlocked ? double.PositiveInfinity : travel, deltaSeconds);
+            double asked = vehicle.Arrives && !agent.IsBlocked ? double.PositiveInfinity : travel;
+            WrongLaneTurns += WrongLanesPassed(agent, asked);
+            double moved = Walk(roads, agent, asked, deltaSeconds);
             agent.Lane = agent.State == AgentState.Travelling ? LaneOn(agent, agent.StepIndex) : 0;
 
             for (int i = agent.Holds.Count - 1; i >= 0; i--)

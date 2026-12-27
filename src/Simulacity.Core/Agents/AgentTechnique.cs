@@ -389,7 +389,9 @@ public sealed partial class AgentTechnique : ISimulationTechnique
             _corners = new Corners(roads, Options.LateralAcceleration);
         }
 
-        new Traffic(roads, Options, _rings, _corners, deltaSeconds, _seconds).Run(vehicles);
+        var traffic = new Traffic(roads, Options, _rings, _corners, PlansFor(roads), deltaSeconds, _seconds);
+        traffic.Run(vehicles);
+        WrongLaneTurns += traffic.WrongLaneTurns;
     }
 
     /// <summary>A vehicle is only called blocked if it was held up by more than this many metres.</summary>
@@ -539,6 +541,8 @@ public sealed partial class AgentTechnique : ISimulationTechnique
         agent.RouteCutShort = false;
         agent.StepIndex = 0;
         agent.DistanceOnStep = 0;
+        agent.Lane = 0;
+        agent.ChoosesLane = agent.Kind == AgentKind.Vehicle;
         if (route.Steps.Count == 0)
         {
             Stop(roads, agent, AgentState.Arrived, route.Start);
