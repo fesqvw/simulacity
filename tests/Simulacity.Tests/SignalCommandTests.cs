@@ -1,4 +1,6 @@
 using Simulacity.Contracts;
+using Simulacity.Core.Roads;
+using Simulacity.Simulator;
 using Simulacity.Renderer.Console;
 
 namespace Simulacity.Tests;
@@ -55,5 +57,105 @@ public class SignalCommandTests() : InterpreterTest(40, 40)
 
         await RunAsync("step 21");
         Assert.All(_publisher.Published[^1].Roads.Nodes.SelectMany(node => node.Signals ?? []), light => Assert.False(light.IsGreen));
+    }
+}
+
+/// <summary>Left-turn stages, offsets and green waves from the commands (decision 0038).</summary>
+public class GreenWaveCommandTests() : InterpreterTest(60, 40)
+{
+    // Two crossroads 200 m apart, n2 and n5.
+    private Task CorridorAsync() => RunAllAsync(
+        "road 100,200 200,200", "road 200,200 400,200", "road 200,100 200,200", "road 200,200 200,300",
+        "road 400,100 400,200", "road 400,200 400,300", "road 400,200 500,200");
+
+    private async Task<string> RunAsync(string line) => (await _interpreter.ExecuteAsync(line)).Output;
+
+    private TrafficSignal? SignalAt(string point) =>
+        World.Roads.SignalAt(World.Roads.Nodes.Single(node => $"{node.Position.X},{node.Position.Y}" == point).Id);
+
+    [Fact]
+    public async Task Signals_take_a_left_time_and_an_offset_which_the_listing_shows()
+    {
+        await CorridorAsync();
+        await RunAllAsync("lanes s2 2", "signals 200,200 15 left=6 offset=12");
+
+        Assert.Equal(new TrafficSignal(15, 6, 12), SignalAt("200,200"));
+        Assert.Contains("signals (15 s green, 6 s left, offset 12 s), cycle 51 s", await RunAsync("roads"));
+        Assert.Equal(new TrafficSignal(20, 0, 3), await Set("signals 200,200 offset=3"));
+
+        async Task<TrafficSignal?> Set(string line)
+        {
+            await RunAllAsync(line);
+            return SignalAt("200,200");
+        }
+    }
+
+    [Theory]
+    [InlineData("signals 200,200 left=2")]
+    [InlineData("signals 200,200 left=21")]
+    [InlineData("signals 200,200 offset=-1")]
+    [InlineData("signals 200,200 offset=1 offset=2")]
+    [InlineData("signals 200,200 off offset=1")]
+    [InlineData("signals 200,200 20 red=1")]
+    [InlineData("greenwave 200,200")]
+    [InlineData("greenwave 200,200 50")]
+    [InlineData("greenwave 2 400,200")]
+    [InlineData("greenwave 200,200 200,200")]
+    [InlineData("greenwave 200,200 100,200")]
+    [InlineData("greenwave 200,200 400,200 fast")]
+    public async Task A_bad_command_is_refused_and_changes_nothing(string command)
+    {
+        await CorridorAsync();
+
+        Assert.False((await _interpreter.ExecuteAsync(command)).Succeeded);
+        Assert.All(World.Roads.Nodes, node => Assert.Null(World.Roads.SignalAt(node.Id)));
+    }
+
+    [Theory]
+    [InlineData("greenwave 200,200 400,200 50", 14)] // 200 m at 13.9 m/s.
+    [InlineData("greenwave 200,200 400,200 36", 20)]
+    [InlineData("greenwave n2 400,200", 14)]
+    public async Task A_green_wave_offsets_each_junction_by_the_time_it_takes_to_get_there(string command, double offset)
+    {
+        await CorridorAsync();
+
+        await RunAllAsync("signals 200,200 15", command);
+
+        Assert.Equal(new TrafficSignal(15), SignalAt("200,200"));
+        Assert.Equal(new TrafficSignal(15, 0, offset), SignalAt("400,200"));
+    }
+
+    [Fact]
+    public async Task A_green_wave_allows_for_where_the_corridor_comes_in_each_cycle()
+    {
+        await CorridorAsync();
+
+        // A third road at 60 degrees gives n5 a phase of its own for the two left over, so it gets a cycle of 75 s.
+        await RunAllAsync("road 400,200 450,290");
+
+        CommandResult refused = await _interpreter.ExecuteAsync("greenwave 200,200 400,200");
+
+        Assert.False(refused.Succeeded);
+        Assert.Contains("cycle", refused.Output);
+        Assert.Null(SignalAt("200,200"));
+    }
+
+    [Fact]
+    public async Task The_snapshot_has_a_light_for_every_lane()
+    {
+        await CorridorAsync();
+        await RunAllAsync("lanes s1 2", "signals 200,200 10 left=4");
+
+        SignalArmSnapshot West() => _publisher.Published[^1].Roads.Nodes
+            .Single(node => node.Signals is not null).Signals!.Single(light => light.Segment == 1);
+
+        // North and south go first, with no left-turn stage, for 15 s. Then the left lane from the west.
+        Assert.Equal([false, false], West().LaneGreens);
+        await RunAllAsync("step 15");
+        Assert.Equal([true, false], West().LaneGreens);
+        Assert.False(West().IsGreen);
+        await RunAllAsync("step 9");
+        Assert.Equal([false, true], West().LaneGreens);
+        Assert.True(West().IsGreen);
     }
 }
