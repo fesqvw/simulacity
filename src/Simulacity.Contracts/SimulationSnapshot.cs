@@ -16,7 +16,8 @@ namespace Simulacity.Contracts;
 /// them still work: a snapshot without buildings or agents has none, and one without a tick length has ticks of 1 s.
 /// The same goes for <see cref="Clock"/>, <see cref="RoadSegmentSnapshot.SpeedLimit"/>,
 /// <see cref="AgentSnapshot.CurrentSpeed"/> and <see cref="AgentSnapshot.IsBlocked"/> (decision 0029), and for
-/// <see cref="RoadNodeSnapshot.Signals"/> (decision 0031).
+/// <see cref="RoadNodeSnapshot.Signals"/> (decision 0031). <see cref="Revisions"/>, <see cref="PlaybackSpeed"/>,
+/// <see cref="VehicleLength"/> and <see cref="AgentSnapshot.OnRoad"/> came with decision 0033.
 /// </remarks>
 public sealed record SimulationSnapshot(long Tick, LandSnapshot Land, RoadsSnapshot Roads)
 {
@@ -48,7 +49,37 @@ public sealed record SimulationSnapshot(long Tick, LandSnapshot Land, RoadsSnaps
     /// commuters are on (decision 0020). It isn't the same as the time that has passed since tick 0.
     /// </summary>
     public ClockSnapshot? Clock { get; init; }
+
+    /// <summary>
+    /// Change counters for the parts that rarely change, so a renderer only rebuilds what did, or null if the
+    /// sender predates them (decision 0033). A renderer with null must assume everything changed.
+    /// </summary>
+    public RevisionsSnapshot? Revisions { get; init; }
+
+    /// <summary>
+    /// How many seconds of simulated time pass per real second while the simulator is running by itself
+    /// (<c>run</c>), so a renderer can spread movement over the time until the next snapshot. Null otherwise,
+    /// such as after a <c>step</c> or an edit: show such a snapshot as it is (decision 0033).
+    /// </summary>
+    public double? PlaybackSpeed { get; init; }
+
+    /// <summary>The length of a vehicle in metres. A sender that predates it always used 4.5 m.</summary>
+    public double VehicleLength { get; init; } = 4.5;
 }
+
+/// <summary>
+/// Which state of the slow-changing parts a snapshot holds (decision 0033). Two snapshots with the same
+/// <paramref name="World"/> and the same counter have the same content in that part. Counters only compare
+/// within one world: a restarted simulator and the <c>new</c> command give a new <paramref name="World"/>.
+/// </summary>
+/// <param name="World">Which world this is.</param>
+/// <param name="Land">Goes up when land cells or corner elevations change. Roads and buildings stand on them.</param>
+/// <param name="Roads">
+/// Goes up when road nodes or segments change, speed limits included. Signals are not counted: read
+/// <see cref="RoadNodeSnapshot.Signals"/> from every snapshot.
+/// </param>
+/// <param name="Buildings">Goes up when buildings are added or removed.</param>
+public sealed record RevisionsSnapshot(Guid World, long Land, long Roads, long Buildings);
 
 /// <summary>The city's calendar (decision 0029).</summary>
 /// <param name="Day">The number of the day, counted from 0.</param>
@@ -196,4 +227,19 @@ public sealed record AgentSnapshot(int Id, AgentSnapshotKind Kind, Position Posi
 
     /// <summary>Whether a vehicle ahead held it back in the last tick (decision 0021).</summary>
     public bool IsBlocked { get; init; }
+
+    /// <summary>
+    /// Where on the road network it is, while it is travelling, so a renderer can move it along the road
+    /// between snapshots instead of cutting corners. Null when it isn't travelling (decision 0033).
+    /// </summary>
+    public RoadLocationSnapshot? OnRoad { get; init; }
 }
+
+/// <summary>A place on a road segment, and which way along it (decision 0033).</summary>
+/// <param name="Segment">The ID of the road segment.</param>
+/// <param name="Forward">Whether it is going from the segment's start node to its end node.</param>
+/// <param name="Distance">
+/// How far along the segment it is, in metres, measured in 3D along <see cref="RoadSegmentSnapshot.Points"/>
+/// from the end it entered at: the start node if <paramref name="Forward"/>, else the end node.
+/// </param>
+public sealed record RoadLocationSnapshot(int Segment, bool Forward, double Distance);

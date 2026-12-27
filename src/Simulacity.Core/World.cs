@@ -27,6 +27,21 @@ public sealed class World(LandGrid land)
     public BuildingRegistry Buildings { get; } = new();
 
     /// <summary>
+    /// Tells this world apart from every other, including one with the same content made by another run of
+    /// the program. Together with the change counters below it names a state of the static world (decision 0033).
+    /// </summary>
+    public Guid Id { get; } = Guid.NewGuid();
+
+    /// <summary>Goes up whenever a land cell or corner elevation changes.</summary>
+    public long LandVersion => Land.Version;
+
+    /// <summary>Goes up whenever a road node or segment is added, removed or changed, speed limits included. Not for signals.</summary>
+    public long RoadsVersion => Roads.Version;
+
+    /// <summary>Goes up whenever a building is added or removed.</summary>
+    public long BuildingsVersion => Buildings.Version;
+
+    /// <summary>
     /// A change counter (decision 0026): it goes up whenever the land, terrain, roads (speed limits
     /// included) or buildings change, whether through this class or directly. Compare it with an earlier
     /// value to tell whether anything worked out from the world is stale. A change that is refused and

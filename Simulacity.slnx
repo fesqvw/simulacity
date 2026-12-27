@@ -3,6 +3,10 @@
     <Project Path="src/Simulacity.Contracts/Simulacity.Contracts.csproj" />
     <Project Path="src/Simulacity.Core/Simulacity.Core.csproj" />
     <Project Path="src/Simulacity.Renderer.Console/Simulacity.Renderer.Console.csproj" />
+    <Project Path="src/Simulacity.Renderer.Geometry/Simulacity.Renderer.Geometry.csproj" />
+    <Project Path="src/Simulacity.Renderer.Godot/Simulacity.Renderer.Godot.csproj">
+      <BuildType Project="Debug" />
+    </Project>
     <Project Path="src/Simulacity.Simulator/Simulacity.Simulator.csproj" />
     <Project Path="src/Simulacity.Transport.NamedPipes/Simulacity.Transport.NamedPipes.csproj" />
   </Folder>

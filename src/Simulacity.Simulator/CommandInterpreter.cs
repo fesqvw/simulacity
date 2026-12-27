@@ -169,8 +169,11 @@ public sealed class CommandInterpreter(
     }
 
     /// <summary>Sends the current state to the renderers.</summary>
-    public Task PublishAsync(CancellationToken cancellationToken = default) =>
-        publisher.PublishAsync(SnapshotBuilder.From(Simulation), cancellationToken);
+    public Task PublishAsync(CancellationToken cancellationToken = default) => PublishAsync(null, cancellationToken);
+
+    // A frame of a run says how fast it is playing, so renderers can move things between frames.
+    private Task PublishAsync(double? playbackSpeed, CancellationToken cancellationToken) =>
+        publisher.PublishAsync(SnapshotBuilder.From(Simulation, playbackSpeed), cancellationToken);
 
     private (Outcome Outcome, bool Quit) Execute(string line)
     {
@@ -328,7 +331,7 @@ public sealed class CommandInterpreter(
                 }
 
                 done += frame;
-                await PublishAsync(cancellationToken).ConfigureAwait(false);
+                await PublishAsync(speed, cancellationToken).ConfigureAwait(false);
                 if (done < ticks)
                 {
                     await wait(frameTime, cancellationToken).ConfigureAwait(false);

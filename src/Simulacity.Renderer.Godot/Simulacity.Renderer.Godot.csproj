@@ -1,0 +1,17 @@
+<Project Sdk="Godot.NET.Sdk/4.8.0">
+
+  <!-- The Godot renderer (decision 0033). It only draws: never reference Simulacity.Core. -->
+  <PropertyGroup>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <RootNamespace>Simulacity.Renderer.GodotView</RootNamespace>
+    <!-- Repeats Directory.Build.props because the Godot editor adds it back whenever it opens the project. -->
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Simulacity.Contracts\Simulacity.Contracts.csproj" />
+    <ProjectReference Include="..\Simulacity.Renderer.Geometry\Simulacity.Renderer.Geometry.csproj" />
+    <ProjectReference Include="..\Simulacity.Transport.NamedPipes\Simulacity.Transport.NamedPipes.csproj" />
+  </ItemGroup>
+
+</Project>
