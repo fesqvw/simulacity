@@ -12,6 +12,7 @@ from collections import defaultdict
 ACCELERATION, DECELERATION = 2.5, 3.5  # The simulator's (AgentOptions), m/s2.
 WIDTH = 1.8
 FPS = 30
+LANE = 3.25
 
 
 def load(folder):
@@ -52,6 +53,71 @@ def overlap(a, b):
             if depth <= 0:
                 return 0
     return depth
+
+
+def drift(snapshots, data, poses, tick):
+    """How far vehicles are drawn from where the data has them, in their lane, away from any node."""
+    roads = snapshots[0][1]["Roads"]
+    nodes = [(n["Position"]["X"], n["Position"]["Y"]) for n in roads["Nodes"]]
+    lanes_now = {}  # (id, segment, forward) -> (lane, since when)
+    ahead, aside = [], []
+    for i, rows in poses.items():
+        if rows[0][6] != "Vehicle":
+            continue
+        last = None
+        for t in sorted(data[i]):
+            a = data[i][t]
+            road = a.get("OnRoad")
+            if road:
+                here = (road["Segment"], road["Forward"], road.get("Lane", 0))
+                if last and here[:2] == last[0][:2] and here[2] != last[0][2]:
+                    last = (here, t)
+                elif not last or here[:2] != last[0][:2]:
+                    last = (here, -math.inf)
+            if a["State"] != 1 or not road or a["CurrentSpeed"] < 0.5:
+                continue
+            x, y, h = a["Position"]["X"], a["Position"]["Y"], a["Heading"]
+            if any(math.hypot(x - nx, y - ny) < 16 for nx, ny in nodes):
+                continue
+            # The frame that shows this tick; one snapshot behind, so frames go by simulated time.
+            row = min(rows, key=lambda r: abs(r[1] - t))
+            if abs(row[1] - t) > tick / 4:
+                continue
+            dx, dy = row[2] - x, row[3] - y
+            ahead.append((abs(dx * math.cos(h) + dy * math.sin(h)), i, t))
+            # A change of lane takes up to 2 s to draw.
+            if t - last[1] >= 2:
+                right = dx * math.sin(h) - dy * math.cos(h)
+                aside.append((abs(right - LANE * (road.get("Lane", 0) + 0.5)), i, t))
+    print("\nDrawn against the data, travelling vehicles over 16 m from any node (metres):")
+    for name, errors in (("along the road", ahead), ("off the middle of its lane", aside)):
+        errors.sort()
+        if errors:
+            n = len(errors)
+            print(f"  {name}: {n} samples, median {errors[n // 2][0]:.2f}, 99th percentile {errors[n * 99 // 100][0]:.2f}, "
+                  f"over 1 m {sum(1 for e in errors if e[0] > 1)}, worst {errors[-1][0]:.2f} "
+                  f"(a{errors[-1][1]} at t={errors[-1][2]:g})")
+
+
+def data_overlaps(data, length):
+    """The pairs that overlap even with each vehicle drawn straight, in its lane, exactly where the data has it."""
+    ticks = defaultdict(list)
+    for i, states in data.items():
+        for t, a in states.items():
+            road = a.get("OnRoad")
+            # One yet to set off (standing at the start of its road) is drawn parked, not there.
+            if a["Kind"] != 1 or a["State"] != 1 or not road or (a["CurrentSpeed"] < 0.05 and road["Distance"] < 0.01):
+                continue
+            h, right = a["Heading"], LANE * (road.get("Lane", 0) + 0.5)
+            x, y = a["Position"]["X"] + math.sin(h) * right, a["Position"]["Y"] - math.cos(h) * right
+            ticks[t].append((i, (0, 0, x, y, x - math.cos(h), y - math.sin(h), 0, 0)))
+    found = set()
+    for cars in ticks.values():
+        for n, (i, a) in enumerate(cars):
+            for j, b in cars[n + 1:]:
+                if math.hypot(a[2] - b[2], a[3] - b[3]) < length + 2 and overlap(corners(a, length), corners(b, length)) > 1:
+                    found.add(tuple(sorted((i, j))))
+    return found
 
 
 def main():
@@ -153,6 +219,8 @@ def main():
                 sim = data[i].get(t)
                 print(f"      t={t:5.1f} drawn {metres / tick:6.2f} data {sim['CurrentSpeed'] if sim else float('nan'):6.2f}")
 
+    drift(snapshots, data, poses, tick)
+
     print("\nOverlapping vehicles (drawn rectangles, deeper than 0.05 m):")
     frames = defaultdict(list)
     for i, rows in poses.items():
@@ -169,6 +237,10 @@ def main():
                         pairs[tuple(sorted((i, j)))].append((frame, depth, a[2], a[3], a[1]))
     if not pairs:
         print("  none")
+    inherent = data_overlaps(data, length)
+    deep = [p for p, hits in pairs.items() if max(h[1] for h in hits) > 1]
+    print(f"  {len(pairs)} pairs, {len(deep)} of them by over 1 m, of which {sum(p in inherent for p in deep)} also overlap "
+          f"by over 1 m where the data has them, in their lanes ({len(inherent)} pairs do in all)")
     for pair, hits in sorted(pairs.items()):
         worst = max(hits, key=lambda h: h[1])
         print(f"  a{pair[0]} and a{pair[1]}: {len(hits)} frames, up to {worst[1]:.2f} m, "

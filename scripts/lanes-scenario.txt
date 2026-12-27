@@ -1,0 +1,109 @@
+# The scene for scripts/godot-record.sh with lanes: a signalled crossroads with three lanes each way on the
+# main road, two on the cross road and protected left turns, and a smaller signalled junction before it.
+# A few vehicles set off every few seconds from each end, going every way.
+
+new 60 50 10
+road 20,250 580,250 lanes=3
+road 300,30 300,470 lanes=2
+road 140,120 140,380
+signals 300,250 16 left=8
+signals 140,250 12
+
+agent vehicle 20,250
+send a1 580,250
+agent vehicle 580,250
+send a2 300,30
+agent vehicle 300,30
+send a3 580,250
+agent vehicle 300,470
+send a4 300,30
+step 2
+agent vehicle 20,250
+send a5 300,470
+agent vehicle 580,250
+send a6 300,470
+step 2
+agent vehicle 20,250
+send a7 300,30
+agent vehicle 580,250
+send a8 20,250
+agent vehicle 300,30
+send a9 300,470
+agent vehicle 300,470
+send a10 580,250
+step 2
+agent vehicle 20,250
+send a11 580,250
+agent vehicle 580,250
+send a12 300,30
+step 2
+agent vehicle 20,250
+send a13 300,470
+agent vehicle 580,250
+send a14 300,470
+agent vehicle 300,30
+send a15 20,250
+agent vehicle 300,470
+send a16 20,250
+step 2
+agent vehicle 20,250
+send a17 300,30
+agent vehicle 580,250
+send a18 20,250
+step 2
+agent vehicle 20,250
+send a19 580,250
+agent vehicle 580,250
+send a20 300,30
+agent vehicle 300,30
+send a21 580,250
+agent vehicle 300,470
+send a22 300,30
+step 2
+agent vehicle 20,250
+send a23 300,470
+agent vehicle 580,250
+send a24 300,470
+step 2
+agent vehicle 20,250
+send a25 300,30
+agent vehicle 580,250
+send a26 20,250
+agent vehicle 300,30
+send a27 300,470
+agent vehicle 300,470
+send a28 580,250
+step 2
+agent vehicle 20,250
+send a29 580,250
+agent vehicle 580,250
+send a30 300,30
+step 2
+agent vehicle 20,250
+send a31 300,470
+agent vehicle 580,250
+send a32 300,470
+agent vehicle 300,30
+send a33 20,250
+agent vehicle 300,470
+send a34 20,250
+step 2
+agent vehicle 20,250
+send a35 300,30
+agent vehicle 580,250
+send a36 20,250
+step 2
+agent vehicle 20,250
+send a37 580,250
+agent vehicle 580,250
+send a38 300,30
+agent vehicle 300,30
+send a39 580,250
+agent vehicle 300,470
+send a40 300,30
+step 2
+agent vehicle 20,250
+send a41 300,470
+agent vehicle 580,250
+send a42 300,470
+step 2

@@ -7,10 +7,11 @@ namespace Simulacity.Renderer.Geometry;
 /// distance from the start of the first leg.
 /// </summary>
 /// <remarks>
-/// A turn starts <see cref="TurnBefore"/> metres before the node, where a vehicle waits at a red light. The
-/// difference in length between the drawn curve and the simulation's two straight legs is spread from
-/// <see cref="Spread"/> metres before the node to as far after it. The speed along it is continuous at both
-/// ends: it dips a little inside a tight turn rather than stepping.
+/// A turn starts <see cref="TurnBefore"/> metres before the node, where a vehicle waits at a red light, or as
+/// much further back as a lane far from the middle of the road needs. Up to <see cref="TurnBefore"/> drawn
+/// distances are the simulation's, so queues are drawn where they are. The difference in length between the drawn curve and the
+/// simulation's two straight legs is made up from there to <see cref="Spread"/> metres past the node. The speed
+/// along it is continuous at both ends: it dips a little inside a tight turn rather than stepping.
 /// </remarks>
 public sealed class LaneTrack
 {
@@ -18,27 +19,39 @@ public sealed class LaneTrack
     public const double TurnBefore = 4;
 
     /// <summary>
-    /// How far either side of a node the drawn distance may differ from the simulation's, in metres, on legs
-    /// long enough.
+    /// How far past a node the drawn distance may differ from the simulation's, in metres, on legs long enough.
     /// </summary>
     public const double Spread = 16;
 
     private const int CurvePieces = 16;
 
-    private sealed record Corner(double Start, double Span, Position[] Points, double[] Lengths);
+    // How far past where two lanes meet a turn between them starts and ends.
+    private const double TightestTurn = 2;
+
+    // Going straight on into a lane further over, how far past the node the move across takes.
+    private const double StraightShift = 12;
+
+    private sealed record Corner(double Start, double Span, double Exact, Position[] Points, double[] Lengths);
 
     private readonly LaneNetwork _network;
     private readonly IReadOnlyList<Leg> _legs;
     private readonly double[] _starts;
-    private readonly double _offset;
+    private readonly double[] _offsets;
     private readonly Corner[] _corners;
 
     public LaneTrack(LaneNetwork network, IReadOnlyList<Leg> legs, double offset)
+        : this(network, legs, [.. Enumerable.Repeat(offset, legs?.Count ?? 0)])
+    {
+    }
+
+    /// <summary>A track that runs <paramref name="offsets"/> right of the centre line, one for each leg.</summary>
+    public LaneTrack(LaneNetwork network, IReadOnlyList<Leg> legs, IReadOnlyList<double> offsets)
     {
         _network = network ?? throw new ArgumentNullException(nameof(network));
         ArgumentNullException.ThrowIfNull(legs);
+        ArgumentNullException.ThrowIfNull(offsets);
         _legs = legs;
-        _offset = offset;
+        _offsets = [.. offsets];
         _starts = new double[legs.Count];
         for (int i = 1; i < legs.Count; i++)
         {
@@ -59,42 +72,63 @@ public sealed class LaneTrack
             }
         }
 
+        int leg = LegIndex(distance);
+        return _network.LanePoint(_legs[leg], distance - _starts[leg], _offsets[leg]);
+    }
+
+    /// <summary>The leg a distance from the start of the first one is on.</summary>
+    public Leg LegAt(double distance) => _legs[LegIndex(distance)];
+
+    private int LegIndex(double distance)
+    {
         int leg = _legs.Count - 1;
         while (leg > 0 && distance < _starts[leg])
         {
             leg--;
         }
 
-        return _network.LanePoint(_legs[leg], distance - _starts[leg], _offset);
+        return leg;
     }
 
     private Corner MakeCorner(int i)
     {
         Leg into = _legs[i - 1], onto = _legs[i];
         double inLength = _network.Length(into), outLength = _network.Length(onto);
-        double before = Math.Min(TurnBefore, inLength / 2);
-        double curveAfter = Math.Min(TurnBefore, outLength / 2);
+        double inOffset = _offsets[i - 1], outOffset = _offsets[i];
+        (double X, double Y) t0 = Tangent(into, inLength - Math.Min(TurnBefore, inLength / 2));
+        (double X, double Y) t3 = Tangent(onto, Math.Min(TurnBefore, outLength / 2));
+        double cross = (t0.X * t3.Y) - (t0.Y * t3.X);
+        double turn = Math.Abs(Math.Atan2(cross, (t0.X * t3.X) + (t0.Y * t3.Y)));
+        double wantedBefore = TurnBefore, wantedAfter = TurnBefore;
+        if (Math.Abs(cross) > 0.5)
+        {
+            // Where the two lanes meet, before the node on the way in and after it on the way out. A turn into or
+            // out of a lane far from the middle has to start and end that much further from the node.
+            double x = (outOffset * t3.Y) - (inOffset * t0.Y), y = (inOffset * t0.X) - (outOffset * t3.X);
+            double meetsIn = -((x * t3.Y) - (y * t3.X)) / cross;
+            double meetsOut = -((t0.X * y) - (t0.Y * x)) / cross;
+            wantedBefore = Math.Max(TurnBefore, meetsIn + TightestTurn);
+            wantedAfter = Math.Max(TurnBefore, meetsOut + TightestTurn);
+        }
+        else if (Math.Abs(inOffset - outOffset) > 0.1)
+        {
+            wantedAfter = StraightShift;
+        }
+
+        double before = Math.Min(wantedBefore, inLength / 2);
+        double curveAfter = Math.Min(wantedAfter, outLength / 2);
         double after = Math.Max(curveAfter, Math.Min(Spread, outLength / 2));
 
-        // Going straight on there is nothing to make up, so the spread only matters in a turn.
-        double lead = Math.Max(before, Math.Min(Spread, inLength / 2));
-        Position p0 = _network.LanePoint(into, inLength - before, _offset);
-        Position p3 = _network.LanePoint(onto, curveAfter, _offset);
-        (double X, double Y) t0 = Tangent(into, inLength - before);
-        (double X, double Y) t3 = Tangent(onto, curveAfter);
-        double turn = Math.Abs(Math.Atan2((t0.X * t3.Y) - (t0.Y * t3.X), (t0.X * t3.X) + (t0.Y * t3.Y)));
+        Position p0 = _network.LanePoint(into, inLength - before, inOffset);
+        Position p3 = _network.LanePoint(onto, curveAfter, outOffset);
+        t0 = Tangent(into, inLength - before);
+        t3 = Tangent(onto, curveAfter);
         double chord = Math.Sqrt(((p3.X - p0.X) * (p3.X - p0.X)) + ((p3.Y - p0.Y) * (p3.Y - p0.Y)));
         double handle = turn < 1e-3 ? chord / 3 : chord * 2 / 3 * Math.Tan(turn / 4) / Math.Sin(turn / 2);
         var p1 = new Position(p0.X + (t0.X * handle), p0.Y + (t0.Y * handle), p0.Z);
         var p2 = new Position(p3.X - (t3.X * handle), p3.Y - (t3.Y * handle), p3.Z);
 
         var points = new List<Position>();
-        int leading = (int)Math.Ceiling(lead - before);
-        for (int k = 0; k < leading; k++)
-        {
-            points.Add(_network.LanePoint(into, inLength - lead + ((lead - before) * k / leading), _offset));
-        }
-
         for (int k = 0; k <= CurvePieces; k++)
         {
             double u = (double)k / CurvePieces, v = 1 - u;
@@ -108,7 +142,7 @@ public sealed class LaneTrack
         int straight = (int)Math.Ceiling(after - curveAfter);
         for (int k = 1; k <= straight; k++)
         {
-            points.Add(_network.LanePoint(onto, curveAfter + ((after - curveAfter) * k / straight), _offset));
+            points.Add(_network.LanePoint(onto, curveAfter + ((after - curveAfter) * k / straight), outOffset));
         }
 
         var lengths = new double[points.Count];
@@ -118,7 +152,8 @@ public sealed class LaneTrack
             lengths[k] = lengths[k - 1] + Math.Sqrt((dx * dx) + (dy * dy));
         }
 
-        return new Corner(_starts[i] - lead, lead + after, [.. points], lengths);
+        return new Corner(
+            _starts[i] - before, before + after, Math.Max(0, before - TurnBefore), [.. points], lengths);
     }
 
     private (double X, double Y) Tangent(Leg leg, double distance)
@@ -132,12 +167,20 @@ public sealed class LaneTrack
     private static Position OnCorner(Corner corner, double distance)
     {
         double total = corner.Lengths[^1];
-        double x = (distance - corner.Start) / corner.Span;
-        double ratio = total / corner.Span;
+        double into = distance - corner.Start;
+        double at = into;
+        if (into > corner.Exact)
+        {
+            double span = corner.Span - corner.Exact, left = total - corner.Exact;
+            double x = (into - corner.Exact) / span;
+            double ratio = left / span;
 
-        // The speed along the curve is 1 + 6 (ratio - 1) x (1 - x): equal to the simulation's at both ends.
-        double share = ratio > 0.4 ? (x + ((ratio - 1) * x * x * (3 - (2 * x)))) / ratio : x;
-        double at = Math.Clamp(share, 0, 1) * total;
+            // The speed along the curve is 1 + 6 (ratio - 1) x (1 - x): equal to the simulation's at both ends.
+            double share = ratio > 0.4 ? (x + ((ratio - 1) * x * x * (3 - (2 * x)))) / ratio : x;
+            at = corner.Exact + (Math.Clamp(share, 0, 1) * left);
+        }
+
+        at = Math.Clamp(at, 0, total);
         int i = Array.BinarySearch(corner.Lengths, at);
         i = Math.Clamp(i < 0 ? ~i - 1 : i, 0, corner.Points.Length - 2);
         double piece = corner.Lengths[i + 1] - corner.Lengths[i];

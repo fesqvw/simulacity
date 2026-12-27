@@ -13,20 +13,20 @@ internal sealed class AgentDrive
 {
     private const double Braking = 3.5;
     private const double HardestBraking = 8;
-    private const double PickUp = 4;
+    private const double PickUp = 5;
     private const double CreepSpeed = 0.7;
     private const double CloseUpSpeed = 3;
-    private const double CatchUpSpeed = 3;
+    private const double CatchUpSpeed = 4;
     private const double EaseOff = 5;
     // The simulation's speed for turning off the road, which a vehicle rolls to its spot at.
     private const double TurnOffSpeed = 3;
     private const double ParkingBraking = 2.5;
-    private const double PullOverMetres = 7;
+    private const double PullOverMetres = 10;
     private const int CurvePieces = 24;
 
     // Where one lined up behind the node it starts at moves over into the lane: from here, over this far.
-    private const double MergeFrom = -2;
-    private const double MergeOver = 14;
+    private const double MergeFrom = -5;
+    private const double MergeOver = 9;
 
     private Position[] _curve = [];
     private double[] _curveLengths = [0];
