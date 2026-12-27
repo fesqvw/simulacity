@@ -112,6 +112,89 @@ public class SignalPhaseTests : RoadNetworkTest
     }
 
     [Fact]
+    public void A_left_turn_stage_nobody_calls_for_goes_to_traffic_going_straight_on()
+    {
+        (Junction junction, JunctionArm[] arms) = Crossroads(2);
+        var signal = new TrafficSignal(10, 4);
+        _roads.SetSignal(_centre, signal);
+        LeftStage first = Assert.Single(junction.LeftStagesStarting(signal, 0, 0));
+        junction.CallLeftStage(first, []);
+        (JunctionArm south, JunctionArm north) = (arms[0], arms[2]);
+
+        for (int t = 0; t < 48; t++)
+        {
+            foreach (JunctionArm arm in new[] { south, north })
+            {
+                Assert.False(junction.IsGreen(arm, 0, signal, t) || junction.IsAmber(arm, 0, signal, t));
+                Assert.Equal(t < 19, junction.IsGreen(arm, 1, signal, t));
+                Assert.Equal(t is >= 19 and < 22, junction.IsAmber(arm, 1, signal, t));
+            }
+        }
+
+        // The call was for that turn of the cycle only: the next has the programmed stages.
+        Assert.True(junction.IsGreen(south, 0, signal, 48));
+        Assert.False(junction.IsGreen(south, 1, signal, 48));
+        Assert.Equal(48, junction.CycleSeconds(signal));
+    }
+
+    [Fact]
+    public void A_left_turn_stage_called_for_by_one_side_lets_that_side_go_ahead_of_the_other()
+    {
+        (Junction junction, JunctionArm[] arms) = Crossroads(2);
+        var signal = new TrafficSignal(10, 4);
+        _roads.SetSignal(_centre, signal);
+        (JunctionArm south, JunctionArm north) = (arms[0], arms[2]);
+        junction.CallLeftStage(Assert.Single(junction.LeftStagesStarting(signal, 0, 0)), [south]);
+
+        for (int t = 0; t < 24; t++)
+        {
+            Assert.Equal(t < 4, junction.IsGreen(south, 0, signal, t));
+            Assert.Equal(t is >= 4 and < 7, junction.IsAmber(south, 0, signal, t));
+            Assert.Equal(t < 19, junction.IsGreen(south, 1, signal, t));
+            Assert.False(junction.IsGreen(north, 0, signal, t));
+            Assert.Equal(t is >= 9 and < 19, junction.IsGreen(north, 1, signal, t));
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void Whatever_is_called_for_no_left_turn_is_green_with_traffic_it_crosses(bool southCalls, bool northCalls)
+    {
+        (Junction junction, JunctionArm[] arms) = Crossroads(2);
+        var signal = new TrafficSignal(10, 4);
+        _roads.SetSignal(_centre, signal);
+        junction.CallLeftStage(
+            Assert.Single(junction.LeftStagesStarting(signal, 0, 0)),
+            arms.Where((_, i) => (i == 0 && southCalls) || (i == 2 && northCalls)));
+        junction.CallLeftStage(
+            Assert.Single(junction.LeftStagesStarting(signal, 1, 24)),
+            arms.Where((_, i) => (i == 1 && southCalls) || (i == 3 && northCalls)));
+
+        var movements =
+            from i in arms
+            from o in arms
+            where i != o
+            from lane in junction.InLanes(new Movement(i, o))
+            select new Movement(i, o, lane, junction.OutLane(new Movement(i, o), lane));
+        foreach (int t in Enumerable.Range(0, 48))
+        {
+            Movement[] lit = [.. movements.Where(m =>
+                junction.IsGreen(m.In!.Value, m.InLane, signal, t) || junction.IsAmber(m.In!.Value, m.InLane, signal, t))];
+
+            // Right turns, and left turns from a shared lane, give way as always. A lane only for turning left
+            // never has to: nothing lit crosses it or ends where it does.
+            Assert.All(
+                lit.Where(m => junction.ArrowsAt(m.In!.Value)[m.InLane] == TurnArrows.Left),
+                left => Assert.All(lit, other => Assert.False(
+                    other.In != left.In && junction.TurnOf(other.In!.Value, other.Out!.Value) == TurnArrows.Through
+                        && junction.Conflicts(left, other))));
+        }
+    }
+
+    [Fact]
     public void Without_a_left_only_lane_the_left_time_changes_nothing()
     {
         (Junction junction, JunctionArm[] arms) = Crossroads();

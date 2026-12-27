@@ -1,3 +1,4 @@
+using Simulacity.Core.Agents;
 using Simulacity.Contracts;
 using Simulacity.Core.Roads;
 using Simulacity.Simulator;
@@ -141,6 +142,33 @@ public class GreenWaveCommandTests() : InterpreterTest(60, 40)
     }
 
     [Fact]
+    public async Task With_nobody_waiting_to_turn_left_the_snapshot_shows_straight_on_green_instead()
+    {
+        await CorridorAsync();
+        await RunAllAsync("lanes s1 2", "signals 200,200 10 left=4", "step 15");
+
+        SignalArmSnapshot west = _publisher.Published[^1].Roads.Nodes
+            .Single(node => node.Signals is not null).Signals!.Single(light => light.Segment == 1);
+
+        Assert.Equal([false, true], west.LaneGreens);
+        Assert.True(west.IsGreen);
+    }
+
+    // It waits in the left lane, which shows green in the left-turn stage only, though it isn't turning.
+    [Theory]
+    [InlineData("200,200")]
+    [InlineData("200,300")]
+    public async Task A_vehicle_in_a_left_lane_gets_there_whether_or_not_it_is_turning_from_it(string destination)
+    {
+        await CorridorAsync();
+        await RunAllAsync("lanes s1 2", "signals 200,200 10 left=4", "agent vehicle 100,200", $"send a1 {destination}");
+
+        await RunAllAsync("step 90");
+
+        Assert.Equal(AgentState.Arrived, Assert.Single(_interpreter.Simulation.Agents).State);
+    }
+
+    [Fact]
     public async Task The_snapshot_has_a_light_for_every_lane()
     {
         await CorridorAsync();
@@ -149,11 +177,14 @@ public class GreenWaveCommandTests() : InterpreterTest(60, 40)
         SignalArmSnapshot West() => _publisher.Published[^1].Roads.Nodes
             .Single(node => node.Signals is not null).Signals!.Single(light => light.Segment == 1);
 
-        // North and south go first, with no left-turn stage, for 15 s. Then the left lane from the west.
+        // North and south go first, with no left-turn stage, for 15 s. Then the left lane from the west, which is
+        // called for by a vehicle waiting there to turn left.
+        await RunAllAsync("agent vehicle 100,200", "send a1 200,300");
         Assert.Equal([false, false], West().LaneGreens);
+        // With nobody to turn left from the east, the west goes straight on at the same time.
         await RunAllAsync("step 15");
-        Assert.Equal([true, false], West().LaneGreens);
-        Assert.False(West().IsGreen);
+        Assert.Equal([true, true], West().LaneGreens);
+        Assert.True(West().IsGreen);
         await RunAllAsync("step 9");
         Assert.Equal([false, true], West().LaneGreens);
         Assert.True(West().IsGreen);
