@@ -4,12 +4,17 @@ using Simulacity.Contracts;
 namespace Simulacity.Renderer.Geometry;
 
 /// <summary>Road surfaces with their markings, and what is built to carry them.</summary>
-public sealed record RoadMeshes(MeshData Surface, MeshData Structures);
+public sealed record RoadMeshes(MeshData Surface, MeshData Structures)
+{
+    /// <summary>What shows where tunnels run, drawn see-through over the ground.</summary>
+    public MeshData Trace { get; init; } = new();
+}
 
 /// <summary>
 /// Meshes for the roads between junctions (<see cref="BuildRoads"/>) and for the junctions
 /// (<see cref="BuildJunctions"/>). A road on the ground is draped on it; bridges get a deck, railings and
-/// piers; tunnels get portals, and dashes on the ground above that show where they run.
+/// piers; tunnels get a cutting down to an arched portal, and a faint band on the ground above that shows where
+/// they run.
 /// </summary>
 public static class RoadMeshBuilder
 {
@@ -38,12 +43,12 @@ public static class RoadMeshBuilder
             }
         }
 
-        foreach (TunnelPortal portal in layout.Portals)
+        foreach (TunnelCut cut in surface.Cuts)
         {
-            builder.Portal(portal);
+            TunnelStructures.Add(builder.Structures, frame, surface, cut);
         }
 
-        return new RoadMeshes(builder.Surface, builder.Structures);
+        return new RoadMeshes(builder.Surface, builder.Structures) { Trace = builder.Trace };
     }
 
     public static RoadMeshes BuildJunctions(RoadLayout layout, TerrainSurface surface, MapFrame frame)
@@ -70,6 +75,8 @@ public static class RoadMeshBuilder
 
         public MeshData Structures { get; } = new();
 
+        public MeshData Trace { get; } = new();
+
         // How many roads meet at each end of each segment.
         private readonly Dictionary<(int, bool), int> _degree = layout.Junctions
             .SelectMany(j => j.Arms.Select(a => (Key: (a.Segment, a.AtStart), j.Arms.Count)))
@@ -80,10 +87,36 @@ public static class RoadMeshBuilder
             PolylinePath path = layout.Paths[segment.Id];
             if (level == RoadLevelKind.Tunnel)
             {
-                TunnelTrace(segment, path, from, to);
+                // What the cuttings lay open is drawn as road; the rest runs out of sight.
+                double at = from;
+                foreach (TunnelCut cut in surface.Cuts.Where(c => c.Segment == segment.Id).OrderBy(c => c.From))
+                {
+                    double start = Math.Max(cut.From, from), end = Math.Min(cut.To, to);
+                    if (end - start > 0.01)
+                    {
+                        if (start - at > 0.01)
+                        {
+                            TunnelTrace(segment, path, at, start);
+                        }
+
+                        Road(segment, path, RoadLevelKind.Tunnel, start, end);
+                        at = end;
+                    }
+                }
+
+                if (to - at > 0.01)
+                {
+                    TunnelTrace(segment, path, at, to);
+                }
+
                 return;
             }
 
+            Road(segment, path, level, from, to);
+        }
+
+        private void Road(RoadSegmentSnapshot segment, PolylinePath path, RoadLevelKind level, double from, double to)
+        {
             IReadOnlyList<Position> centre = new PolylinePath(path.Slice(from, to)).Resample(surface.CellSize / 4);
             // Traffic keeps to the right, so the lanes left of the points are the backward ones.
             double leftWidth = RoadDimensions.HalfWidthFor(segment.LanesBackward);
@@ -107,7 +140,7 @@ public static class RoadMeshBuilder
                 Railing(Ribbons.Offset(centre, -rightWidth - 0.25));
                 Piers(segment, path, from, to);
             }
-            else
+            else if (level == RoadLevelKind.Ground)
             {
                 Embankment(right);
                 Embankment(leftReversed);
@@ -182,46 +215,6 @@ public static class RoadMeshBuilder
             }
 
             System.Numerics.Vector3 Under(Position p) => frame.ToView(p with { Z = p.Z - RoadDimensions.DeckThickness });
-        }
-
-        public void Portal(TunnelPortal portal)
-        {
-            Position at = portal.Position with { Z = Draping.HeightAt(surface, portal.Position) };
-            double h = portal.Heading, ux = Math.Cos(h), uy = Math.Sin(h), nx = -uy, ny = ux;
-            const double depth = 3, pillar = 1, lintel = 1.2, sunk = 1.5;
-            double leftSide = RoadDimensions.OuterHalfWidthFor(portal.LanesLeft) + (pillar / 2);
-            double rightSide = RoadDimensions.OuterHalfWidthFor(portal.LanesRight) + (pillar / 2);
-            double leftWidth = RoadDimensions.HalfWidthFor(portal.LanesLeft);
-            double rightWidth = RoadDimensions.HalfWidthFor(portal.LanesRight);
-            double middle = (leftSide - rightSide) / 2;
-            Position Place(double along, double across, double up) =>
-                new(at.X + (ux * along) + (nx * across), at.Y + (uy * along) + (ny * across), at.Z + up);
-
-            foreach (double across in new[] { -rightSide, leftSide })
-            {
-                Solids.AddBox(
-                    Structures, frame, Place(depth / 2, across, -sunk), h, depth, pillar,
-                    RoadDimensions.PortalClearance + lintel + sunk, RoadColours.Concrete);
-            }
-
-            double inside = leftSide + rightSide - pillar;
-            Solids.AddBox(
-                Structures, frame, Place(depth / 2, middle, RoadDimensions.PortalClearance), h, depth, inside, lintel,
-                RoadColours.Concrete);
-
-            // The asphalt carries on into the mouth, over any ground that rises into it.
-            Draping.AddQuad(
-                Surface, frame, surface, Place(-0.4, -rightWidth, 0), Place(1.15, -rightWidth, 0),
-                Place(1.15, leftWidth, 0), Place(-0.4, leftWidth, 0), RoadDimensions.SurfaceLift,
-                RoadColours.Asphalt);
-
-            // The dark of the tunnel, a little way in, and the back that closes the block.
-            Solids.AddBox(
-                Structures, frame, Place(1.2, middle, -sunk), h, 0.1, inside, RoadDimensions.PortalClearance + sunk,
-                RoadColours.TunnelMouth);
-            Solids.AddBox(
-                Structures, frame, Place(depth - 0.15, middle, -sunk), h, 0.3, inside, RoadDimensions.PortalClearance + sunk,
-                RoadColours.Concrete);
         }
 
         private Position Mouth(RoadArm arm, double offset) =>
@@ -550,18 +543,22 @@ public static class RoadMeshBuilder
             return false;
         }
 
-        // Dashes on the ground (or water) above a tunnel, so its course can be seen.
+        // A faint band with dashed edges on the ground (or water) above a tunnel, so its course can be seen.
         private void TunnelTrace(RoadSegmentSnapshot segment, PolylinePath path, double from, double to)
         {
             double leftWidth = RoadDimensions.HalfWidthFor(segment.LanesBackward);
             double rightWidth = RoadDimensions.HalfWidthFor(segment.LanesForward);
             double sunk = surface.Lowest - 100;
-            for (double at = from + 6; at + 4 < to - 3; at += 9)
+            Position[] Sunk(double a, double b) =>
+                [.. new PolylinePath(path.Slice(a, b)).Resample(surface.CellSize / 4).Select(p => p with { Z = sunk })];
+
+            Strip(Sunk(from, to), -rightWidth, leftWidth, RoadDimensions.SurfaceLift / 2, RoadColours.TunnelShade, Trace);
+            for (double at = from + 2; at + 3 < to; at += 7)
             {
-                Position[] dash = [.. path.Slice(at, at + 4).Select(p => p with { Z = sunk })];
+                Position[] dash = Sunk(at, at + 3.5);
                 foreach (double offset in new[] { -rightWidth, leftWidth })
                 {
-                    Strip(dash, offset - 0.4, offset + 0.4, RoadDimensions.SurfaceLift / 2, RoadColours.TunnelTrace, Structures);
+                    Strip(dash, offset - 0.25, offset + 0.25, RoadDimensions.SurfaceLift, RoadColours.TunnelTrace, Trace);
                 }
             }
         }

@@ -12,7 +12,14 @@ public static class RoadColours
     public static readonly Vector4 Pier = new(0.6f, 0.59f, 0.56f, 1);
     public static readonly Vector4 Rail = new(0.36f, 0.39f, 0.43f, 1);
     public static readonly Vector4 TunnelMouth = new(0.04f, 0.04f, 0.05f, 1);
-    public static readonly Vector4 TunnelTrace = new(0.24f, 0.2f, 0.17f, 1);
+    public static readonly Vector4 TunnelInside = new(0.3f, 0.28f, 0.25f, 1);
+    public static readonly Vector4 Stone = new(0.52f, 0.49f, 0.44f, 1);
+    public static readonly Vector4 Gutter = new(0.5f, 0.49f, 0.46f, 1);
+
+    /// <summary>The band over the ground that shows where a tunnel runs, and its dashed edges.</summary>
+    public static readonly Vector4 TunnelShade = new(0.1f, 0.09f, 0.12f, 0.22f);
+
+    public static readonly Vector4 TunnelTrace = new(0.93f, 0.9f, 0.8f, 0.6f);
     public static readonly Vector4 Red = new(0.95f, 0.12f, 0.1f, 1);
     public static readonly Vector4 Green = new(0.1f, 0.85f, 0.3f, 1);
 }

@@ -61,6 +61,20 @@ public sealed class SnapshotTracker
             && current.Tick >= _last.Current.Tick;
         SimulationSnapshot? previous = follows ? _last!.Current : null;
 
+        // The cuttings in front of tunnels change the ground, and follow the roads and buildings.
+        TerrainSurface surface = terrain ? new TerrainSurface(current.Land) : _last!.Terrain;
+        if (roads || buildings)
+        {
+            IReadOnlyList<TunnelCut> cuts = TunnelCuts.Find(current.Roads, current.Buildings, surface);
+            if (!cuts.SequenceEqual(surface.Cuts))
+            {
+                surface = surface.WithCuts(cuts);
+                terrain = true;
+                buildings = true;
+                roads = true;
+            }
+        }
+
         double blend = 0;
         if (previous is not null && current.PlaybackSpeed is > 0)
         {
@@ -74,8 +88,9 @@ public sealed class SnapshotTracker
             terrain,
             roads,
             buildings,
-            terrain ? new MapFrame(current.Land) : _last!.Frame,
-            terrain ? new TerrainSurface(current.Land) : _last!.Terrain,
+            _last is null || !sameWorld || now!.Land != _last.Current.Revisions!.Land
+                ? new MapFrame(current.Land) : _last.Frame,
+            surface,
             blend,
             received.ArrivedAt);
         _last = update;

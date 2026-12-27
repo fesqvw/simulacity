@@ -21,6 +21,9 @@ public sealed class Arguments
 
     public bool FlatColours { get; private set; }
 
+    /// <summary>Start with the text over the picture hidden, as I does.</summary>
+    public bool HideText { get; private set; }
+
     /// <summary>A file to write every snapshot received to.</summary>
     public string? Capture { get; private set; }
 
@@ -97,6 +100,9 @@ public sealed class Arguments
                     break;
                 case "--flat":
                     result.FlatColours = true;
+                    break;
+                case "--no-text":
+                    result.HideText = true;
                     break;
                 case "--view":
                     result._view = [.. Value().Split(',').Select(Number)];

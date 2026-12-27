@@ -16,9 +16,10 @@ public sealed class TerrainSurface
     private const double PlanarEpsilon = 1e-3;
     private readonly LandSnapshot _land;
 
-    public TerrainSurface(LandSnapshot land)
+    public TerrainSurface(LandSnapshot land, IReadOnlyList<TunnelCut>? cuts = null)
     {
         _land = land ?? throw new ArgumentNullException(nameof(land));
+        Cuts = cuts ?? [];
         Lowest = land.CornerElevations.Count == 0 ? 0 : land.CornerElevations.Min();
         Highest = land.CornerElevations.Count == 0 ? 0 : land.CornerElevations.Max();
     }
@@ -35,6 +36,12 @@ public sealed class TerrainSurface
     /// <summary>The highest corner on the map, in metres.</summary>
     public double Highest { get; }
 
+    /// <summary>Where the ground is taken away in front of tunnel portals.</summary>
+    public IReadOnlyList<TunnelCut> Cuts { get; }
+
+    /// <summary>The same land with other cuttings.</summary>
+    public TerrainSurface WithCuts(IReadOnlyList<TunnelCut> cuts) => new(_land, cuts);
+
     public double Corner(int i, int j) => _land.CornerElevations[(j * (Width + 1)) + i];
 
     public bool IsWater(int x, int y) => _land.Cells[(y * Width) + x] == LandKind.Water;
@@ -47,8 +54,29 @@ public sealed class TerrainSurface
     public (int X, int Y) CellAt(double x, double y) =>
         ((int)Math.Clamp(Math.Floor(x / CellSize), 0, Width - 1), (int)Math.Clamp(Math.Floor(y / CellSize), 0, Height - 1));
 
-    /// <summary>The height of the drawn ground at a point. Points off the map are taken to its edge.</summary>
+    /// <summary>Whether a point is in a cutting or within a margin of one.</summary>
+    public bool IsCut(double x, double y, double margin) => Cuts.Any(cut => cut.IsNear(x, y, margin));
+
+    /// <summary>
+    /// The height of what is drawn at a point: the ground, or the floor of a cutting. Points off the map are
+    /// taken to its edge.
+    /// </summary>
     public double HeightAt(double x, double y)
+    {
+        double ground = GroundAt(x, y);
+        foreach (TunnelCut cut in Cuts)
+        {
+            if (cut.FloorAt(x, y) is { } floor)
+            {
+                return Math.Min(ground, floor);
+            }
+        }
+
+        return ground;
+    }
+
+    /// <summary>The height of the ground at a point, as if nothing were cut from it.</summary>
+    public double GroundAt(double x, double y)
     {
         (int i, int j) = CellAt(x, y);
         double fx = Math.Clamp((x / CellSize) - i, 0, 1);

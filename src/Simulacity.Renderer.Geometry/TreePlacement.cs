@@ -61,7 +61,7 @@ public static class TreePlacement
 
                 double px = (x + 0.15 + (0.7 * Variation.At(x, y, 12))) * size;
                 double py = (y + 0.15 + (0.7 * Variation.At(x, y, 13))) * size;
-                if (roads.IsNear(px, py, RoadClearance) || NearBuilding(built, size, px, py))
+                if (roads.IsNear(px, py, RoadClearance) || surface.IsCut(px, py, RoadClearance) || NearBuilding(built, size, px, py))
                 {
                     continue;
                 }

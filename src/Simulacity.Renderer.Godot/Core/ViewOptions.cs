@@ -20,6 +20,15 @@ public sealed class ViewOptions
         set => Set(ref _speedLimits, value);
     }
 
+    private bool _text = true;
+
+    /// <summary>Show the panels of text over the picture (I).</summary>
+    public bool Text
+    {
+        get => _text;
+        set => Set(ref _text, value);
+    }
+
     public event Action? Changed;
 
     private void Set(ref bool field, bool value)
