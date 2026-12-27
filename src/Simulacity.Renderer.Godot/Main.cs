@@ -36,7 +36,19 @@ public partial class Main : Node3D
         AddLayer(new AgentLayer { Name = "Agents" });
         AddLayer(new HudLayer { Name = "Hud" });
 
-        _feed = new SnapshotFeed(_arguments.PipeName);
+        bool replaying = _arguments is { Replay: not null, Record: not null };
+
+        // A replay listens to a pipe nothing serves.
+        _feed = new SnapshotFeed(replaying ? $"simulacity-replay-{System.Environment.ProcessId}" : _arguments.PipeName);
+        if (replaying)
+        {
+            AddChild(new ReplayRecorder(_feed, GetNode<AgentLayer>("Agents"), _arguments));
+        }
+        else if (_arguments.Capture is { } file)
+        {
+            AddChild(new CaptureWriter(_feed, file));
+        }
+
         if (_arguments.Screenshot is { } path)
         {
             AddChild(new ScreenshotRunner(_context, path, _arguments.Delay, _arguments.Timeout));

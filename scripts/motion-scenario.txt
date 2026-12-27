@@ -1,0 +1,26 @@
+# The scene for scripts/godot-record.sh: vehicles braking for a red light, queueing and pulling away.
+# A crossroads with signals, 250 m from the west end so vehicles reach their full speed before braking.
+
+new 50 40 10
+road 20,200 480,200
+road 270,40 270,360
+signals 270,200 15
+
+# Three eastbound: straight on, turning left (north) and turning right (south).
+agent vehicle 20,200
+send a1 480,200
+agent vehicle 20,200
+send a2 270,360
+agent vehicle 20,200
+send a3 270,40
+
+# Cross traffic, and one coming the other way.
+agent vehicle 270,360
+send a4 270,40
+agent vehicle 270,40
+send a5 480,200
+agent vehicle 480,200
+send a6 20,200
+
+agent person 270,40
+send a7 270,200

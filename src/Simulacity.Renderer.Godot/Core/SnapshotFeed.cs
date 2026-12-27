@@ -21,6 +21,9 @@ public sealed class SnapshotFeed : IDisposable
 
     public SnapshotInbox Inbox { get; } = new();
 
+    /// <summary>Also told of every snapshot, on the receiving thread, such as to record them all.</summary>
+    public Action<SimulationSnapshot, double>? Received { get; set; }
+
     public void Dispose()
     {
         _stop.Cancel();
@@ -38,7 +41,9 @@ public sealed class SnapshotFeed : IDisposable
                 receiver.ConnectionChanged += Inbox.SetConnected;
                 await foreach (SimulationSnapshot snapshot in receiver.ReceiveAsync(stop).ConfigureAwait(false))
                 {
-                    Inbox.Post(snapshot, RenderContext.Now);
+                    double arrived = RenderContext.Now;
+                    Received?.Invoke(snapshot, arrived);
+                    Inbox.Post(snapshot, arrived);
                 }
             }
             catch (OperationCanceledException)
