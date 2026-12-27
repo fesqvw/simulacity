@@ -1,0 +1,411 @@
+using System.Numerics;
+using Simulacity.Contracts;
+
+namespace Simulacity.Renderer.Geometry;
+
+/// <summary>Road surfaces with their markings, and what is built to carry them.</summary>
+public sealed record RoadMeshes(MeshData Surface, MeshData Structures);
+
+/// <summary>
+/// Meshes for the roads between junctions (<see cref="BuildRoads"/>) and for the junctions
+/// (<see cref="BuildJunctions"/>). A road on the ground is draped on it; bridges get a deck, railings and
+/// piers; tunnels get portals, and dashes on the ground above that show where they run.
+/// </summary>
+public static class RoadMeshBuilder
+{
+    private const double LineWidth = 0.15;
+    private const double EdgeLineOffset = RoadDimensions.LaneWidth - 0.1;
+    private const double DashLength = 3;
+    private const double DashSpacing = 6;
+    private const double SolidApproach = 14;
+    private const double PostSpacing = 3;
+    private const double PierSpacing = 22;
+
+    public static RoadMeshes BuildRoads(RoadLayout layout, TerrainSurface surface, MapFrame frame)
+    {
+        ArgumentNullException.ThrowIfNull(layout);
+        ArgumentNullException.ThrowIfNull(surface);
+        ArgumentNullException.ThrowIfNull(frame);
+
+        var builder = new Builder(layout, surface, frame);
+        foreach (RoadSegmentSnapshot segment in layout.Segments)
+        {
+            foreach ((RoadLevelKind level, double from, double to) in layout.Spans(segment))
+            {
+                builder.Span(segment, level, from, to);
+            }
+        }
+
+        foreach (TunnelPortal portal in layout.Portals)
+        {
+            builder.Portal(portal);
+        }
+
+        return new RoadMeshes(builder.Surface, builder.Structures);
+    }
+
+    public static RoadMeshes BuildJunctions(RoadLayout layout, TerrainSurface surface, MapFrame frame)
+    {
+        ArgumentNullException.ThrowIfNull(layout);
+        ArgumentNullException.ThrowIfNull(surface);
+        ArgumentNullException.ThrowIfNull(frame);
+
+        var builder = new Builder(layout, surface, frame);
+        foreach (RoadJunction junction in layout.Junctions)
+        {
+            if (junction.Level != RoadLevelKind.Tunnel)
+            {
+                builder.Junction(junction);
+            }
+        }
+
+        return new RoadMeshes(builder.Surface, builder.Structures);
+    }
+
+    private sealed class Builder(RoadLayout layout, TerrainSurface surface, MapFrame frame)
+    {
+        public MeshData Surface { get; } = new();
+
+        public MeshData Structures { get; } = new();
+
+        // How many roads meet at each end of each segment.
+        private readonly Dictionary<(int, bool), int> _degree = layout.Junctions
+            .SelectMany(j => j.Arms.Select(a => (Key: (a.Segment, a.AtStart), j.Arms.Count)))
+            .ToDictionary(x => x.Key, x => x.Count);
+
+        public void Span(RoadSegmentSnapshot segment, RoadLevelKind level, double from, double to)
+        {
+            PolylinePath path = layout.Paths[segment.Id];
+            if (level == RoadLevelKind.Tunnel)
+            {
+                TunnelTrace(path, from, to);
+                return;
+            }
+
+            IReadOnlyList<Position> centre = new PolylinePath(path.Slice(from, to)).Resample(surface.CellSize / 4);
+            Strip(centre, -RoadDimensions.HalfWidth, RoadDimensions.HalfWidth, RoadDimensions.SurfaceLift, RoadColours.Asphalt);
+            Strip(centre, RoadDimensions.HalfWidth, RoadDimensions.OuterHalfWidth, RoadDimensions.KerbLift, RoadColours.Kerb);
+            Strip(centre, -RoadDimensions.OuterHalfWidth, -RoadDimensions.HalfWidth, RoadDimensions.KerbLift, RoadColours.Kerb);
+            Markings(segment, path, centre, from, to);
+
+            IReadOnlyList<Position> left = Ribbons.Offset(centre, RoadDimensions.OuterHalfWidth);
+            IReadOnlyList<Position> right = Ribbons.Offset(centre, -RoadDimensions.OuterHalfWidth);
+            IReadOnlyList<Position> leftReversed = [.. left.Reverse()];
+            if (level == RoadLevelKind.Bridge)
+            {
+                DeckSide(right);
+                DeckSide(leftReversed);
+                Underside(right, left);
+                Railing(Ribbons.Offset(centre, RoadDimensions.HalfWidth + 0.25));
+                Railing(Ribbons.Offset(centre, -RoadDimensions.HalfWidth - 0.25));
+                Piers(path, from, to);
+            }
+            else
+            {
+                Embankment(right);
+                Embankment(leftReversed);
+            }
+        }
+
+        public void Junction(RoadJunction junction)
+        {
+            IReadOnlyList<Position> boundary = junction.Boundary;
+            for (int k = 0; k < boundary.Count; k++)
+            {
+                Draping.AddTriangle(
+                    Surface, frame, surface, junction.Position, boundary[k], boundary[(k + 1) % boundary.Count],
+                    RoadDimensions.SurfaceLift, RoadColours.Asphalt);
+            }
+
+            int arms = junction.Arms.Count;
+            for (int i = 0; i < junction.Edges.Count; i++)
+            {
+                IReadOnlyList<Position> edge = junction.Edges[i];
+                Position[] outer = [.. Ribbons.Offset(edge, -RoadDimensions.KerbWidth)];
+
+                // The kerb's ends meet those of the roads'.
+                RoadArm first = junction.Arms[i], next = junction.Arms[(i + 1) % arms];
+                Position start = Mouth(first, RoadDimensions.OuterHalfWidth), end = Mouth(next, -RoadDimensions.OuterHalfWidth);
+                if (arms > 1)
+                {
+                    outer[0] = start;
+                    outer[^1] = end;
+                }
+
+                for (int k = 1; k < edge.Count; k++)
+                {
+                    Draping.AddQuad(
+                        Surface, frame, surface, outer[k - 1], outer[k], edge[k], edge[k - 1],
+                        RoadDimensions.KerbLift, RoadColours.Kerb);
+                }
+
+                if (arms > 1)
+                {
+                    Line(Ribbons.Offset(edge, RoadDimensions.HalfWidth - EdgeLineOffset), 0);
+                }
+
+                if (junction.Level == RoadLevelKind.Bridge)
+                {
+                    DeckSide(outer);
+                    Railing(Ribbons.Offset(edge, -0.25));
+                }
+                else
+                {
+                    Embankment(outer);
+                }
+            }
+
+            if (arms == 2)
+            {
+                CentreAcross(junction);
+            }
+
+            if (junction.Level == RoadLevelKind.Bridge)
+            {
+                for (int k = 0; k < boundary.Count; k++)
+                {
+                    Structures.AddFlatTriangle(
+                        Under(junction.Position), Under(boundary[(k + 1) % boundary.Count]), Under(boundary[k]),
+                        RoadColours.Concrete);
+                }
+
+                Pier(junction.Position, junction.Arms[0].Heading, null);
+            }
+
+            System.Numerics.Vector3 Under(Position p) => frame.ToView(p with { Z = p.Z - RoadDimensions.DeckThickness });
+        }
+
+        public void Portal(TunnelPortal portal)
+        {
+            Position at = portal.Position with { Z = Draping.HeightAt(surface, portal.Position) };
+            double h = portal.Heading, ux = Math.Cos(h), uy = Math.Sin(h), nx = -uy, ny = ux;
+            const double depth = 3, pillar = 1, lintel = 1.2, sunk = 1.5;
+            double side = RoadDimensions.OuterHalfWidth + (pillar / 2);
+            Position Place(double along, double across, double up) =>
+                new(at.X + (ux * along) + (nx * across), at.Y + (uy * along) + (ny * across), at.Z + up);
+
+            foreach (double across in new[] { -side, side })
+            {
+                Solids.AddBox(
+                    Structures, frame, Place(depth / 2, across, -sunk), h, depth, pillar,
+                    RoadDimensions.PortalClearance + lintel + sunk, RoadColours.Concrete);
+            }
+
+            double inside = side * 2 - pillar;
+            Solids.AddBox(
+                Structures, frame, Place(depth / 2, 0, RoadDimensions.PortalClearance), h, depth, inside, lintel,
+                RoadColours.Concrete);
+
+            // The asphalt carries on into the mouth, over any ground that rises into it.
+            Draping.AddQuad(
+                Surface, frame, surface, Place(-0.4, -RoadDimensions.HalfWidth, 0), Place(1.15, -RoadDimensions.HalfWidth, 0),
+                Place(1.15, RoadDimensions.HalfWidth, 0), Place(-0.4, RoadDimensions.HalfWidth, 0), RoadDimensions.SurfaceLift,
+                RoadColours.Asphalt);
+
+            // The dark of the tunnel, a little way in, and the back that closes the block.
+            Solids.AddBox(
+                Structures, frame, Place(1.2, 0, -sunk), h, 0.1, inside, RoadDimensions.PortalClearance + sunk,
+                RoadColours.TunnelMouth);
+            Solids.AddBox(
+                Structures, frame, Place(depth - 0.15, 0, -sunk), h, 0.3, inside, RoadDimensions.PortalClearance + sunk,
+                RoadColours.Concrete);
+        }
+
+        private Position Mouth(RoadArm arm, double offset) =>
+            Ribbons.Offset(arm.Outward.Slice(arm.Setback, arm.Outward.Length), offset)[0];
+
+        private void Strip(IReadOnlyList<Position> centre, double from, double to, double lift, Vector4 colour, MeshData? mesh = null)
+        {
+            IReadOnlyList<Position> right = Ribbons.Offset(centre, from), left = Ribbons.Offset(centre, to);
+            for (int i = 1; i < centre.Count; i++)
+            {
+                Draping.AddQuad(mesh ?? Surface, frame, surface, right[i - 1], right[i], left[i], left[i - 1], lift, colour);
+            }
+        }
+
+        private void Line(IReadOnlyList<Position> points, double offset) =>
+            Strip(points, offset - (LineWidth / 2), offset + (LineWidth / 2), RoadDimensions.MarkingLift, RoadColours.Marking);
+
+        private void Markings(
+            RoadSegmentSnapshot segment, PolylinePath path, IReadOnlyList<Position> centre, double from, double to)
+        {
+            Line(centre, EdgeLineOffset);
+            Line(centre, -EdgeLineOffset);
+
+            // The centre line is solid on the way up to a junction, and broken elsewhere.
+            double low = layout.Setback(segment.Id, true), high = path.Length - layout.Setback(segment.Id, false);
+            double solidStart = _degree.GetValueOrDefault((segment.Id, true)) > 2 ? low + SolidApproach : low;
+            double solidEnd = _degree.GetValueOrDefault((segment.Id, false)) > 2 ? high - SolidApproach : high;
+            Dash(low, solidStart);
+            Dash(solidEnd > solidStart ? solidEnd : solidStart, high);
+            for (double at = Math.Ceiling(solidStart / DashSpacing) * DashSpacing; at < solidEnd; at += DashSpacing)
+            {
+                Dash(at, Math.Min(at + DashLength, solidEnd));
+            }
+
+            void Dash(double a, double b)
+            {
+                a = Math.Max(a, from);
+                b = Math.Min(b, to);
+                if (b - a > 0.05)
+                {
+                    Line(path.Slice(a, b), 0);
+                }
+            }
+        }
+
+        // A bend or a change of segment: the centre line carries on across it.
+        private void CentreAcross(RoadJunction junction)
+        {
+            RoadArm a = junction.Arms[0], b = junction.Arms[1];
+            Position from = a.Outward.At(a.Setback).Position, to = b.Outward.At(b.Setback).Position;
+            Position[] curve = [.. Enumerable.Range(0, 9).Select(k =>
+            {
+                double s = k / 8.0;
+                return PolylinePath.Lerp(
+                    PolylinePath.Lerp(from, junction.Position, s), PolylinePath.Lerp(junction.Position, to, s), s);
+            })];
+            if (a.Setback + b.Setback > 0.05)
+            {
+                Line(curve, 0);
+            }
+        }
+
+        private void DeckSide(IReadOnlyList<Position> edge) =>
+            Solids.AddWall(
+                Structures, frame, edge, p => p.Z - RoadDimensions.DeckThickness,
+                p => Draping.HeightAt(surface, p) + RoadDimensions.KerbLift, RoadColours.Concrete);
+
+        private void Underside(IReadOnlyList<Position> right, IReadOnlyList<Position> left)
+        {
+            System.Numerics.Vector3 Under(Position p) => frame.ToView(p with { Z = p.Z - RoadDimensions.DeckThickness });
+            for (int i = 1; i < right.Count; i++)
+            {
+                Structures.AddFlatQuad(Under(right[i - 1]), Under(left[i - 1]), Under(left[i]), Under(right[i]), RoadColours.Concrete);
+            }
+        }
+
+        // Where a road on the ground stands higher than it, the side down to the ground is filled in.
+        private void Embankment(IReadOnlyList<Position> edge)
+        {
+            for (int i = 1; i < edge.Count; i++)
+            {
+                Position p = edge[i - 1], q = edge[i];
+                if (p.Z - surface.HeightAt(p.X, p.Y) > 0.05 || q.Z - surface.HeightAt(q.X, q.Y) > 0.05)
+                {
+                    Solids.AddWall(
+                        Structures, frame, [p, q], point => surface.HeightAt(point.X, point.Y),
+                        point => Draping.HeightAt(surface, point) + RoadDimensions.KerbLift, HeightPalette.Earth);
+                }
+            }
+        }
+
+        private void Railing(IReadOnlyList<Position> line)
+        {
+            var path = new PolylinePath(line);
+            int posts = Math.Max(1, (int)Math.Ceiling(path.Length / PostSpacing));
+            Position previous = default;
+            for (int i = 0; i <= posts; i++)
+            {
+                PathSample sample = path.At(path.Length * i / posts);
+                Position foot = sample.Position with { Z = Draping.HeightAt(surface, sample.Position) + RoadDimensions.KerbLift };
+                Solids.AddBox(
+                    Structures, frame, foot, sample.Heading, 0.14, 0.14, RoadDimensions.RailingHeight, RoadColours.Rail);
+                Position top = foot with { Z = foot.Z + RoadDimensions.RailingHeight - 0.08 };
+                if (i > 0)
+                {
+                    Solids.AddBeam(Structures, frame, previous, top, 0.18, 0.14, RoadColours.Rail);
+                }
+
+                previous = top;
+            }
+        }
+
+        private void Piers(PolylinePath path, double from, double to)
+        {
+            int count = (int)Math.Ceiling((to - from) / PierSpacing) - 1;
+            for (int i = 1; i <= count; i++)
+            {
+                double at = from + ((to - from) * i / (count + 1));
+                PathSample sample = path.At(at);
+                Pier(sample.Position, sample.Heading, (path, at));
+            }
+        }
+
+        // A pier under the deck, moved along the road if it would stand on another road, or left out.
+        private void Pier(Position deck, double heading, (PolylinePath Path, double At)? along)
+        {
+            foreach (double shift in new[] { 0.0, -5, 5, -9, 9 })
+            {
+                if (along is { } road)
+                {
+                    PathSample sample = road.Path.At(road.At + shift);
+                    (deck, heading) = (sample.Position, sample.Heading);
+                }
+                else if (shift != 0)
+                {
+                    return;
+                }
+
+                double ground = surface.HeightAt(deck.X, deck.Y);
+                double under = deck.Z - RoadDimensions.DeckThickness;
+                if (under - ground < 0.8)
+                {
+                    return;
+                }
+
+                if (IsOverRoad(deck))
+                {
+                    continue;
+                }
+
+                const double cap = 0.6;
+                Solids.AddBox(
+                    Structures, frame, deck with { Z = ground - 0.5 }, heading, 1.2, 3.5, under - cap - ground + 0.5,
+                    RoadColours.Pier);
+                Solids.AddBox(
+                    Structures, frame, deck with { Z = under - cap }, heading, 1.6, RoadDimensions.OuterHalfWidth * 2 - 0.6, cap,
+                    RoadColours.Pier);
+                return;
+            }
+        }
+
+        // Whether any road passes below this point of a deck, close enough for a pier to be in its way.
+        private bool IsOverRoad(Position deck)
+        {
+            const double reach = RoadDimensions.OuterHalfWidth + 2.2;
+            foreach (PolylinePath path in layout.Paths.Values)
+            {
+                IReadOnlyList<Position> points = path.Points;
+                for (int i = 1; i < points.Count; i++)
+                {
+                    Position a = points[i - 1], b = points[i];
+                    double dx = b.X - a.X, dy = b.Y - a.Y, squared = (dx * dx) + (dy * dy);
+                    double t = squared > 0 ? Math.Clamp((((deck.X - a.X) * dx) + ((deck.Y - a.Y) * dy)) / squared, 0, 1) : 0;
+                    Position near = PolylinePath.Lerp(a, b, t);
+                    double ex = near.X - deck.X, ey = near.Y - deck.Y;
+                    if ((ex * ex) + (ey * ey) < reach * reach && near.Z < deck.Z - 1.5 && near.Z > surface.HeightAt(near.X, near.Y) - 1)
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        // Dashes on the ground (or water) above a tunnel, so its course can be seen.
+        private void TunnelTrace(PolylinePath path, double from, double to)
+        {
+            double sunk = surface.Lowest - 100;
+            for (double at = from + 6; at + 4 < to - 3; at += 9)
+            {
+                Position[] dash = [.. path.Slice(at, at + 4).Select(p => p with { Z = sunk })];
+                foreach (double offset in new[] { -RoadDimensions.HalfWidth, RoadDimensions.HalfWidth })
+                {
+                    Strip(dash, offset - 0.4, offset + 0.4, RoadDimensions.SurfaceLift / 2, RoadColours.TunnelTrace, Structures);
+                }
+            }
+        }
+    }
+}
