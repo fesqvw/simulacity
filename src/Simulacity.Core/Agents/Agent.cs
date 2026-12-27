@@ -139,6 +139,9 @@ public sealed class Agent
     /// <summary>The route step the first of <see cref="Planned"/> is for.</summary>
     internal int PlannedFrom { get; set; }
 
+    /// <summary>How long before the vehicle may change lanes again just to get on faster, in seconds.</summary>
+    internal double LaneChangeWait { get; set; }
+
     /// <summary>Whether the vehicle has set off since the last step and has yet to be given a lane to start in.</summary>
     internal bool ChoosesLane { get; set; }
 

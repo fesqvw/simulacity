@@ -20,9 +20,12 @@ public class DrivingFuzzTests(ITestOutputHelper output)
     private const double Spacing = AgentOptions.DefaultVehicleLength + AgentOptions.DefaultMinimumGap;
 
     [Theory]
-    [InlineData(70, 0)]
-    [InlineData(25, 5)] // The tight grid of decision 0034, where junctions on top of each other still stop a few dead.
-    public void Braking_is_bounded_reds_are_kept_and_every_trip_ends(int pitch, int hardStopsAllowed)
+    [InlineData(70, 1, 0)]
+    [InlineData(25, 1, 5)] // The tight grid of decision 0034, where junctions on top of each other still stop a few dead.
+    [InlineData(70, 2, 0)]
+    [InlineData(70, 3, 0)]
+    [InlineData(25, 3, 5)]
+    public void Braking_is_bounded_reds_are_kept_and_every_trip_ends(int pitch, int lanes, int hardStopsAllowed)
     {
         long moves = 0;
         var hardStops = new List<string>();
@@ -31,7 +34,7 @@ public class DrivingFuzzTests(ITestOutputHelper output)
         {
             var random = new Random(seed);
             var world = new World(new LandGrid(100, 100, 10));
-            NodeId[] nodes = JunctionFuzzTests.RandomRoads(world, random, pitch);
+            NodeId[] nodes = JunctionFuzzTests.RandomRoads(world, random, pitch, lanes);
             double dt = seed % 4 == 0 ? 0.5 : 1;
             var technique = new AgentTechnique();
             var vehicles = new List<Agent>();
@@ -54,12 +57,12 @@ public class DrivingFuzzTests(ITestOutputHelper output)
                 }
 
                 var before = vehicles.Where(v => v.State == AgentState.Travelling)
-                    .Select(v => (Agent: v, v.Velocity, v.DistanceOnStep, Step: v.Route!.Steps[v.StepIndex])).ToList();
+                    .Select(v => (Agent: v, v.Velocity, v.DistanceOnStep, Step: v.Route!.Steps[v.StepIndex], v.Lane)).ToList();
                 double time = tick * dt;
                 technique.Step(world, dt);
                 spacing.Observe(vehicles, world.Roads);
 
-                foreach (var (agent, velocity, distance, step) in before)
+                foreach (var (agent, velocity, distance, step, lane) in before)
                 {
                     bool travelling = agent.State == AgentState.Travelling;
                     if (agent.GaveUp)
@@ -89,9 +92,9 @@ public class DrivingFuzzTests(ITestOutputHelper output)
 
                     lines++;
                     var arm = new JunctionArm(step.Segment, AtStart: !step.Forward);
-                    if (!junction.IsGreen(arm, signal, time))
+                    if (!junction.IsGreen(arm, lane, signal, time))
                     {
-                        onRed += junction.IsAmber(arm, signal, time) ? 0 : 1;
+                        onRed += junction.IsAmber(arm, lane, signal, time) ? 0 : 1;
                         double braked = Math.Max(0, velocity - (Braking * dt));
                         Assert.True(
                             StopsWithin(braked, stop, dt) is false,

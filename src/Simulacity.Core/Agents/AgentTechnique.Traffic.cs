@@ -362,6 +362,12 @@ public sealed partial class AgentTechnique
             }
 
             ChooseStartingLanes(agents);
+            ChangeLanes(agents);
+            foreach (Agent agent in agents)
+            {
+                agent.Planned.Clear();
+            }
+
             foreach (Agent agent in agents)
             {
                 agent.Lane = LaneOn(agent, agent.StepIndex);
@@ -379,6 +385,7 @@ public sealed partial class AgentTechnique
                 order[vehicle] = vehicles.Count;
                 vehicles.Add(vehicle);
                 Approach(vehicle, StoppingDistance(speed));
+                ApproachNarrowing(vehicle);
                 if (agent.DistanceOnStep < Epsilon && BrakingDistance(agent.Velocity) > 0)
                 {
                     _justEntered.Add(KeyOn(agent, agent.StepIndex));
@@ -1294,6 +1301,7 @@ public sealed partial class AgentTechnique
                 travel = LeaveRoom(vehicle, travel);
             }
 
+            travel = FallIn(vehicle, travel);
             travel = GiveWay(vehicle, travel);
 
             // Everything that limits how far it goes is applied by here.

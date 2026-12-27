@@ -392,6 +392,7 @@ public sealed partial class AgentTechnique : ISimulationTechnique
         var traffic = new Traffic(roads, Options, _rings, _corners, PlansFor(roads), deltaSeconds, _seconds);
         traffic.Run(vehicles);
         WrongLaneTurns += traffic.WrongLaneTurns;
+        LaneChanges += traffic.LaneChanges;
     }
 
     /// <summary>A vehicle is only called blocked if it was held up by more than this many metres.</summary>

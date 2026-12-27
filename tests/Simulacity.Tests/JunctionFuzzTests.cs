@@ -18,16 +18,19 @@ public class JunctionFuzzTests(ITestOutputHelper output)
 
     // The wide grid, and a tight one where signalled junctions have short links and blocks are rings (decision 0034).
     [Theory]
-    [InlineData(70)]
-    [InlineData(25)]
-    public void Crossing_vehicles_never_share_a_junction_and_every_trip_ends(int pitch)
+    [InlineData(70, 1)]
+    [InlineData(25, 1)]
+    [InlineData(70, 2)]
+    [InlineData(70, 3)]
+    [InlineData(25, 3)]
+    public void Crossing_vehicles_never_share_a_junction_and_every_trip_ends(int pitch, int lanes)
     {
         int gaveUp = 0, trips = 0, visits = 0, shared = 0;
         for (int seed = 0; seed < 60; seed++)
         {
             var random = new Random(seed);
             var world = new World(new LandGrid(100, 100, 10));
-            NodeId[] nodes = RandomRoads(world, random, pitch);
+            NodeId[] nodes = RandomRoads(world, random, pitch, lanes);
             var technique = new AgentTechnique();
             var vehicles = new List<Agent>();
             for (int i = 0; i < 80; i++)
@@ -99,7 +102,7 @@ public class JunctionFuzzTests(ITestOutputHelper output)
 
     // A jittered grid of nodes joined to some neighbours, with diagonals that cross, stubs a few metres long,
     // speed limits and signals.
-    internal static NodeId[] RandomRoads(World world, Random random, int pitch = 70)
+    internal static NodeId[] RandomRoads(World world, Random random, int pitch = 70, int lanes = 1)
     {
         const int size = 5;
         var grid = new NodeId[size, size];
@@ -156,6 +159,15 @@ public class JunctionFuzzTests(ITestOutputHelper output)
             if (random.Next(3) == 0)
             {
                 world.Roads.SetSpeedLimit(segment.Id, 3 + (random.NextDouble() * 20));
+            }
+        }
+
+        // Drawn only when asked for, so that one lane gives the same roads as ever.
+        if (lanes > 1)
+        {
+            foreach (RoadSegment segment in world.Roads.Segments.OrderBy(s => s.Id.Value).ToList())
+            {
+                world.Roads.SetLanes(segment.Id, 1 + random.Next(lanes), 1 + random.Next(lanes));
             }
         }
 
