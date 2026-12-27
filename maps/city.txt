@@ -1,4 +1,5 @@
-# A city district: a grid of streets, an arterial road, two river bridges, traffic lights and commuters.
+# A city district: a grid of streets, a multi-lane arterial with turn pockets and a green wave, two river bridges,
+# traffic lights and commuters.
 # Load it with --map maps/city.txt. Format as in starter.txt: simulator commands, roads and nodes named by position.
 #
 # The map is 1300 m × 800 m. x runs east and y north, from the south-west corner. Homes are west of the river,
@@ -6,7 +7,7 @@
 #
 #   y 670  +----+----+----+   ~   +----+----+----+   North Street
 #     540  +----+----S----+   ~   +----S----+----+   Church Street
-#     400 -+----S----S----S=======S----S----S----+-  High Street, the arterial, over the High bridge
+#     400 -+====S====S====S=======S====S====S====+-  High Street, the arterial, over the High bridge
 #     260  +----+----S----+   ~   +----S----+----+   Garden Street
 #     130  +----+----+----S=======S----+----+----+   Mill Street, over the Mill bridge
 #          90  220  360  500     800  940 1080 1210  (x of the avenues; S is a signalled junction)
@@ -18,8 +19,17 @@ new 130 80 10
 land water 62 0 67 79
 
 ## The arterial
-# High Street, 50 km/h, climbs to a 7 m deck over the river. A road without height points stays on the ground.
-road 40,400 1260,400 540,400 620,400,7 680,400,7 760,400 limit=50
+# High Street, 50 km/h, climbs to a 7 m deck over the river. It has three lanes each way (lanes=, decision 0037)
+# from 170 m to 1130 m, and two at the ends, where it widens 50 m before the first set of lights: pieces of road
+# join end to end at a node with two roads. Where it crosses an avenue, the arrows come out as left only, through,
+# and through or right, so left-turners wait out of the way. Three lanes reach 9.75 m from the middle of the road,
+# just clear of the buildings, which start 10 m from it.
+road 40,400 170,400 lanes=2 limit=50
+road 170,400 220,400 lanes=3 limit=50
+# The High bridge. A road without height points stays on the ground.
+road 220,400 1080,400 540,400 620,400,7 680,400,7 760,400 lanes=3 limit=50
+road 1080,400 1130,400 lanes=3 limit=50
+road 1130,400 1260,400 lanes=2 limit=50
 
 ## Mill Street, the second crossing
 road 90,130 1210,130 540,130 620,130,7 680,130,7 760,130 limit=40
@@ -34,12 +44,20 @@ road 800,670 1210,670 limit=30
 
 ## Avenues
 # Station Avenue (x = 360) and Market Avenue (x = 940) are the main north-south roads, at 40 km/h; the rest are 30.
+# On the 50 m before High Street they have a turn pocket: lanes=2/1 is two lanes northbound (from the first end)
+# and one southbound.
 road 90,130 90,670 limit=30
 road 220,130 220,670 limit=30
-road 360,130 360,670 limit=40
+road 360,130 360,350 limit=40
+road 360,350 360,400 lanes=2/1 limit=40
+road 360,400 360,450 lanes=1/2 limit=40
+road 360,450 360,670 limit=40
 road 500,130 500,670 limit=30
 road 800,130 800,670 limit=30
-road 940,130 940,670 limit=40
+road 940,130 940,350 limit=40
+road 940,350 940,400 lanes=2/1 limit=40
+road 940,400 940,450 lanes=1/2 limit=40
+road 940,450 940,670 limit=40
 road 1080,130 1080,670 limit=30
 road 1210,130 1210,670 limit=30
 
@@ -49,14 +67,22 @@ road 220,600 360,600 limit=30
 road 1080,330 1210,330 limit=30
 road 940,600 1080,600 limit=30
 
+## Turn arrows
+# turnlanes names a segment by its number (the command 'roads' lists them): these are the four turn pockets above.
+# Left to themselves they would be left only and through or right, and each lane only for turning left gets the
+# avenue a left-turn stage and a longer red. A shared left and through lane and a lane for turning right don't.
+turnlanes s39 360,400 lt,r
+turnlanes s40 360,400 lt,r
+turnlanes s71 940,400 lt,r
+turnlanes s72 940,400 lt,r
+
 ## Traffic lights
-# High Street gets the longer green.
-signals 220,400 20
-signals 360,400 20
-signals 500,400 25
-signals 800,400 25
-signals 940,400 20
-signals 1080,400 20
+# On High Street, left=8 gives the left-turn lanes a green of their own before the street's (decision 0038), and
+# greenwave times the six junctions so that traffic going east at 50 km/h, the way to work, finds them green. It
+# gives them all the green and left times of the first.
+signals 220,400 25 left=8
+greenwave 220,400 360,400 500,400 800,400 940,400 1080,400 50
+# The other streets cross on their own lights.
 signals 360,260 15
 signals 360,540 15
 signals 940,260 15
