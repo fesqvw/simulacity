@@ -54,3 +54,4 @@ Don't edit an accepted decision to change it. Write a new record and set the old
 | [0037](0037-lanes.md) | Roads with any number of lanes, and turn arrows | Accepted |
 | [0038](0038-signal-phases-and-offsets.md) | Protected left turns, signal offsets and green waves | Accepted |
 | [0039](0039-lane-choice-and-changing.md) | Choosing and changing lanes | Accepted |
+| [0040](0040-stop-lines-at-wide-junctions.md) | Stop lines at wide junctions (amends 0031) | Accepted |

@@ -59,7 +59,9 @@
 - [x] Turn lanes and lane preselection ([0039](decisions/0039-lane-choice-and-changing.md))
 - [x] Draw vehicles in their lane and smooth lane changes in the 3D renderer
 - [ ] Remove the last drawn overlaps: turns inside junctions, catching up after pulling out, rolling into spots
-- [ ] Stop vehicles at the stop line of wide junctions
+- [x] Stop vehicles at the stop line of wide junctions ([0040](decisions/0040-stop-lines-at-wide-junctions.md))
+- [ ] Short blocks (about 60 m or less) between wide junctions still stop vehicles inside the drawn junction
+- [ ] More give-ups and wrong-lane turns since 0040 on jammed multi-lane grids
 - [ ] A left-turn pocket makes traffic worse: lanes keep their number from the centre line across two-road nodes, so through traffic enters the pocket (0037, 0039)
 - [ ] `turnlanes` only takes segment numbers, which change when roads are added
 - [x] Signal turn phases, offsets and a `greenwave` command ([0038](decisions/0038-signal-phases-and-offsets.md))
