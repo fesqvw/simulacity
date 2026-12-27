@@ -6,6 +6,8 @@ namespace Simulacity.Renderer.GodotView.Layers;
 
 /// <summary>
 /// People and vehicles, drawn with a few MultiMeshes and moved every frame by an <see cref="AgentAnimator"/>.
+/// So that they can be made out from far away, they grow a little across and up (never along, so queues keep
+/// their gaps), and farther still each gets a dot of its colour that keeps its size on screen.
 /// </summary>
 public partial class AgentLayer : RenderLayer
 {
@@ -18,11 +20,47 @@ public partial class AgentLayer : RenderLayer
     private static readonly Color[] ShirtColours =
         [new(0.95f, 0.45f, 0.15f), new(0.55f, 0.2f, 0.65f), new(0.1f, 0.65f, 0.7f), new(0.9f, 0.85f, 0.2f)];
 
+    // A dot facing the camera, a set number of pixels across however far away it is. It grows in as the scale
+    // falls below fade.y pixels a metre and is at its full size at fade.x.
+    private const string MarkerShader = """
+        shader_type spatial;
+        render_mode unshaded, skip_vertex_transform, shadows_disabled, cull_disabled;
+
+        uniform float pixels;
+        uniform vec3 rim : source_color;
+        uniform vec2 fade;
+
+        void vertex() {
+            vec3 centre = (MODELVIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+            float away = max(-centre.z, 0.1);
+            float scale = VIEWPORT_SIZE.y * 0.5 * abs(PROJECTION_MATRIX[1][1]) / away;
+            float shown = 1.0 - smoothstep(fade.x, fade.y, scale);
+
+            // No wider than a few metres, or dots would run together on a huge map.
+            float radius = min(pixels * 0.5 * VIEWPORT_SIZE.y / 720.0 / scale, 6.0) * step(0.01, shown) * mix(0.6, 1.0, shown);
+
+            // Drawn nearer the camera, at the same place on screen, so the ground doesn't cut it in half.
+            float nearer = 1.0 - min((radius * 2.0 + 3.0) / away, 0.3);
+            VERTEX = centre * nearer + vec3(VERTEX.xy * radius * 2.0 * nearer, 0.0);
+            NORMAL = vec3(0.0, 0.0, 1.0);
+        }
+
+        void fragment() {
+            float d = length(UV - 0.5) * 2.0;
+            if (d > 1.0) {
+                discard;
+            }
+
+            ALBEDO = d > 0.7 ? rim : pow(COLOR.rgb, vec3(2.2));
+        }
+        """;
+
     private static readonly Color LampOff = new(0.32f, 0.03f, 0.03f);
     private static readonly Color LampOn = new(1.0f, 0.12f, 0.08f);
 
     private readonly AgentAnimator _animator = new();
     private MultiMesh _paint = null!, _trim = null!, _lamps = null!, _bodies = null!, _heads = null!;
+    private MultiMesh _carDots = null!, _personDots = null!;
     private float _vehicleScale = 1;
 
     /// <summary>What was drawn in the last frame, for recording.</summary>
@@ -43,6 +81,10 @@ public partial class AgentLayer : RenderLayer
         _lamps = Add("CarLamps", AgentModels.CarLamps(), lamps, colours: true);
         _bodies = Add("People", AgentModels.PersonBody(), paint, colours: true);
         _heads = Add("Heads", AgentModels.PersonHead(), trim, colours: false);
+
+        var shader = new Shader { Code = MarkerShader };
+        _carDots = AddDots("CarDots", shader, 8, new Color(0.04f, 0.04f, 0.06f));
+        _personDots = AddDots("PeopleDots", shader, 6, new Color(1, 1, 1));
     }
 
     public override void Apply(SnapshotUpdate update)
@@ -63,15 +105,27 @@ public partial class AgentLayer : RenderLayer
         DrawnTime = _animator.TimeAt(now);
 
         int vehicles = Drawn.Count(pose => pose.Kind == AgentSnapshotKind.Vehicle);
-        Grow(vehicles, _paint, _trim, _lamps);
-        Grow(Drawn.Count - vehicles, _bodies, _heads);
+        Grow(vehicles, _paint, _trim, _lamps, _carDots);
+        Grow(Drawn.Count - vehicles, _bodies, _heads, _personDots);
+
+        // Pixels a metre at one metre from the camera.
+        Camera3D camera = Context.Camera;
+        Vector3 eye = camera.GlobalPosition;
+        float focal = GetViewport().GetVisibleRect().Size.Y * 0.5f / MathF.Tan(Mathf.DegToRad(camera.Fov) / 2);
         int car = 0, person = 0;
         foreach (AgentPose pose in Drawn)
         {
             Transform3D transform = Place(update.Frame, pose);
+            float scale = focal / Math.Max(eye.DistanceTo(transform.Origin), 1);
+            float far = 1 - Mathf.SmoothStep(2, 7, scale);
             if (pose.Kind == AgentSnapshotKind.Vehicle)
             {
-                transform = transform.ScaledLocal(new Vector3(_vehicleScale, 1, 1));
+                Vector3 middle = transform.Origin - (transform.Basis.X * AgentModels.VehicleLength * _vehicleScale / 2);
+                _carDots.SetInstanceTransform(car, new Transform3D(Basis.Identity, middle + Vector3.Up));
+                _carDots.SetInstanceColor(car, CarColours[pose.Id % CarColours.Length]);
+
+                // Across and up only: the widest still keeps within its lane.
+                transform = transform.ScaledLocal(new Vector3(_vehicleScale, 1 + (0.5f * far), 1 + (0.45f * far)));
                 _paint.SetInstanceTransform(car, transform);
                 _trim.SetInstanceTransform(car, transform);
                 _lamps.SetInstanceTransform(car, transform);
@@ -81,6 +135,9 @@ public partial class AgentLayer : RenderLayer
             }
             else
             {
+                _personDots.SetInstanceTransform(person, new Transform3D(Basis.Identity, transform.Origin + Vector3.Up));
+                _personDots.SetInstanceColor(person, ShirtColours[pose.Id % ShirtColours.Length]);
+                transform = transform.ScaledLocal(new Vector3(1 + (0.8f * far), 1 + (0.5f * far), 1 + (0.8f * far)));
                 _bodies.SetInstanceTransform(person, transform);
                 _heads.SetInstanceTransform(person, transform);
                 _bodies.SetInstanceColor(person, ShirtColours[pose.Id % ShirtColours.Length]);
@@ -124,14 +181,37 @@ public partial class AgentLayer : RenderLayer
             Mesh = instance.Mesh,
         };
         instance.Free();
+        Show(name, multi);
+        return multi;
+    }
 
-        // Agents move about the whole map, so it is never culled as a whole.
-        AddChild(new MultiMeshInstance3D
+    private MultiMesh AddDots(string name, Shader shader, float pixels, Color rim)
+    {
+        var material = new ShaderMaterial { Shader = shader };
+        material.SetShaderParameter("pixels", pixels);
+        material.SetShaderParameter("rim", rim);
+        material.SetShaderParameter("fade", new Vector2(1.8f, 3.2f));
+        var multi = new MultiMesh
+        {
+            TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+            UseColors = true,
+            Mesh = new QuadMesh { Material = material },
+        };
+        // A dot turned to the light would throw a shadow of its own.
+        Show(name, multi).CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+        return multi;
+    }
+
+    // Agents move about the whole map, so it is never culled as a whole.
+    private MultiMeshInstance3D Show(string name, MultiMesh multi)
+    {
+        var instance = new MultiMeshInstance3D
         {
             Name = name,
             Multimesh = multi,
             CustomAabb = new Aabb(new Vector3(-1e5f, -1e4f, -1e5f), new Vector3(2e5f, 2e4f, 2e5f)),
-        });
-        return multi;
+        };
+        AddChild(instance);
+        return instance;
     }
 }

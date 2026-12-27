@@ -1,4 +1,5 @@
 using System.Numerics;
+using Simulacity.Contracts;
 
 namespace Simulacity.Renderer.Geometry;
 
@@ -51,7 +52,7 @@ public static class TerrainMeshBuilder
                 {
                     Vector3 sum = mesh.Normals[sw] + mesh.Normals[se] + mesh.Normals[ne] + mesh.Normals[nw];
                     int centre = Vertex(
-                        x + 0.5, y + 0.5, surface.HeightAt((x + 0.5) * size, (y + 0.5) * size), Vector3.Normalize(sum));
+                        x + 0.5, y + 0.5, surface.GroundAt((x + 0.5) * size, (y + 0.5) * size), Vector3.Normalize(sum));
                     mesh.AddTriangle(sw, se, centre);
                     mesh.AddTriangle(se, ne, centre);
                     mesh.AddTriangle(ne, nw, centre);
@@ -60,7 +61,106 @@ public static class TerrainMeshBuilder
             }
         }
 
+        CutAway(ground, surface, frame);
         return new TerrainMeshes(ground, water, BuildSkirt(surface, frame));
+    }
+
+    // Takes the ground out of the cuttings in front of tunnel portals. Behind a portal it is put back, raised
+    // where needed to cover the tunnel.
+    private static void CutAway(MeshData ground, TerrainSurface surface, MapFrame frame)
+    {
+        foreach (TunnelCut cut in surface.Cuts)
+        {
+            float roof = (float)TunnelStructures.RoofOf(cut);
+            (Position[] left, Position[] right, _) = TunnelStructures.Edges(cut);
+            Vector3 Plan(Position p) => frame.ToView(p.X, p.Y, 0);
+            for (int i = 1; i < cut.Samples.Count; i++)
+            {
+                // Right, right, left, left: round the piece one way, seen from above.
+                Vector3[] hole = [Plan(right[i - 1]), Plan(right[i]), Plan(left[i]), Plan(left[i - 1])];
+                Subtract(ground, hole, i > cut.PortalIndex ? roof : null);
+            }
+        }
+    }
+
+    private readonly record struct Corner3(Vector3 Position, Vector3 Normal, Vector4 Colour);
+
+    // Cuts a convex shape in plan out of a mesh. With a roof, what was cut out is put back no lower than it.
+    private static void Subtract(MeshData mesh, Vector3[] hole, float? roof)
+    {
+        float west = hole.Min(p => p.X), east = hole.Max(p => p.X), north = hole.Min(p => p.Z), south = hole.Max(p => p.Z);
+        int[] indices = [.. mesh.Indices];
+        mesh.Indices.Clear();
+        for (int t = 0; t < indices.Length; t += 3)
+        {
+            int i = indices[t], j = indices[t + 1], k = indices[t + 2];
+            Vector3 p = mesh.Positions[i], q = mesh.Positions[j], r = mesh.Positions[k];
+            if (Math.Max(p.X, Math.Max(q.X, r.X)) <= west || Math.Min(p.X, Math.Min(q.X, r.X)) >= east
+                || Math.Max(p.Z, Math.Max(q.Z, r.Z)) <= north || Math.Min(p.Z, Math.Min(q.Z, r.Z)) >= south)
+            {
+                mesh.AddTriangle(i, j, k);
+                continue;
+            }
+
+            List<Corner3> inside =
+            [
+                new(p, mesh.Normals[i], mesh.Colours[i]), new(q, mesh.Normals[j], mesh.Colours[j]),
+                new(r, mesh.Normals[k], mesh.Colours[k]),
+            ];
+            for (int e = 0; e < hole.Length && inside.Count > 2; e++)
+            {
+                Vector3 from = hole[e], to = hole[(e + 1) % hole.Length];
+
+                // Positive on the hole's side of the edge. View z runs south, so left in plan is this way round.
+                float Side(Vector3 v) => ((to.Z - from.Z) * (v.X - from.X)) - ((to.X - from.X) * (v.Z - from.Z));
+                Emit(mesh, Clip(inside, v => -Side(v)), null);
+                inside = Clip(inside, Side);
+            }
+
+            if (roof is { } height)
+            {
+                Emit(mesh, inside, height);
+            }
+        }
+
+        static void Emit(MeshData mesh, List<Corner3> polygon, float? raise)
+        {
+            if (polygon.Count < 3)
+            {
+                return;
+            }
+
+            int[] added = [.. polygon.Select(c => mesh.AddVertex(
+                raise is { } y ? c.Position with { Y = Math.Max(c.Position.Y, y) } : c.Position, c.Normal, c.Colour))];
+            for (int n = 2; n < added.Length; n++)
+            {
+                mesh.AddTriangle(added[0], added[n - 1], added[n]);
+            }
+        }
+
+        static List<Corner3> Clip(List<Corner3> polygon, Func<Vector3, float> side)
+        {
+            var result = new List<Corner3>(polygon.Count + 1);
+            for (int n = 0; n < polygon.Count; n++)
+            {
+                Corner3 a = polygon[n], b = polygon[(n + 1) % polygon.Count];
+                float da = side(a.Position), db = side(b.Position);
+                if (da >= 0)
+                {
+                    result.Add(a);
+                }
+
+                if ((da > 0 && db < 0) || (da < 0 && db > 0))
+                {
+                    float s = da / (da - db);
+                    result.Add(new Corner3(
+                        Vector3.Lerp(a.Position, b.Position, s), Vector3.Lerp(a.Normal, b.Normal, s),
+                        Vector4.Lerp(a.Colour, b.Colour, s)));
+                }
+            }
+
+            return result;
+        }
     }
 
     // Brightens slopes that face south and darkens those that face north (and, a little, all steep ground), so

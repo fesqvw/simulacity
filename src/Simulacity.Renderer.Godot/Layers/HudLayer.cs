@@ -98,7 +98,7 @@ public partial class HudLayer : RenderLayer
                     Refresh();
                     break;
                 case Key.I:
-                    _root.Visible = !_root.Visible;
+                    Context.Options.Text = !Context.Options.Text;
                     break;
             }
         }
@@ -249,6 +249,7 @@ public partial class HudLayer : RenderLayer
 
     private void Refresh()
     {
+        _root.Visible = Context.Options.Text;
         SnapshotUpdate? update = Context.Latest;
         _status.Visible = _key.Visible = update is not null;
         _controls.Visible = _showControls;

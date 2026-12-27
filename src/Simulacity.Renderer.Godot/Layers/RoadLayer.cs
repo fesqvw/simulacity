@@ -15,6 +15,8 @@ public partial class RoadLayer : RenderLayer
     private readonly Material _structures = Meshes.VertexColoured(roughness: 0.85f);
     private readonly MeshInstance3D _surfaceMesh = new() { Name = "Surface" };
     private readonly MeshInstance3D _structureMesh = new() { Name = "Structures" };
+    private readonly StandardMaterial3D _trace = Meshes.VertexColoured();
+    private readonly MeshInstance3D _traceMesh = new() { Name = "TunnelTrace" };
     private readonly Node3D _signs = new() { Name = "SpeedSigns", Visible = false };
     private Texture2D? _roundel;
 
@@ -23,6 +25,9 @@ public partial class RoadLayer : RenderLayer
         AddChild(_surfaceMesh);
         AddChild(_structureMesh);
         AddChild(_signs);
+        _trace.Transparency = BaseMaterial3D.TransparencyEnum.Alpha;
+        _traceMesh.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+        AddChild(_traceMesh);
         _signs.Visible = Context.Options.SpeedLimits;
     }
 
@@ -37,6 +42,7 @@ public partial class RoadLayer : RenderLayer
         RoadMeshes meshes = RoadMeshBuilder.BuildRoads(layout, update.Terrain, update.Frame);
         Meshes.Fill(_surfaceMesh, meshes.Surface, _surface);
         Meshes.Fill(_structureMesh, meshes.Structures, _structures);
+        Meshes.Fill(_traceMesh, meshes.Trace, _trace);
 
         foreach (Node child in _signs.GetChildren())
         {

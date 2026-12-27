@@ -23,7 +23,7 @@ public partial class Main : Node3D
 
         var camera = new CameraRig { Name = "Camera" };
         AddChild(camera);
-        _context = new RenderContext(camera, new ViewOptions { HeightColours = !_arguments.FlatColours });
+        _context = new RenderContext(camera, new ViewOptions { HeightColours = !_arguments.FlatColours, Text = !_arguments.HideText });
         _context.Options.Changed += () => EachLayer(layer => layer.OptionsChanged());
 
         // One layer per concern, drawn independently. Add new ones here.

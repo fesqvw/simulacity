@@ -49,6 +49,4 @@ public static class RoadDimensions
     public const double DeckThickness = 0.9;
 
     public const double RailingHeight = 1.1;
-
-    public const double PortalClearance = 4.5;
 }
