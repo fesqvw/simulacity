@@ -203,6 +203,27 @@ public class AgentAnimatorTests() : InterpreterTest(50, 40, (_, _) => Task.Compl
     }
 
     [Fact]
+    public async Task One_pulling_out_beside_a_standing_queue_is_not_held_by_those_behind_it()
+    {
+        // Eastbound vehicles queue at a red light, and then one sets off eastward from the junction itself,
+        // out of a spot beside the queue. The simulation has them all behind it.
+        await RunAllAsync(
+            "road 20,200 300,200", "road 150,100 150,300", "signals 150,200 45",
+            "agent vehicle 150,100", "send a1 150,300",
+            "agent vehicle 20,200", "send a2 300,200", "agent vehicle 20,200", "send a3 300,200");
+        _publisher.Published.Clear();
+        await RunAllAsync("run 25 1", "agent vehicle 150,200", "send a4 300,200", "run 12 1");
+        List<SimulationSnapshot> snapshots = _publisher.Published;
+        Dictionary<int, List<Drawn>> drawn = Play(snapshots);
+
+        SimulationSnapshot last = snapshots[^1];
+        AgentSnapshot simulated = last.Agents.Single(a => a.Id == 4);
+        Assert.True(simulated.Position.X > 200, $"the simulation has it at {simulated.Position.X:F0}");
+        Assert.Contains(last.Agents, a => a.Id == 2 && a.Position.X < 150 && a.CurrentSpeed < 0.1);
+        Assert.InRange(simulated.Position.X - drawn[4][^1].Pose.Front.X, -2, 2);
+    }
+
+    [Fact]
     public async Task A_turn_is_drawn_from_where_it_starts()
     {
         List<SimulationSnapshot> snapshots = await RunCrossroadsAsync();

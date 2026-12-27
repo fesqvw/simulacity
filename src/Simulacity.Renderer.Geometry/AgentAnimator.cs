@@ -256,9 +256,9 @@ public sealed class AgentAnimator
             places[agent.Id] = new Place(leg, road.Distance, agent.Position, (1, 0), Next: next);
         }
 
-        // Those already parked keep their spots; the others take the lowest free ones.
+        // Those already parked, or still pulling out of or into one, keep their spots; the others take the lowest free ones.
         foreach (int id in _spots.Keys.Where(id => (!frame.Agents.ContainsKey(id) || places.ContainsKey(id))
-            && !(_actors.TryGetValue(id, out Actor? a) && a.Drive is { Stop: not null })).ToList())
+            && !(_actors.TryGetValue(id, out Actor? a) && (a.Drive is { Stop: not null } || Near(a, _spots[id].Place)))).ToList())
         {
             _spots.Remove(id);
         }
@@ -270,6 +270,10 @@ public sealed class AgentAnimator
 
         return places;
     }
+
+    // Whether one is still in, or only just out of, the spot it stood in.
+    private static bool Near(Actor actor, Place spot) =>
+        Size(Gap(actor.Front, spot.Point)) < ParkedSpacing - 1;
 
     private Place Parked(LaneNetwork network, AgentSnapshot agent)
     {
@@ -579,8 +583,14 @@ public sealed class AgentAnimator
         bool lined = ((facing.X * dx) + (facing.Y * dy)) / length > 0.9 && along < 1;
         double joinAt = lined ? along + 9 : 9;
 
-        AgentDrive drive = AgentDrive.PullOut(legs, track, actor.Front, facing, joinAt, from.Time);
-        double begin = drive.FromTrack(lined ? along : 0);
+        bool beside = lined && along < -4;
+        AgentDrive drive = beside
+            ? AgentDrive.PullOutBeside(legs, track, actor.Front, along, from.Time)
+            : AgentDrive.PullOut(legs, track, actor.Front, facing, joinAt, from.Time);
+        drive.Id = actor.Id;
+
+        // Path distances start at the spot, which the lane track has at "along".
+        double begin = beside ? 0 : drive.FromTrack(lined ? along : 0);
         drive.Target = (begin, drive.FromTrack(after.Distance), from.Time, to.Time);
         drive.Simulated = (leg, after.Distance);
         actor.Drive = drive;
@@ -658,9 +668,14 @@ public sealed class AgentAnimator
         double size = Math.Max(1e-9, Math.Sqrt((hx * hx) + (hy * hy)));
         (hx, hy) = (hx / size, hy / size);
         double length = _frames[0].Snapshot.VehicleLength;
+
+        // One catching up with the simulation only waits for those the simulation has ahead of it. A queue it
+        // pulls out beside is behind it there, and would hold it for as long as the queue stands.
+        AgentDrive? catchingUp = actor.Drive is { Stop: null } drive ? drive : null;
         foreach (Actor other in _actors.Values)
         {
-            if (other == actor || other.Kind != AgentSnapshotKind.Vehicle)
+            if (other == actor || other.Kind != AgentSnapshotKind.Vehicle
+                || (catchingUp is not null && IsBehind(other.Id, catchingUp)))
             {
                 continue;
             }
@@ -676,6 +691,40 @@ public sealed class AgentAnimator
         }
 
         return room;
+    }
+
+    // Whether the simulation has a vehicle on the road, but not ahead along the way a drive is going.
+    private bool IsBehind(int id, AgentDrive drive)
+    {
+        Frame frame = _frames.Count > 1 ? _frames[1] : _frames[0];
+        if (!frame.Agents.TryGetValue(id, out AgentSnapshot? agent) || agent.OnRoad is not { } road)
+        {
+            return false; // Off the road, such as one rolling into its spot.
+        }
+
+        var leg = new Leg(road.Segment, road.Forward);
+        IReadOnlyList<Leg> legs = drive.Legs;
+        int mine = LastIndex(legs, drive.Simulated.Leg);
+        int theirs = LastIndex(legs, leg);
+        if (theirs < 0)
+        {
+            // Not on the way so far: ahead only if it is on the leg after.
+            return !(frame.Agents.TryGetValue(drive.Id, out AgentSnapshot? self)
+                && self.OnRoad?.Next is { } next && next.Segment == leg.Segment && next.Forward == leg.Forward);
+        }
+
+        return theirs < mine || (theirs == mine && road.Distance < drive.Simulated.Distance);
+
+        static int LastIndex(IReadOnlyList<Leg> legs, Leg leg)
+        {
+            int i = legs.Count - 1;
+            while (i >= 0 && legs[i] != leg)
+            {
+                i--;
+            }
+
+            return i;
+        }
     }
 
     private void Advance(Actor actor, double share)
