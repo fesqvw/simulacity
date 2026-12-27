@@ -78,10 +78,11 @@ turnlanes 940,350 940,400 lt,r
 turnlanes 940,450 940,400 lt,r
 
 ## Traffic lights
-# On High Street, left=8 gives the left-turn lanes a green of their own before the street's (decision 0038), and
+# On High Street, left=15 gives the left-turn lanes a green of their own before the street's (decision 0038), and
 # greenwave times the six junctions so that traffic going east at 50 km/h, the way to work, finds them green. It
-# gives them all the green and left times of the first.
-signals 220,400 25 left=8
+# gives them all the green and left times of the first. The left-turn stage is only given to a side with a vehicle
+# waiting to turn; otherwise the time goes to traffic going straight on (decision 0042).
+signals 220,400 20 left=15
 greenwave 220,400 360,400 500,400 800,400 940,400 1080,400 50
 # The other streets cross on their own lights.
 signals 360,260 15

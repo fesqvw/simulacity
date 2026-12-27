@@ -322,6 +322,7 @@ public sealed partial class AgentTechnique
                 agent.Planned.Clear();
             }
 
+            CallLeftStages(agents);
             ChooseStartingLanes(agents);
             ChangeLanes(agents);
             foreach (Agent agent in agents)

@@ -19,6 +19,11 @@ public readonly record struct JunctionArm(SegmentId Segment, bool AtStart);
 /// <param name="OutLane">The lane of the arm left by, 0 being the leftmost.</param>
 public readonly record struct Movement(JunctionArm? In, JunctionArm? Out, int InLane = 0, int OutLane = 0);
 
+/// <summary>A left-turn stage of a junction's signals, in one turn of their cycle (decision 0042).</summary>
+/// <param name="Phase">The phase it belongs to.</param>
+/// <param name="Cycle">How many whole cycles had passed, offset left out, when it came round.</param>
+public readonly record struct LeftStage(int Phase, long Cycle);
+
 /// <summary>
 /// The layout of a node where three or more road ends meet (decision 0031): which movements through it
 /// cross, who gives way to whom, and which arms share a signal phase. It is worked out from the roads as
@@ -68,12 +73,20 @@ public sealed class Junction
     private readonly Dictionary<JunctionArm, IReadOnlyList<TurnArrows>> _arrows = [];
     private bool[]? _leftPhases;
 
+    // Where what the left-turn stages were called for is kept (decision 0042).
+    private readonly RoadNetwork _roads;
+    private readonly NodeId _node;
+
     private Junction(
+        RoadNetwork roads,
+        NodeId node,
         List<(JunctionArm Arm, double Bearing, double Speed)> arms,
         List<JunctionArm> links,
         Dictionary<JunctionArm, (int In, int Out, IReadOnlyList<TurnArrows>? Set)> lanes,
         Dictionary<JunctionArm, double> setbacks)
     {
+        _roads = roads;
+        _node = node;
         _setbacks = setbacks;
         _lanes = lanes;
         _arms = arms;
@@ -146,7 +159,8 @@ public sealed class Junction
         });
 
         bool wide = lanes.Values.Any(arm => arm.In > 1 || arm.Out > 1);
-        return new Junction(arms, links, lanes, wide ? roads.SetbacksAt(node, () => Setbacks(roads, node, arms, lanes)) : NoSetbacks);
+        return new Junction(
+            roads, node, arms, links, lanes, wide ? roads.SetbacksAt(node, () => Setbacks(roads, node, arms, lanes)) : NoSetbacks);
     }
 
     /// <summary>
@@ -448,7 +462,9 @@ public sealed class Junction
     /// amber and all red, before it (decision 0038). The first stage begins at
     /// <see cref="TrafficSignal.OffsetSeconds"/>. An arm that is a road shorter than
     /// <see cref="TrafficSignal.LinkLength"/> to another signalled junction is always green, so that nothing has
-    /// to wait between the two (decision 0034).
+    /// to wait between the two (decision 0034). Once a left-turn stage has been called for
+    /// (<see cref="CallLeftStage"/>), only the arms it was called for turn left in it, and the time is otherwise
+    /// used for going straight on (decision 0042).
     /// </summary>
     public bool IsGreen(JunctionArm arm, TrafficSignal signal, double seconds)
     {
@@ -493,6 +509,64 @@ public sealed class Junction
         return signal.LeftSeconds > 0 ? LeftPhases().Count(left => left) : 0;
     }
 
+    /// <summary>
+    /// The left-turn stages that begin within a time, both ends included: the ones to call for now
+    /// (decision 0042).
+    /// </summary>
+    public IEnumerable<LeftStage> LeftStagesStarting(TrafficSignal signal, double from, double to)
+    {
+        ArgumentNullException.ThrowIfNull(signal);
+
+        if (signal.LeftSeconds <= 0)
+        {
+            yield break;
+        }
+
+        double cycle = CycleSeconds(signal);
+        for (int phase = 0; phase < PhaseCount; phase++)
+        {
+            if (!LeftPhases()[phase])
+            {
+                continue;
+            }
+
+            double first = signal.OffsetSeconds + StageStart(phase, left: true, signal);
+            double turn = Math.Ceiling((from - first) / cycle);
+            if (first + (turn * cycle) <= to)
+            {
+                // Counted a moment into the stage, clear of rounding at the very start of a cycle.
+                yield return new LeftStage(phase, CycleAt(signal, first + (turn * cycle) + (TrafficSignal.MinLeftSeconds / 2)));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Whether a vehicle making a movement needs the given left-turn stage: it is in a lane only for turning left,
+    /// whichever way it goes from there, or it is going a way that only such lanes lead. Only arms of the stage's
+    /// phase can.
+    /// </summary>
+    public bool NeedsLeftStage(Movement movement, TrafficSignal signal, LeftStage stage)
+    {
+        ArgumentNullException.ThrowIfNull(signal);
+
+        return movement.In is { } arm && IndexOf(arm) is var i && i >= 0 && _phase[i] == stage.Phase && !_links.Contains(arm)
+            && (UsesLeftStage(arm, movement.InLane, signal)
+                || (movement.Out is not null && InLanes(movement).All(lane => UsesLeftStage(arm, lane, signal))));
+    }
+
+    /// <summary>
+    /// Calls for a left-turn stage (decision 0042). The left-only lanes of the given arms are green in it and
+    /// those of the other arm are not. With one arm, its other lanes turn green with them, ahead of the arm
+    /// opposite. With none, the stage is left out and both arms go straight on from its start. Either way the
+    /// cycle is as long as ever, and straight on ends when it always does.
+    /// </summary>
+    public void CallLeftStage(LeftStage stage, IEnumerable<JunctionArm> arms)
+    {
+        ArgumentNullException.ThrowIfNull(arms);
+
+        _roads.SetLeftCall(_node, stage, [.. arms]);
+    }
+
     /// <summary>How long the signals take to go through all their stages, in seconds.</summary>
     public double CycleSeconds(TrafficSignal signal)
     {
@@ -535,15 +609,20 @@ public sealed class Junction
         return (phase * StageSeconds(signal.GreenSeconds)) + (leftBefore * StageSeconds(signal.LeftSeconds));
     }
 
+    private long CycleAt(TrafficSignal signal, double seconds) =>
+        (long)Math.Floor((seconds - signal.OffsetSeconds) / CycleSeconds(signal));
+
     /// <summary>
-    /// How long ago in the cycle the arm's stage began: negative if it has yet to, or if the arm isn't here.
+    /// When in this turn of the cycle the light for a lane of an arm is green: from a time into the cycle up to,
+    /// but leaving out, another, and then amber. Also where the cycle has got to. No time at all for an arm that
+    /// isn't here, or a left turn that wasn't called for.
     /// </summary>
-    private double IntoStage(JunctionArm arm, bool left, TrafficSignal signal, double seconds)
+    private (double Now, double From, double To) GreenWindow(JunctionArm arm, bool left, TrafficSignal signal, double seconds)
     {
         int i = IndexOf(arm);
         if (i < 0)
         {
-            return -1;
+            return (-1, 0, 0);
         }
 
         double cycle = CycleSeconds(signal);
@@ -553,20 +632,37 @@ public sealed class Junction
             position += cycle;
         }
 
-        return position - StageStart(_phase[i], left, signal);
+        int phase = _phase[i];
+        IReadOnlySet<JunctionArm>? called = signal.LeftSeconds > 0 && LeftPhases()[phase]
+            ? _roads.LeftCall(_node, new LeftStage(phase, CycleAt(signal, seconds)))
+            : null;
+        double from = StageStart(phase, left, signal);
+        if (left)
+        {
+            return called is null || called.Contains(arm) ? (position, from, from + signal.LeftSeconds) : (-1, 0, 0);
+        }
+
+        double to = from + signal.GreenSeconds;
+
+        // Straight on starts early where no left turn has to be waited for: none was called, or only its own.
+        if (called is not null && (called.Count == 0 || (called.Count == 1 && called.Contains(arm))))
+        {
+            from = StageStart(phase, left: true, signal);
+        }
+
+        return (position, from, to);
     }
 
     private bool IsGreenInStage(JunctionArm arm, bool left, TrafficSignal signal, double seconds)
     {
-        double into = IntoStage(arm, left, signal, seconds);
-        return into >= 0 && into < (left ? signal.LeftSeconds : signal.GreenSeconds);
+        (double now, double from, double to) = GreenWindow(arm, left, signal, seconds);
+        return now >= from && now < to;
     }
 
     private bool IsAmberInStage(JunctionArm arm, bool left, TrafficSignal signal, double seconds)
     {
-        double green = left ? signal.LeftSeconds : signal.GreenSeconds;
-        double into = IntoStage(arm, left, signal, seconds);
-        return into >= green && into < green + TrafficSignal.AmberSeconds;
+        (double now, _, double to) = GreenWindow(arm, left, signal, seconds);
+        return to > 0 && now >= to && now < to + TrafficSignal.AmberSeconds;
     }
 
     private bool UsesLeftStage(JunctionArm arm, int lane, TrafficSignal signal) =>

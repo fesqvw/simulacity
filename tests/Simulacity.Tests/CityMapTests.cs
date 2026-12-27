@@ -54,7 +54,7 @@ public class CityMapTests
         Assert.Equal(2, SegmentBetween(new Point3(90, 400, 0), new Point3(170, 400, 0)).LanesForward);
 
         TrafficSignal[] signals = [.. ArterialSignalXs.Select(x => roads.SignalAt(NodeAt(x, 400))!)];
-        Assert.All(signals, signal => Assert.Equal(8, signal.LeftSeconds));
+        Assert.All(signals, signal => Assert.Equal(15, signal.LeftSeconds));
         Assert.All(ArterialSignalXs, x => Assert.Equal(1, Junction.At(roads, NodeAt(x, 400))!.LeftStageCount(signals[0])));
         Assert.Equal(signals.Length, signals.Select(signal => signal.OffsetSeconds).Distinct().Count());
     }
@@ -69,7 +69,7 @@ public class CityMapTests
         await other.LoadAsync();
         foreach (double x in ArterialSignalXs)
         {
-            CommandResult result = await other._interpreter.ExecuteAsync($"signals {x},400 25 left=8");
+            CommandResult result = await other._interpreter.ExecuteAsync($"signals {x},400 20 left=15");
             Assert.True(result.Succeeded, result.Output);
         }
 

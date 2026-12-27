@@ -36,6 +36,9 @@ public sealed class RoadNetwork
     private readonly Dictionary<SegmentId, SegmentGeometry> _geometry = [];
     private readonly Dictionary<SegmentId, SplitPiece[]> _splits = [];
     private readonly Dictionary<NodeId, TrafficSignal> _signals = [];
+
+    // What each signalled junction's left-turn stages were last called for, by node and phase (decision 0042).
+    private readonly Dictionary<(NodeId Node, int Phase), (long Cycle, IReadOnlySet<JunctionArm> Arms)> _leftCalls = [];
     private readonly Dictionary<JunctionArm, TurnArrows[]> _arrows = [];
 
     // The segments with more than one lane in a direction, which reach further than the spatial index knows.
@@ -479,6 +482,7 @@ public sealed class RoadNetwork
         _nodeGrid.Remove(_nodes[id]);
         _nodes.Remove(id);
         _signals.Remove(id);
+        ForgetLeftCalls(id);
         Version++;
         return true;
     }
@@ -582,6 +586,7 @@ public sealed class RoadNetwork
         if (signal is null)
         {
             _signals.Remove(id);
+            ForgetLeftCalls(id);
             return;
         }
 
@@ -604,7 +609,29 @@ public sealed class RoadNetwork
             throw new ArgumentOutOfRangeException(nameof(signal), "The offset must be a finite number of seconds, 0 or more.");
         }
 
+        if (SignalAt(id) != signal)
+        {
+            ForgetLeftCalls(id);
+        }
+
         _signals[id] = signal;
+    }
+
+    /// <summary>The nodes with traffic signals, in no particular order.</summary>
+    internal IEnumerable<(NodeId Node, TrafficSignal Signal)> Signals => _signals.Select(pair => (pair.Key, pair.Value));
+
+    internal IReadOnlySet<JunctionArm>? LeftCall(NodeId node, LeftStage stage) =>
+        _leftCalls.TryGetValue((node, stage.Phase), out var call) && call.Cycle == stage.Cycle ? call.Arms : null;
+
+    internal void SetLeftCall(NodeId node, LeftStage stage, HashSet<JunctionArm> arms) =>
+        _leftCalls[(node, stage.Phase)] = (stage.Cycle, arms);
+
+    private void ForgetLeftCalls(NodeId node)
+    {
+        foreach ((NodeId Node, int Phase) key in _leftCalls.Keys.Where(key => key.Node == node).ToList())
+        {
+            _leftCalls.Remove(key);
+        }
     }
 
     /// <summary>
