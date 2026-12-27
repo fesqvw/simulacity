@@ -18,7 +18,7 @@ public sealed partial class AgentTechnique
             throw new ArgumentException($"There is no road {at.Segment}.", nameof(at));
         }
 
-        var agent = new Agent(new AgentId(_nextId), kind, speed ?? Agent.DefaultSpeedOf(kind), at, world.Roads);
+        var agent = new Agent(new AgentId(_nextId), kind, speed, at, world.Roads);
         _nextId++;
         _agents.Add(agent);
         return agent;
@@ -41,7 +41,7 @@ public sealed partial class AgentTechnique
             return false;
         }
 
-        if (agent.State == AgentState.Travelling && !agent.IsPullingOut)
+        if (agent.State == AgentState.Travelling && !HasNotSetOff(agent))
         {
             if (!agent.Route!.Steps[agent.StepIndex].IsValidIn(roads))
             {
@@ -76,7 +76,7 @@ public sealed partial class AgentTechnique
             NodeId? origin = agent.Node is { } at && roads.ContainsNode(at) ? at : null;
             if (agent.State == AgentState.Travelling)
             {
-                origin = NearestExistingEnd(roads, agent);
+                origin = HasNotSetOff(agent) ? agent.Route!.Steps[0].From : NearestExistingEnd(roads, agent);
             }
 
             origin ??= Router.FindNearestNode(roads, agent.Position);
@@ -89,12 +89,18 @@ public sealed partial class AgentTechnique
             return false;
         }
 
+        // One waiting to set off keeps how long it has waited (decision 0044).
+        if (agent.State == AgentState.Travelling && HasNotSetOff(agent))
+        {
+            agent.Goal = destination;
+            Restart(roads, agent, route, agent.IsPullingOut ? start : null);
+            agent.WaitingSeconds = 0;
+            return true;
+        }
+
         Begin(roads, agent, route, destination, from == default ? null : start);
         return true;
     }
-
-    private static RouteCost CostFor(Agent agent) =>
-        agent.Kind == AgentKind.Vehicle && agent.Speed > 0 ? RouteCost.TravelTime(agent.Speed) : RouteCost.Length;
 
     // Where an agent that isn't on the road stands, if that is beside a road rather than at a node.
     private static RoadPoint? PointOf(RoadNetwork roads, Agent agent)
@@ -127,10 +133,10 @@ public sealed partial class AgentTechnique
     }
 
     // The same for a new goal, which may be further along the current step.
-    private static Route? OnwardTo(RoadNetwork roads, Agent agent, RouteStep now, RoadPoint goal)
+    private Route? OnwardTo(RoadNetwork roads, Agent agent, RouteStep now, RoadPoint goal)
     {
         double there = now.Forward ? goal.Offset : now.Length - goal.Offset;
-        double stop = Driving.StoppingDistance(agent.Velocity, AgentOptions.DefaultDeceleration, 1);
+        double stop = Driving.StoppingDistance(agent.Velocity, Options.Deceleration, 1);
         return goal.Segment == now.Segment && there >= agent.DistanceOnStep + stop
             ? new Route(now.To, [])
             : PointRouting.FromNode(roads, now.To, goal, CostFor(agent));

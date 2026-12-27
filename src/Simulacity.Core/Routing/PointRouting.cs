@@ -11,7 +11,8 @@ internal static class PointRouting
         Best(roads, from, to, cost, avoid)?.Route;
 
     /// <summary>The cheapest way from a point to a node.</summary>
-    public static Route? ToNode(RoadNetwork roads, RoadPoint from, NodeId to, RouteCost cost, out double start)
+    public static Route? ToNode(
+        RoadNetwork roads, RoadPoint from, NodeId to, RouteCost cost, out double start, SegmentId? avoid = null)
     {
         start = 0;
         if (!roads.ContainsSegment(from.Segment))
@@ -23,7 +24,7 @@ internal static class PointRouting
         foreach (bool forward in (ReadOnlySpan<bool>)[true, false])
         {
             (RouteStep step, double done) = StepAlong(roads, from, forward, cost);
-            if (Router.FindRoute(roads, step.To, to, cost) is { } onward)
+            if (Router.FindRoute(roads, step.To, to, cost, avoid) is { } onward)
             {
                 double total = Part(roads, from.Segment, step.Length - done, cost) + CostOf(onward, cost);
                 if (best is not { } known || total < known.Cost)
@@ -41,7 +42,8 @@ internal static class PointRouting
     /// The cheapest way from one point to another. <paramref name="start"/> is how far along the first step it
     /// begins.
     /// </summary>
-    public static Route? Between(RoadNetwork roads, RoadPoint from, RoadPoint to, RouteCost cost, out double start)
+    public static Route? Between(
+        RoadNetwork roads, RoadPoint from, RoadPoint to, RouteCost cost, out double start, SegmentId? avoid = null)
     {
         start = 0;
         if (!roads.ContainsSegment(from.Segment) || !roads.ContainsSegment(to.Segment))
@@ -60,7 +62,7 @@ internal static class PointRouting
         foreach (bool forward in (ReadOnlySpan<bool>)[true, false])
         {
             (RouteStep step, double done) = StepAlong(roads, from, forward, cost);
-            if (Best(roads, step.To, to, cost, avoid: null) is { } onward)
+            if (Best(roads, step.To, to, cost, avoid) is { } onward)
             {
                 double total = Part(roads, from.Segment, step.Length - done, cost) + onward.Cost;
                 if (best is not { } known || total < known.Cost)

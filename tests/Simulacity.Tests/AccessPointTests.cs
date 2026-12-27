@@ -114,4 +114,51 @@ public class AccessPointTests
         Assert.Equal(AgentState.Arrived, agent.State);
         Assert.Equal(350, agent.Position.X, 6);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void One_still_waiting_to_pull_out_may_set_off_the_other_way(bool removeRoad)
+    {
+        // A loop: on east and up, or back west and round the top, which is much longer.
+        NodeId corner = _world.Roads.AddNode(new Point3(400, 200, 0)).Id;
+        NodeId top = _world.Roads.AddNode(new Point3(0, 200, 0)).Id;
+        SegmentId up = _world.AddRoad(_east, corner).Segments[0].Id;
+        _world.AddRoad(corner, top);
+        _world.AddRoad(top, _west);
+        Agent agent = _agents.AddAgent(_world, AgentKind.Vehicle, new RoadPoint(_street, 200));
+        _agents.Send(_world, agent, corner);
+        Assert.True(agent.Route!.Steps[0].Forward);
+
+        if (removeRoad)
+        {
+            _world.Roads.RemoveSegment(up);
+        }
+        else
+        {
+            _world.Roads.SetSpeedLimit(up, 0.3);
+        }
+
+        _agents.Step(_world, 1);
+
+        // It had no road to finish, so it needn't go east first, and it is still where it was.
+        Assert.False(agent.Route!.Steps[0].Forward);
+        Run(agent);
+        Assert.Equal(AgentState.Arrived, agent.State);
+        Assert.Equal(corner, agent.Node);
+    }
+
+    [Fact]
+    public void One_still_waiting_to_pull_out_can_be_sent_elsewhere()
+    {
+        Agent agent = _agents.AddAgent(_world, AgentKind.Vehicle, new RoadPoint(_street, 200));
+        _agents.Send(_world, agent, _east);
+
+        Assert.True(_agents.Send(_world, agent, new RoadPoint(_street, 50)));
+
+        Assert.True(agent.IsPullingOut);
+        Assert.False(agent.Route!.Steps[0].Forward);
+        Run(agent);
+        Assert.Equal(new RoadPoint(_street, 50), agent.At);
+    }
 }

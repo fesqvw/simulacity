@@ -58,3 +58,4 @@ Don't edit an accepted decision to change it. Write a new record and set the old
 | [0041](0041-through-lanes-carry-straight-on.md) | Through lanes carry straight on where lanes are added | Accepted |
 | [0042](0042-left-turn-stages-on-demand.md) | Left-turn stages are called only when needed | Accepted |
 | [0043](0043-easing-jams-at-wide-junctions.md) | Easing jams at wide junctions | Accepted |
+| [0044](0044-top-speed-and-setting-off-again.md) | Top speed apart from unsigned roads, and rerouting before setting off | Accepted |

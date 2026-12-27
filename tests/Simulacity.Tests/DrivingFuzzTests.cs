@@ -25,22 +25,45 @@ public class DrivingFuzzTests(ITestOutputHelper output)
     [InlineData(70, 2, 3)] // Vehicles going round a jam make U-turns where there is no junction, merging just in front of others.
     [InlineData(70, 3, 1)] // One vehicle makes a U-turn where there is no junction, just in front of another.
     [InlineData(25, 3, 5)]
-    public void Braking_is_bounded_reds_are_kept_and_every_trip_ends(int pitch, int lanes, int hardStopsAllowed)
+    public void Braking_is_bounded_reds_are_kept_and_every_trip_ends(int pitch, int lanes, int hardStopsAllowed) =>
+        Run(pitch, lanes, hardStopsAllowed, fast: false);
+
+    // Vehicles that can do 130 km/h on limits up to that, over links from a few metres to 150 m (decision 0044).
+    [Theory]
+    // The hard stops are the known ones at any speed: a vehicle making a U-turn where there is no junction, which
+    // takes it at 3 m/s just in front of another, and a route changed just short of a node.
+    [InlineData(150, 1, 1)]
+    [InlineData(25, 1, 6)]
+    [InlineData(150, 3, 0)]
+    [InlineData(25, 3, 6)]
+    public void The_same_holds_at_high_speeds(int pitch, int lanes, int hardStopsAllowed) =>
+        Run(pitch, lanes, hardStopsAllowed, fast: true);
+
+    private void Run(int pitch, int lanes, int hardStopsAllowed, bool fast)
     {
         long moves = 0;
         var hardStops = new List<string>();
         int trips = 0, gaveUp = 0, lines = 0, onRed = 0;
-        for (int seed = 0; seed < 80; seed++)
+        for (int seed = 0; seed < (fast ? 40 : 80); seed++)
         {
             var random = new Random(seed);
             var world = new World(new LandGrid(100, 100, 10));
             NodeId[] nodes = JunctionFuzzTests.RandomRoads(world, random, pitch, lanes);
             double dt = seed % 4 == 0 ? 0.5 : 1;
+            if (fast)
+            {
+                foreach (RoadSegment segment in world.Roads.Segments.OrderBy(s => s.Id.Value).ToList())
+                {
+                    world.Roads.SetSpeedLimit(segment.Id, random.Next(4) == 0 ? null : 14 + (random.NextDouble() * 24));
+                }
+            }
+
             var technique = new AgentTechnique();
             var vehicles = new List<Agent>();
             for (int i = 0; i < 80; i++)
             {
-                Agent agent = technique.AddAgent(world, AgentKind.Vehicle, nodes[random.Next(nodes.Length)], 2 + (random.NextDouble() * 25));
+                double? speed = fast ? null : 2 + (random.NextDouble() * 25);
+                Agent agent = technique.AddAgent(world, AgentKind.Vehicle, nodes[random.Next(nodes.Length)], speed);
                 technique.Send(world, agent, nodes[random.Next(nodes.Length)]);
                 trips += agent.State == AgentState.Travelling ? 1 : 0;
                 vehicles.Add(agent);
@@ -55,7 +78,7 @@ public class DrivingFuzzTests(ITestOutputHelper output)
                 if (tick % 97 == 50)
                 {
                     RoadSegment changed = world.Roads.Segments.OrderBy(s => s.Id.Value).ElementAt(random.Next(world.Roads.Segments.Count));
-                    world.Roads.SetSpeedLimit(changed.Id, random.Next(2) == 0 ? null : 3 + (random.NextDouble() * 20));
+                    world.Roads.SetSpeedLimit(changed.Id, random.Next(2) == 0 ? null : 3 + (random.NextDouble() * (fast ? 35 : 20)));
                 }
 
                 var before = vehicles.Where(v => v.State == AgentState.Travelling)
@@ -70,6 +93,12 @@ public class DrivingFuzzTests(ITestOutputHelper output)
                     if (agent.GaveUp)
                     {
                         continue; // It left the road where it stood.
+                    }
+
+                    if (travelling && distance == 0 && velocity == 0 && agent.Route!.Start == step.From
+                        && agent.Route.Steps[0].Segment != step.Segment)
+                    {
+                        continue; // Not on the road yet, it chose another way to start (decision 0044).
                     }
 
                     if (travelling)

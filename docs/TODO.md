@@ -53,7 +53,8 @@
 - [ ] Find the hard stops on very tight grids, about once in 600,000 moves (0032, 0034)
 - [x] A larger example map with many signalled junctions (`maps/city.txt`)
 - [ ] Commuters appear at the nearest junction, not outside their home
-- [ ] Speed limits above 50 km/h have no effect on vehicles
+- [x] Speed limits above 50 km/h count ([0044](decisions/0044-top-speed-and-setting-off-again.md))
+- [ ] Some hard stops with high speed limits on tight grids (0044)
 - [x] Any number of lanes per direction, with buildings kept clear of the road's width ([0037](decisions/0037-lanes.md))
 - [ ] Draw lanes and turn arrows in the console renderer
 - [x] Turn lanes and lane preselection ([0039](decisions/0039-lane-choice-and-changing.md))
@@ -63,7 +64,7 @@
 - [x] Stop vehicles at the stop line of wide junctions ([0040](decisions/0040-stop-lines-at-wide-junctions.md))
 - [ ] Blocks under about 60 m between wide junctions still have vehicles waiting inside them; the fixes tried jammed grids (0043)
 - [x] Bring give-ups and wrong-lane turns on jammed multi-lane grids back down ([0043](decisions/0043-easing-jams-at-wide-junctions.md))
-- [ ] A vehicle still queued off the road can reroute into an immediate U-turn; choose a fresh route from the start node (0028)
+- [x] A vehicle that has not set off reroutes from its start node (0044)
 - [x] Through traffic carries straight on past a left-turn pocket, and `turnlanes` takes a road by position ([0041](decisions/0041-through-lanes-carry-straight-on.md))
 - [x] Make protected lefts cheap: stages only for those waiting to turn ([0042](decisions/0042-left-turn-stages-on-demand.md))
 - [x] Signal turn phases, offsets and a `greenwave` command ([0038](decisions/0038-signal-phases-and-offsets.md))
@@ -117,7 +118,7 @@ Plan and notes: [research/openstreetmap.md](research/openstreetmap.md). In order
 
 - [ ] Decide how to bulk-load a world and the saved map format
 - [ ] Importer: roads of a 1-2 km area on flat terrain, with a report; synthetic fixtures
-- [ ] Vehicle top speed apart from the speed on unsigned roads
+- [x] Vehicle top speed apart from the speed on unsigned roads (0044)
 - [ ] One-way roads, then roundabouts, road classes and per-kind access
 - [ ] Water, per-building capacity and buildings, then elevation
 - [ ] Faster ticks and commuter assignment; static and dynamic snapshots; A* routing
