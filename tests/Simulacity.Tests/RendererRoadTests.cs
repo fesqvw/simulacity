@@ -205,7 +205,7 @@ public class RendererRoadTests
         Assert.Equal(0, signal.Facing);
         Assert.True(signal.Foot.Y > 50 + RoadDimensions.OuterHalfWidth);
         Assert.InRange(signal.Foot.X - 50, RoadDimensions.StopDistance, RoadDimensions.StopDistance + 1);
-        Assert.All(signal.StopLine, p => Assert.InRange(p.Y - 50, 0, RoadDimensions.LaneWidth + 1e-9));
+        Assert.All(Assert.Single(signal.Lanes).StopLine, p => Assert.InRange(p.Y - 50, 0, RoadDimensions.LaneWidth + 1e-9));
     }
 
     [Fact]

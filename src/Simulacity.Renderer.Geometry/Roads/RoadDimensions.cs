@@ -1,8 +1,8 @@
 namespace Simulacity.Renderer.Geometry;
 
 /// <summary>
-/// The sizes roads are drawn at, in metres. The snapshot has no road widths, so every road has two lanes, one
-/// each way, and traffic keeps to the right.
+/// The sizes roads are drawn at, in metres. A road is as wide as its lanes (decision 0037): traffic keeps to the
+/// right, and lane 0 is the leftmost of its direction, next to the road's middle line.
 /// </summary>
 public static class RoadDimensions
 {
@@ -11,15 +11,26 @@ public static class RoadDimensions
     /// <summary>How far right of a road's centre line, seen along the way it is going, traffic drives.</summary>
     public const double LaneCentreOffset = LaneWidth / 2;
 
+    /// <summary>
+    /// How far right of a road's middle line, seen along the way it is going, the middle of a lane is.
+    /// </summary>
+    public static double LaneCentre(int lane) => LaneWidth * (lane + 0.5);
+
+    /// <summary>The width of the asphalt on one side of the middle line, for a direction with this many lanes.</summary>
+    public static double HalfWidthFor(int lanes) => (Math.Max(lanes, 1) * LaneWidth) + ShoulderWidth;
+
+    /// <summary>The width of one side of the road, its kerb included.</summary>
+    public static double OuterHalfWidthFor(int lanes) => HalfWidthFor(lanes) + KerbWidth;
+
     /// <summary>A strip of asphalt outside each lane.</summary>
     public const double ShoulderWidth = 0.5;
 
-    /// <summary>Half the width of the asphalt.</summary>
+    /// <summary>Half the width of the asphalt of a road with one lane each way.</summary>
     public const double HalfWidth = LaneWidth + ShoulderWidth;
 
     public const double KerbWidth = 0.45;
 
-    /// <summary>Half the width of the whole road, kerbs included.</summary>
+    /// <summary>Half the width of a whole road with one lane each way, kerbs included.</summary>
     public const double OuterHalfWidth = HalfWidth + KerbWidth;
 
     /// <summary>How far the asphalt is drawn above the ground, or above the road's own height if that is more.</summary>
