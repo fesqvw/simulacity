@@ -69,7 +69,7 @@ public class DrivingFuzzTests(ITestOutputHelper output)
 
                     if (travelling)
                     {
-                        // Arriving is the exception: it turns off the road at whatever speed it was going.
+                        // One that has arrived has left the road, at the little speed CorneringTests checks it has braked to.
                         moves++;
                         if (velocity - agent.Velocity > (Braking * dt) + 1e-6)
                         {

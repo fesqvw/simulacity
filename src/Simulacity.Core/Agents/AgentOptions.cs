@@ -32,6 +32,9 @@ public sealed class AgentOptions
     /// <summary>The default time a vehicle keeps between itself and the one ahead, in seconds.</summary>
     public const double DefaultTimeHeadway = 1.5;
 
+    /// <summary>The default sideways acceleration a driver accepts in a turn, in metres per second squared.</summary>
+    public const double DefaultLateralAcceleration = 2.5;
+
     /// <summary>
     /// The most a vehicle's speed goes up in a second, in metres per second squared (decision 0032). Above
     /// zero; <see cref="double.PositiveInfinity"/> reaches any speed at once.
@@ -43,6 +46,12 @@ public sealed class AgentOptions
     /// 0032). Above zero; <see cref="double.PositiveInfinity"/> stops at once.
     /// </summary>
     public double Deceleration { get; init; } = DefaultDeceleration;
+
+    /// <summary>
+    /// The sideways acceleration vehicles take turns and bends with, in metres per second squared, which sets how
+    /// much they slow for them (decision 0036). Above zero; <see cref="double.PositiveInfinity"/> never slows.
+    /// </summary>
+    public double LateralAcceleration { get; init; } = DefaultLateralAcceleration;
 
     /// <summary>
     /// The time a vehicle keeps to the one ahead on top of <see cref="MinimumSpacing"/>, in seconds: at a
@@ -113,6 +122,11 @@ public sealed class AgentOptions
         if (!(Deceleration > 0))
         {
             throw new ArgumentOutOfRangeException(nameof(Deceleration), "The deceleration must be a number above zero.");
+        }
+
+        if (!(LateralAcceleration > 0))
+        {
+            throw new ArgumentOutOfRangeException(nameof(LateralAcceleration), "The acceleration must be a number above zero.");
         }
 
         if (!double.IsFinite(TimeHeadway) || TimeHeadway < 0)

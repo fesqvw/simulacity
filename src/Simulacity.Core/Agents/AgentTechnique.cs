@@ -23,8 +23,12 @@ namespace Simulacity.Core.Agents;
 /// <para>
 /// <b>Vehicles speed up and brake (decision 0032).</b> A vehicle gains and loses speed only so fast, follows
 /// the one ahead at a distance that grows with its speed, and slows in time for stop lines, lower limits and
-/// vehicles in its way. The exceptions: it arrives at full speed, and roads or signals changed under it, a
-/// vehicle put in front of it or, rarely, a merge where there is no junction can stop it at once.
+/// vehicles in its way. The exceptions: roads or signals changed under it, a vehicle put in front of it or,
+/// rarely, a merge where there is no junction can stop it at once.
+/// </para>
+/// <para>
+/// <b>Turns and arrivals (decision 0036).</b> A vehicle slows for a turn at a node or a sharp bend in a road,
+/// and brakes to a stand at the end of its route.
 /// </para>
 /// <para>
 /// <b>Junctions (decision 0031).</b> A vehicle takes a junction (a node with three or more road ends) for
@@ -53,6 +57,7 @@ public sealed partial class AgentTechnique : ISimulationTechnique
     private double _sinceGiveUp = double.PositiveInfinity;
     private double _seconds; // Time simulated so far, which the signals run by.
     private Rings? _rings; // Found as they are needed, and kept until the roads change.
+    private Corners? _corners; // The same.
 
     /// <summary>Creates a technique with no agents.</summary>
     /// <param name="options">How vehicles keep apart, or the defaults.</param>
@@ -379,7 +384,12 @@ public sealed partial class AgentTechnique : ISimulationTechnique
             _rings = new Rings(roads, Options.MinimumSpacing);
         }
 
-        new Traffic(roads, Options, _rings, deltaSeconds, _seconds).Run(vehicles);
+        if (_corners?.IsOf(roads) != true)
+        {
+            _corners = new Corners(roads, Options.LateralAcceleration);
+        }
+
+        new Traffic(roads, Options, _rings, _corners, deltaSeconds, _seconds).Run(vehicles);
     }
 
     /// <summary>A vehicle is only called blocked if it was held up by more than this many metres.</summary>

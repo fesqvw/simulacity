@@ -3,7 +3,7 @@ using Simulacity.Core.Routing;
 
 namespace Simulacity.Core.Agents;
 
-// How the vehicles move in one step (decisions 0021, 0024, 0031 and 0032).
+// How the vehicles move in one step (decisions 0021, 0024, 0031, 0032 and 0036).
 public sealed partial class AgentTechnique
 {
     /// <summary>Distances closer than this, in metres, count as the same at junctions.</summary>
@@ -133,7 +133,8 @@ public sealed partial class AgentTechnique
     }
 
     /// <summary>The lanes, the junctions, and who is about to enter each, while the vehicles move for one step.</summary>
-    private sealed class Traffic(RoadNetwork roads, AgentOptions options, Rings rings, double deltaSeconds, double seconds)
+    private sealed class Traffic(
+        RoadNetwork roads, AgentOptions options, Rings rings, Corners corners, double deltaSeconds, double seconds)
     {
         private readonly double spacing = options.MinimumSpacing;
         private readonly double radius = options.JunctionRadius;
@@ -175,7 +176,8 @@ public sealed partial class AgentTechnique
 
         /// <summary>
         /// The speed a vehicle goes this step with nothing in the way, and whether that takes it to the end of
-        /// its route. It speeds up only so fast, keeps to the limit, and slows in time for a lower one ahead.
+        /// its route. It speeds up only so fast, keeps to the limit, and slows in time for a lower one ahead,
+        /// for turns and bends, and to turn off the road at the end of its route.
         /// </summary>
         private (double Speed, bool Arrives) FreeSpeed(Agent agent)
         {
@@ -185,33 +187,62 @@ public sealed partial class AgentTechnique
             }
 
             IReadOnlyList<RouteStep> steps = agent.Route!.Steps;
-            RouteStep now = steps[agent.StepIndex];
             double speed = Math.Min(
                 agent.Velocity + (options.Acceleration * deltaSeconds),
                 Reach(roads, agent, deltaSeconds).Distance / deltaSeconds);
-            double offset = now.Length - agent.DistanceOnStep;
-            double far = StoppingDistance(speed);
-            for (int i = agent.StepIndex + 1; i < steps.Count && offset < far; i++)
+
+            // Come to the very start of a step, it is still in the turn on to it.
+            if (agent.StepIndex > 0 && agent.DistanceOnStep < Epsilon)
             {
-                double limit = DesiredSpeed(roads, agent, steps[i]);
-                if (limit < speed)
+                speed = Math.Min(speed, corners.TurnSpeed(steps[agent.StepIndex - 1], steps[agent.StepIndex]));
+            }
+
+            double far = StoppingDistance(speed);
+            double start = -agent.DistanceOnStep; // How far ahead the step starts.
+            for (int i = agent.StepIndex; i < steps.Count && start < far; i++)
+            {
+                RouteStep step = steps[i];
+                if (i > agent.StepIndex)
                 {
-                    speed = Math.Min(speed, MaxSpeed(offset, limit));
+                    SlowFor(start, DesiredSpeed(roads, agent, step));
                 }
 
-                offset += steps[i].Length;
+                foreach ((double along, double corner) in corners.BendsOn(step.Segment))
+                {
+                    SlowFor(start + (step.Forward ? along : step.Length - along), corner);
+                }
+
+                start += step.Length;
+                if (i + 1 < steps.Count)
+                {
+                    SlowFor(start, corners.TurnSpeed(step, steps[i + 1]));
+                }
+                else if (start < far)
+                {
+                    // Brakes as if to stand there, but no slower than it turns off at: so the step that gets
+                    // there is slow enough to stand from, which MaxSpeed with that as its target would not be.
+                    speed = Math.Min(speed, Math.Max(ArrivalSpeed, MaxSpeed(start)));
+                }
             }
 
             // A limit that has just been lowered is braked for like any other.
             speed = Math.Max(speed, agent.Velocity - (options.Deceleration * deltaSeconds));
 
-            double left = now.Length - agent.DistanceOnStep;
-            for (int i = agent.StepIndex + 1; i < steps.Count && left <= speed * deltaSeconds; i++)
+            double left = steps[agent.StepIndex].Length - agent.DistanceOnStep;
+            for (int i = agent.StepIndex + 1; i < steps.Count && left <= (speed * deltaSeconds) + Epsilon; i++)
             {
                 left += steps[i].Length;
             }
 
-            return (speed, speed * deltaSeconds >= left);
+            return (speed, (speed * deltaSeconds) + Epsilon >= left);
+
+            void SlowFor(double distance, double target)
+            {
+                if (distance > -Epsilon && target < speed)
+                {
+                    speed = Math.Min(speed, MaxSpeed(distance, target));
+                }
+            }
         }
 
         private Lane LaneAt(RouteStep step)
