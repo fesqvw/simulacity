@@ -28,8 +28,11 @@ public static class BuildingPlacement
     /// <summary>The space left between a building and its cell's edges, in metres.</summary>
     public const double Inset = 0.8;
 
-    /// <summary>The space left between a building and the middle of a road, where it fits.</summary>
-    public const double RoadClearance = 4.3;
+    /// <summary>
+    /// The space left between a building and the middle of a road, where it fits: enough for a vehicle parked
+    /// on the verge.
+    /// </summary>
+    public const double RoadClearance = 5.1;
 
     private const double MinimumSide = 3;
 
@@ -49,7 +52,7 @@ public static class BuildingPlacement
 
         var pieces = roads.Within(cell, RoadClearance).Where(p => p.Level == RoadLevelKind.Ground).ToList();
         PlanRect? found = null;
-        foreach (double clearance in (double[])[RoadClearance, 3.6, 2.5, 1, 0])
+        foreach (double clearance in (double[])[RoadClearance, 4.3, 3.6, 2.5, 1, 0])
         {
             double score = 0;
             int tries = MaxTries;

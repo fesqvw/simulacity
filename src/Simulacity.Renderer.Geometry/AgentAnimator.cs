@@ -20,8 +20,10 @@ public readonly record struct AgentPose(int Id, AgentSnapshotKind Kind, Position
 /// The simulation's position of an agent is drawn as a vehicle's front bumper, so that a vehicle held at a
 /// junction (4 m before the node) stands clear of the crossing road. Vehicles drive in the right-hand lane and
 /// their rear follows the front as a trailer would. Vehicles that aren't on the road (idle, arrived or waiting
-/// to pull out) are parked on the verge or not drawn, as the simulation lets others drive through them.
-/// Arrived ones pull over just past their destination, so they never have to back into their spot.
+/// to pull out) are parked on the verge, as the simulation lets others drive through them. Arrived ones pull
+/// over just past their destination, so they never have to back into their spot. Every vehicle is drawn: one
+/// that sets off drives out of its spot and catches up with the simulation, and one on the last segment of
+/// its route brakes before the end of it (see <see cref="AgentDrive"/>).
 /// </remarks>
 public sealed class AgentAnimator
 {
@@ -31,11 +33,10 @@ public sealed class AgentAnimator
     /// <summary>Where people walk: the outer edge of the right-hand lane, clear of vehicles.</summary>
     public const double WalkOffset = 2.95;
 
-    private const double ParkedOffset = 4.4;
+    private const double ParkedOffset = 4.2;
     private const double ParkedPersonOffset = 3.9;
     private const double ParkedAlong = 8.5;
     private const double ParkedSpacing = 9;
-    private const double PullOverMetres = 4.5;
     private const double MaxCorrection = 8;
     private const double SubstepMetres = 0.4;
 
@@ -44,16 +45,16 @@ public sealed class AgentAnimator
     private readonly Dictionary<int, Actor> _actors = [];
 
     // Which parking spot each agent off the road has, so that one arriving doesn't take another's.
-    private readonly Dictionary<int, (int Node, int Way, int Slot)> _spots = [];
+    private readonly Dictionary<int, (int Node, int Way, int Slot, Place Place)> _spots = [];
     private LaneNetwork? _network;
 
     private sealed record Frame(double Time, SimulationSnapshot Snapshot, Dictionary<int, AgentSnapshot> Agents);
 
     /// <summary>Where a snapshot has an agent: on a leg, or standing beside the road.</summary>
     /// <param name="Distance">Along the leg; for one off the road, how far past its node it stands (negative: short of it).</param>
-    /// <param name="Queued">Hidden because the vehicle ahead hasn't cleared the start yet.</param>
+    /// <param name="Next">The leg its route takes after this one, if known.</param>
     private readonly record struct Place(
-        Leg? Leg, double Distance, Position Point, (double X, double Y) Facing, bool Hidden, int? Node = null, bool Queued = false);
+        Leg? Leg, double Distance, Position Point, (double X, double Y) Facing, int Node = -1, Leg? Next = null);
 
     private sealed class Actor
     {
@@ -70,29 +71,21 @@ public sealed class AgentAnimator
 
         public Motion? Motion { get; set; }
 
+        /// <summary>Set instead of <see cref="Motion"/> while it drives at its own speed.</summary>
+        public AgentDrive? Drive { get; set; }
+
         public bool Braking { get; set; }
     }
 
     private sealed class Motion
     {
-        public LaneTrack? Track { get; init; }
+        public required LaneTrack Track { get; init; }
 
         public double From { get; init; }
 
         public double To { get; init; }
 
         public (double X, double Y, double Z) Correction { get; init; }
-
-        /// <summary>Where the motion ends if that is off the lane, else null.</summary>
-        public Position? Park { get; init; }
-
-        /// <summary>The way it faces once parked.</summary>
-        public (double X, double Y) Facing { get; init; }
-
-        public bool Hidden { get; init; }
-
-        /// <summary>Whether it isn't drawn once the motion is over.</summary>
-        public bool HideAfter { get; init; }
 
         /// <summary>How far through the motion the actor has been drawn, from 0 to 1.</summary>
         public double Done { get; set; }
@@ -106,6 +99,7 @@ public sealed class AgentAnimator
         if (_network is null || update.RoadsChanged)
         {
             _network = new LaneNetwork(current.Roads, update.Terrain);
+            _spots.Clear(); // The places they were worked out for may have gone.
         }
 
         var frame = new Frame(current.Tick * current.TickSeconds, current, current.Agents.ToDictionary(a => a.Id));
@@ -153,10 +147,14 @@ public sealed class AgentAnimator
             }
         }
 
+        foreach (Actor actor in _actors.Values.ToList())
+        {
+            AdvanceDrive(actor, time);
+        }
+
         return
         [
             .. _actors.Values
-                .Where(actor => actor.Motion is not { Hidden: true })
                 .OrderBy(actor => actor.Id)
                 .Select(actor => new AgentPose(actor.Id, actor.Kind, actor.Front, actor.Back, actor.Braking)),
         ];
@@ -198,7 +196,7 @@ public sealed class AgentAnimator
         double trail = Trail(frame, actor.Kind);
         if (place.Leg is { } leg)
         {
-            var track = new LaneTrack(_network!, [leg], Offset(actor.Kind));
+            var track = new LaneTrack(_network!, WithNext([leg], place.Next), Offset(actor.Kind));
             actor.Front = track.At(place.Distance);
             actor.Back = track.At(place.Distance - trail);
         }
@@ -209,8 +207,13 @@ public sealed class AgentAnimator
         }
 
         actor.Previous = null;
-        actor.Motion = place.Hidden ? new Motion { Hidden = true } : null;
+        actor.Motion = null;
+        actor.Drive = null;
     }
+
+    // The legs with the one a route takes next, so that a turn is drawn from where it starts.
+    private IReadOnlyList<Leg> WithNext(IReadOnlyList<Leg> legs, Leg? next) =>
+        next is { } leg && _network!.Contains(leg) && _network.From(leg) == _network.To(legs[^1]) ? [.. legs, leg] : legs;
 
     private static bool IsBraking(AgentSnapshot before, AgentSnapshot after) =>
         after.Kind == AgentSnapshotKind.Vehicle && after.State == AgentSnapshotState.Travelling
@@ -222,37 +225,44 @@ public sealed class AgentAnimator
         LaneNetwork network = _network!;
         var places = new Dictionary<int, Place>();
         var waiting = new HashSet<int>();
+        var offRoad = new List<AgentSnapshot>();
         double clear = frame.Snapshot.VehicleLength + 2;
         foreach (AgentSnapshot agent in frame.Snapshot.Agents)
         {
-            if (agent.OnRoad is { } road && network.Contains(new Leg(road.Segment, road.Forward)))
+            if (agent.OnRoad is not { } road || !network.Contains(new Leg(road.Segment, road.Forward)))
             {
-                var leg = new Leg(road.Segment, road.Forward);
-                bool queued = IsWaiting(agent);
-                bool hidden = false, behind = false;
-                if (queued)
-                {
-                    // It isn't on the road yet. One of those at a road's dead end is shown, once the way is clear.
-                    int node = network.From(leg);
-                    behind = frame.Snapshot.Agents.Any(other =>
-                        other.Id != agent.Id && other.OnRoad is { } o && o.Segment == road.Segment && o.Forward == road.Forward
-                        && o.Distance >= 0.01 && o.Distance < clear);
-                    hidden = network.Leaving(node).Count > 1 || !waiting.Add(node) || behind;
-                }
-
-                places[agent.Id] = new Place(leg, road.Distance, agent.Position, (1, 0), hidden, Queued: behind);
+                offRoad.Add(agent);
                 continue;
             }
 
+            var leg = new Leg(road.Segment, road.Forward);
+            if (IsWaiting(agent))
+            {
+                // It isn't on the road yet. One of those at a road's dead end stands on it, once the way is
+                // clear; the others wait beside the road.
+                int node = network.From(leg);
+                bool behind = frame.Snapshot.Agents.Any(other =>
+                    other.Id != agent.Id && other.OnRoad is { } o && o.Segment == road.Segment && o.Forward == road.Forward
+                    && o.Distance >= 0.01 && o.Distance < clear);
+                if (network.Leaving(node).Count > 1 || behind || !waiting.Add(node))
+                {
+                    offRoad.Add(agent);
+                    continue;
+                }
+            }
+
+            Leg? next = road.Next is { } n ? new Leg(n.Segment, n.Forward) : null;
+            places[agent.Id] = new Place(leg, road.Distance, agent.Position, (1, 0), Next: next);
         }
 
         // Those already parked keep their spots; the others take the lowest free ones.
-        foreach (int id in _spots.Keys.Where(id => !frame.Agents.TryGetValue(id, out AgentSnapshot? a) || places.ContainsKey(id)).ToList())
+        foreach (int id in _spots.Keys.Where(id => (!frame.Agents.ContainsKey(id) || places.ContainsKey(id))
+            && !(_actors.TryGetValue(id, out Actor? a) && a.Drive is { Stop: not null })).ToList())
         {
             _spots.Remove(id);
         }
 
-        foreach (AgentSnapshot agent in frame.Snapshot.Agents.Where(a => !places.ContainsKey(a.Id)))
+        foreach (AgentSnapshot agent in offRoad)
         {
             places[agent.Id] = Parked(network, agent);
         }
@@ -263,20 +273,35 @@ public sealed class AgentAnimator
     private Place Parked(LaneNetwork network, AgentSnapshot agent)
     {
         (double X, double Y) facing = (Math.Cos(agent.Heading), Math.Sin(agent.Heading));
-        int node = network.NodeAt(agent.Position) ?? -1;
-        if (agent.State == AgentSnapshotState.Idle && node >= 0 && network.Leaving(node).Count > 0)
+        Position origin = agent.Position;
+        int node;
+        if (agent.State == AgentSnapshotState.Travelling && agent.OnRoad is { } road)
         {
-            // It may never have moved: face the node along its first road.
-            Leg leg = network.Leaving(node).OrderBy(l => l.Segment).First();
-            Position a = network.LanePoint(leg, 0, 0), b = network.LanePoint(leg, 1, 0);
-            double length = Math.Max(1e-9, Math.Sqrt(((b.X - a.X) * (b.X - a.X)) + ((b.Y - a.Y) * (b.Y - a.Y))));
-            facing = ((a.X - b.X) / length, (a.Y - b.Y) / length);
+            // Waiting to pull out: it stays where it was parked, or else stands short of the node it starts at.
+            node = network.From(new Leg(road.Segment, road.Forward));
+            origin = network.NodePosition(node);
+            if (_spots.TryGetValue(agent.Id, out var parked) && parked.Node == node)
+            {
+                return parked.Place;
+            }
+        }
+        else
+        {
+            node = network.NodeAt(agent.Position) ?? -1;
+            if (agent.State == AgentSnapshotState.Idle && node >= 0 && network.Leaving(node).Count > 0)
+            {
+                // It may never have moved: face the node along its first road.
+                Leg leg = network.Leaving(node).OrderBy(l => l.Segment).First();
+                Position a = network.LanePoint(leg, 0, 0), b = network.LanePoint(leg, 1, 0);
+                double length = Math.Max(1e-9, Math.Sqrt(((b.X - a.X) * (b.X - a.X)) + ((b.Y - a.Y) * (b.Y - a.Y))));
+                facing = ((a.X - b.X) / length, (a.Y - b.Y) / length);
+            }
         }
 
         int way = ((int)Math.Round(Math.Atan2(facing.Y, facing.X) * 2 / Math.PI) + 4) % 4;
         bool person = agent.Kind == AgentSnapshotKind.Person;
         int slot = 0;
-        if (_spots.TryGetValue(agent.Id, out (int Node, int Way, int Slot) held) && held.Node == node && held.Way == way)
+        if (_spots.TryGetValue(agent.Id, out var held) && held.Node == node && held.Way == way)
         {
             slot = held.Slot;
         }
@@ -288,10 +313,9 @@ public sealed class AgentAnimator
             {
                 slot++;
             }
-
-            _spots[agent.Id] = (node, way, slot);
         }
-        // Arrived ones carry on past the node; ones that never set off stand short of it, on their road.
+
+        // Arrived ones carry on past the node; ones that have yet to set off stand short of it, on their road.
         double step = person ? slot % 6 * 0.8 : slot % 4 * ParkedSpacing;
         // A junction's crossing road has to be cleared; where a road ends, an arrived vehicle stops at the node.
         bool crossing = node >= 0 && network.Leaving(node).Count > 1;
@@ -299,11 +323,11 @@ public sealed class AgentAnimator
             ? (person ? 4.5 : crossing ? ParkedAlong : 0) + step
             : -((person ? 4.5 : ParkedAlong) + step);
         double right = person ? ParkedPersonOffset + (slot / 6 * 0.7) : ParkedOffset + (slot / 4 * 2.3);
-        var point = new Position(
-            agent.Position.X + (facing.X * along) + (facing.Y * right),
-            agent.Position.Y + (facing.Y * along) - (facing.X * right),
-            agent.Position.Z + LaneNetwork.SurfaceLift);
-        return new Place(null, along, point, facing, false, node < 0 ? null : node);
+        double x = origin.X + (facing.X * along) + (facing.Y * right), y = origin.Y + (facing.Y * along) - (facing.X * right);
+        var point = new Position(x, y, network.VergeHeight(origin, x, y));
+        var place = new Place(null, along, point, facing, node);
+        _spots[agent.Id] = (node, way, slot, place);
+        return place;
     }
 
     // Sets every actor's motion from one snapshot to the next.
@@ -311,9 +335,9 @@ public sealed class AgentAnimator
     {
         Dictionary<int, Place> before = Places(from), after = Places(to);
         double seconds = to.Time - from.Time;
-        foreach (int gone in _actors.Keys.Where(id => !to.Agents.ContainsKey(id) && !from.Agents.ContainsKey(id)).ToList())
+        foreach (Actor gone in _actors.Values.Where(a => a.Drive is null && !to.Agents.ContainsKey(a.Id) && !from.Agents.ContainsKey(a.Id)).ToList())
         {
-            _actors.Remove(gone);
+            _actors.Remove(gone.Id);
         }
 
         foreach (AgentSnapshot next in to.Snapshot.Agents)
@@ -326,42 +350,155 @@ public sealed class AgentAnimator
 
             actor.Braking = IsBraking(last, next);
             double reach = (seconds * Math.Max(25, Math.Max(last.CurrentSpeed, next.CurrentSpeed) + 10)) + 20;
-            // Several can set off from one place in the same step; all but the leader appear once it's over.
-            bool crowded = next.OnRoad is { } on && IsWaiting(last) && to.Snapshot.Agents.Any(other =>
-                other.Id != next.Id && other.OnRoad is { } o && o.Segment == on.Segment && o.Forward == on.Forward
-                && o.Distance > on.Distance && o.Distance - on.Distance < 4 * to.Snapshot.VehicleLength
-                && from.Agents.TryGetValue(other.Id, out AgentSnapshot? then) && IsWaiting(then));
-            if (!Move(actor, before[next.Id], after[next.Id], reach, crowded))
+            if (actor.Drive is { } drive && Carry(actor, drive, last, next, after[next.Id], from, to, reach))
+            {
+                continue;
+            }
+
+            if (!Move(actor, before[next.Id], after[next.Id], last, next, from, to, reach))
             {
                 Stand(actor, after[next.Id], to);
             }
         }
 
-        // Those removed, such as commuters on arrival, drive on along their road for this last step.
+        // Those removed, such as commuters on arrival, stop at the end of their road and then vanish.
         foreach (AgentSnapshot last in from.Snapshot.Agents.Where(a => !to.Agents.ContainsKey(a.Id)))
         {
-            if (_actors.TryGetValue(last.Id, out Actor? actor) && before[last.Id] is { Leg: { } leg, Hidden: false } place
-                && _network!.Contains(leg))
+            if (!_actors.TryGetValue(last.Id, out Actor? actor))
+            {
+                continue;
+            }
+
+            if (actor.Drive is { Stop: not null } stopping)
+            {
+                stopping.RemoveAfter = true;
+            }
+            else if (before[last.Id] is { Leg: { } leg } place && _network!.Contains(leg))
             {
                 IReadOnlyList<Leg> legs = actor.Previous is { } previous && _network.Contains(previous) ? [previous, leg] : [leg];
                 double start = _network.DistanceAlong(legs, place.Distance);
+                if (actor.Kind == AgentSnapshotKind.Vehicle && last.OnRoad is { IsLast: true })
+                {
+                    PullOver(actor, legs, start, _network.To(leg), last, last.CurrentSpeed, from.Time);
+                    actor.Drive!.RemoveAfter = true;
+                    continue;
+                }
+
+                // A sender that doesn't say where the route ends: drive on for this last step.
                 double end = _network.DistanceAlong(legs, Math.Min(place.Distance + (last.CurrentSpeed * seconds), _network.Length(leg)));
                 var track = new LaneTrack(_network, legs, Offset(actor.Kind));
+                actor.Drive = null;
                 actor.Motion = new Motion { Track = track, From = start, To = end, Correction = Gap(actor.Front, track.At(start)) };
             }
         }
+    }
+
+    // Keeps an actor driving at its own speed through another step. False once it should follow the simulation.
+    private bool Carry(Actor actor, AgentDrive drive, AgentSnapshot last, AgentSnapshot next, Place after, Frame from, Frame to, double reach)
+    {
+        LaneNetwork network = _network!;
+        if (drive.Stop is not null)
+        {
+            // Still on its way in, as long as nothing holds the simulation's vehicle up; or there already.
+            bool closing = after.Leg is { } on && next.OnRoad is { IsLast: true } && network.To(on) == drive.Node
+                && !next.IsBlocked && next.CurrentSpeed > last.CurrentSpeed - 1;
+            bool there = after.Leg is null && after.Node == drive.Node && next.State != AgentSnapshotState.Travelling;
+            if (closing || there)
+            {
+                return true;
+            }
+
+            actor.Drive = null;
+            return false;
+        }
+
+        if (drive.OnLane && drive.Distance >= drive.Target.To - 0.2)
+        {
+            // Caught up.
+            actor.Previous = drive.Legs.Count > 1 ? drive.Legs[^2] : null;
+            actor.Drive = null;
+            return false;
+        }
+
+        Leg leg = drive.Simulated.Leg;
+        if (after.Leg is { } goal)
+        {
+            if (network.Route(leg, drive.Simulated.Distance, goal, after.Distance, reach) is not { } route)
+            {
+                actor.Drive = null;
+                return false;
+            }
+
+            var legs = drive.Legs.ToList();
+            int at = legs.LastIndexOf(leg);
+            legs.RemoveRange(at + 1, legs.Count - at - 1);
+            legs.AddRange(route.Skip(1));
+            double target = network.DistanceAlong(legs, after.Distance);
+            drive.Extend(legs, new LaneTrack(network, WithNext(legs, after.Next), Offset(actor.Kind)));
+            drive.Target = (drive.Target.To, drive.FromTrack(target), from.Time, to.Time);
+            drive.Simulated = (goal, after.Distance);
+            if (drive.OnLane && next.OnRoad is { IsLast: true } && ShouldStop(drive.ToTrack(drive.Distance), legs, next, after, drive.Speed))
+            {
+                PullOver(actor, legs, drive.ToTrack(drive.Distance), network.To(goal), next, drive.Speed, from.Time);
+            }
+
+            return true;
+        }
+
+        if (next.State != AgentSnapshotState.Travelling && drive.OnLane && after.Node == network.To(leg))
+        {
+            PullOver(actor, drive.Legs, drive.ToTrack(drive.Distance), after.Node, next, drive.Speed, from.Time);
+            return true;
+        }
+
+        actor.Drive = null;
+        return false;
+    }
+
+    // Whether what is left to the parking spot is short enough that braking has to begin now.
+    private bool ShouldStop(double along, IReadOnlyList<Leg> legs, AgentSnapshot agent, Place place, double speed)
+    {
+        LaneNetwork network = _network!;
+        int node = network.To(legs[^1]);
+        double past = network.Leaving(node).Count > 1 ? ParkedAlong : 0;
+        double left = network.DistanceAlong(legs, network.Length(legs[^1])) + past - along;
+        double remaining = network.Length(place.Leg!.Value) - place.Distance + past;
+        return !agent.IsBlocked && speed > 2 && remaining < speed * speed / 7 && left > 0;
+    }
+
+    // Brakes along the legs to the node at their end, and into a parking spot there.
+    private void PullOver(Actor actor, IReadOnlyList<Leg> legs, double along, int node, AgentSnapshot agent, double speed, double time)
+    {
+        LaneNetwork network = _network!;
+        Leg end = legs[^1];
+        double length = network.Length(end);
+        Position a = network.LanePoint(end, length - Math.Min(1, length), 0), b = network.LanePoint(end, length, 0);
+        AgentSnapshot arrived = agent with
+        {
+            State = AgentSnapshotState.Arrived,
+            OnRoad = null,
+            Position = network.NodePosition(node),
+            Heading = Math.Atan2(b.Y - a.Y, b.X - a.X),
+        };
+        Place spot = Parked(network, arrived);
+        var track = new LaneTrack(network, legs, Offset(actor.Kind));
+        double stop = network.DistanceAlong(legs, length) + spot.Distance;
+        actor.Drive = AgentDrive.PullOver(
+            legs, track, actor.Front, along, stop, speed, spot.Point, spot.Facing, node, time);
+        actor.Motion = null;
+        actor.Previous = null;
     }
 
     // Whether a vehicle is yet to pull out, so isn't on the road.
     private static bool IsWaiting(AgentSnapshot agent) =>
         agent.Kind == AgentSnapshotKind.Vehicle && agent.CurrentSpeed < 0.05 && agent.OnRoad is { Distance: < 0.01 };
 
-    private bool Move(Actor actor, Place before, Place after, double reach, bool crowded)
+    private bool Move(
+        Actor actor, Place before, Place after, AgentSnapshot last, AgentSnapshot next, Frame from, Frame to, double reach)
     {
         LaneNetwork network = _network!;
         List<Leg> legs;
-        double start, end;
-        Position? park = null;
+        double start;
         if (before.Leg is { } leg && after.Leg is { } goal)
         {
             if (network.Route(leg, before.Distance, goal, after.Distance, reach) is not { } route)
@@ -371,28 +508,27 @@ public sealed class AgentAnimator
 
             legs = [.. route];
             start = before.Distance;
-            end = network.DistanceAlong(route, after.Distance);
         }
         else if (before.Leg is { } leaving)
         {
-            // Stopping: drive up to where it parks, then pull over.
-            if (after.Node is not { } node || network.RouteToNode(leaving, before.Distance, node, reach) is not { } route)
+            // Stopping: brake up to where it parks, then pull over.
+            if (network.RouteToNode(leaving, before.Distance, after.Node, reach) is not { } route)
             {
                 return false;
             }
 
             legs = [.. route];
             start = before.Distance;
-            double length = network.DistanceAlong(route, network.Length(route[^1]));
-            end = Math.Max(start, length + after.Distance);
-            park = after.Point;
         }
         else if (after.Leg is { } joining)
         {
-            // Pulling out from beside the road: from the start of its leg.
             legs = [joining];
             start = 0;
-            end = after.Distance;
+            if (actor.Kind == AgentSnapshotKind.Vehicle)
+            {
+                PullOut(actor, before, after, from, to);
+                return true;
+            }
         }
         else
         {
@@ -405,120 +541,197 @@ public sealed class AgentAnimator
             && network.To(previous) == network.From(legs[0]))
         {
             legs.Insert(0, previous);
-            double added = network.Length(previous);
-            start += added;
-            end += added;
+            start += network.Length(previous);
         }
 
-        var track = new LaneTrack(network, legs, Offset(actor.Kind));
-        (double X, double Y, double Z) correction = Gap(actor.Front, track.At(start));
-        if (before.Hidden)
+        double end = after.Leg is not null ? network.DistanceAlong(legs, after.Distance) : 0;
+        if (after.Leg is null)
         {
-            actor.Front = track.At(start);
-            actor.Back = track.At(start - 2);
-            correction = default;
+            if (actor.Kind == AgentSnapshotKind.Vehicle)
+            {
+                PullOver(actor, legs, start, after.Node, next, last.CurrentSpeed, from.Time);
+                return true;
+            }
+
+            // A person just walks over to where they will stand.
+            end = Math.Max(start, network.DistanceAlong(legs, network.Length(legs[^1])) + after.Distance);
         }
-        else if (Size(correction) > MaxCorrection)
+        else if (actor.Kind == AgentSnapshotKind.Vehicle && next.OnRoad is { IsLast: true }
+            && next.CurrentSpeed > last.CurrentSpeed - 0.2
+            && ShouldStop(start, legs, next, after, last.CurrentSpeed))
+        {
+            PullOver(actor, legs, start, network.To(legs[^1]), next, last.CurrentSpeed, from.Time);
+            return true;
+        }
+
+        // A person who has stopped walks the last part further from the road, where they will stand.
+        var track = after.Leg is null
+            ? new LaneTrack(network, legs, ParkedPersonOffset)
+            : new LaneTrack(network, WithNext(legs, after.Next), Offset(actor.Kind));
+        (double X, double Y, double Z) correction = Gap(actor.Front, track.At(start));
+        if (Size(correction) > MaxCorrection)
         {
             return false;
         }
 
-        actor.Motion = new Motion
-        {
-            Track = track,
-            From = start,
-            To = end,
-            Correction = correction,
-            Park = park,
-            Facing = after.Facing,
-            // One queued behind another that hasn't cleared the start appears once the step is over.
-            Hidden = crowded || (before.Hidden && (after.Hidden || before.Queued)),
-            HideAfter = after.Hidden,
-        };
-        actor.Previous = park is not null ? legs[^1] : legs.Count > 1 ? legs[^2] : null;
+        actor.Drive = null;
+        actor.Motion = new Motion { Track = track, From = start, To = end, Correction = correction };
+        actor.Previous = after.Leg is null ? legs[^1] : legs.Count > 1 ? legs[^2] : null;
         return true;
+    }
+
+    // Drives out of the place it was waiting in, and catches up with the simulation from there.
+    private void PullOut(Actor actor, Place before, Place after, Frame from, Frame to)
+    {
+        LaneNetwork network = _network!;
+        Leg leg = after.Leg!.Value;
+        IReadOnlyList<Leg> legs = [leg];
+        var track = new LaneTrack(network, WithNext(legs, after.Next), Offset(actor.Kind));
+
+        // How far along the road the spot is. One behind the start, facing the right way, only has to move
+        // over; anything else turns into the road a little way along it.
+        Position start = track.At(0), ahead = track.At(1);
+        double dx = ahead.X - start.X, dy = ahead.Y - start.Y;
+        double length = Math.Max(1e-9, Math.Sqrt((dx * dx) + (dy * dy)));
+        (double X, double Y) facing = (actor.Front.X - actor.Back.X, actor.Front.Y - actor.Back.Y);
+        double size = Math.Max(1e-9, Math.Sqrt((facing.X * facing.X) + (facing.Y * facing.Y)));
+        facing = (facing.X / size, facing.Y / size);
+        double along = (((actor.Front.X - start.X) * dx) + ((actor.Front.Y - start.Y) * dy)) / length;
+        bool lined = ((facing.X * dx) + (facing.Y * dy)) / length > 0.9 && along < 1;
+        double joinAt = lined ? along + 9 : 9;
+
+        AgentDrive drive = AgentDrive.PullOut(legs, track, actor.Front, facing, joinAt, from.Time);
+        double begin = drive.FromTrack(lined ? along : 0);
+        drive.Target = (begin, drive.FromTrack(after.Distance), from.Time, to.Time);
+        drive.Simulated = (leg, after.Distance);
+        actor.Drive = drive;
+        actor.Motion = null;
+        actor.Previous = null;
     }
 
     private void Finish(Frame to)
     {
         foreach (Actor actor in _actors.Values.ToList())
         {
-            if (!to.Agents.ContainsKey(actor.Id))
+            if (!to.Agents.ContainsKey(actor.Id) && actor.Drive is null)
             {
                 _actors.Remove(actor.Id);
                 continue;
             }
 
             Advance(actor, 1);
-            if (actor.Motion is { Track: not null } motion)
+            actor.Motion = null;
+        }
+    }
+
+    private void AdvanceDrive(Actor actor, double time)
+    {
+        if (actor.Drive is not { } drive || time <= drive.Time)
+        {
+            return;
+        }
+
+        double trail = Trail(_frames[0], actor.Kind);
+        double done = drive.Distance;
+        double metres = drive.Advance(time - drive.Time, time, Room(actor));
+        drive.Time = time;
+        int pieces = Math.Max(1, (int)Math.Ceiling(metres / SubstepMetres));
+        for (int i = 1; i <= pieces && metres > 0; i++)
+        {
+            (actor.Front, double parking) = drive.At(done + (metres * i / pieces));
+            Follow(actor, trail);
+            if (parking > 0)
             {
-                actor.Motion = motion.HideAfter ? new Motion { Hidden = true } : null;
+                // Bring the rear into line with the road, so it doesn't stand with its tail in the lane.
+                var aligned = new Position(
+                    actor.Front.X - (drive.Facing.X * trail), actor.Front.Y - (drive.Facing.Y * trail), actor.Front.Z);
+                actor.Back = PolylinePath.Lerp(actor.Back, aligned, parking);
+                Follow(actor, trail);
+            }
+        }
+
+        if (drive.Stop is not null)
+        {
+            actor.Braking = drive.Speed > 0.05;
+        }
+
+        if (drive.Finished)
+        {
+            actor.Drive = null;
+            actor.Braking = false;
+            if (drive.RemoveAfter)
+            {
+                _actors.Remove(actor.Id);
             }
         }
     }
 
+    // How far a vehicle can go before it is close behind another one in its way.
+    private double Room(Actor actor)
+    {
+        double room = double.PositiveInfinity;
+        if (actor.Kind != AgentSnapshotKind.Vehicle)
+        {
+            return room;
+        }
+
+        double hx = actor.Front.X - actor.Back.X, hy = actor.Front.Y - actor.Back.Y;
+        double size = Math.Max(1e-9, Math.Sqrt((hx * hx) + (hy * hy)));
+        (hx, hy) = (hx / size, hy / size);
+        double length = _frames[0].Snapshot.VehicleLength;
+        foreach (Actor other in _actors.Values)
+        {
+            if (other == actor || other.Kind != AgentSnapshotKind.Vehicle)
+            {
+                continue;
+            }
+
+            // Going much the same way, ahead, and near enough to the same line that the two would touch.
+            double ox = other.Front.X - other.Back.X, oy = other.Front.Y - other.Back.Y;
+            double dx = other.Front.X - actor.Front.X, dy = other.Front.Y - actor.Front.Y;
+            double ahead = (dx * hx) + (dy * hy), aside = Math.Abs((dx * hy) - (dy * hx));
+            if (ahead > 0 && ahead < length + 30 && aside < 2 && (ox * hx) + (oy * hy) > 0.7 * size)
+            {
+                room = Math.Min(room, Math.Max(0, ahead - length - 1));
+            }
+        }
+
+        return room;
+    }
+
     private void Advance(Actor actor, double share)
     {
-        if (actor.Motion is not { Track: { } track } motion || share <= motion.Done)
+        if (actor.Motion is not { } motion || share <= motion.Done)
         {
             return;
         }
 
         double trail = Trail(_frames[0], actor.Kind);
         double metres = (motion.To - motion.From) * (share - motion.Done);
-        if (motion.Park is { } park)
-        {
-            metres = Math.Max(metres, (share - motion.Done) * Size(Gap(park, track.At(motion.To))));
-        }
-
         int pieces = Math.Max(1, (int)Math.Ceiling(metres / SubstepMetres));
         double done = motion.Done;
         for (int i = 1; i <= pieces; i++)
         {
-            (actor.Front, double parking) = Point(motion, track, done + ((share - done) * i / pieces));
+            actor.Front = Point(motion, done + ((share - done) * i / pieces));
             Follow(actor, trail);
-            if (parking > 0)
-            {
-                // Bring the rear into line with the road, so it doesn't stand with its tail in the lane.
-                var aligned = new Position(
-                    actor.Front.X - (motion.Facing.X * trail), actor.Front.Y - (motion.Facing.Y * trail), actor.Front.Z);
-                actor.Back = PolylinePath.Lerp(actor.Back, aligned, parking);
-                Follow(actor, trail);
-            }
         }
 
         motion.Done = share;
     }
 
-    // Where the front is a share of the way through a motion, and how far it has pulled over to park.
-    private static (Position Front, double Parking) Point(Motion motion, LaneTrack track, double share)
+    // Where the front is a share of the way through a motion.
+    private static Position Point(Motion motion, double share)
     {
         double along = motion.From + ((motion.To - motion.From) * share);
-        Position point = track.At(along);
+        Position point = motion.Track.At(along);
 
         // Where the last step left it off the lane, ease back on as it drives.
         double length = Math.Max(6, Size(motion.Correction) * 4);
-        double left = 1 - Smooth((along - motion.From) / length);
-        point = new Position(
+        double left = 1 - AgentDrive.Smooth((along - motion.From) / length);
+        return new Position(
             point.X + (motion.Correction.X * left),
             point.Y + (motion.Correction.Y * left),
             point.Z + (motion.Correction.Z * left));
-
-        if (motion.Park is { } park)
-        {
-            double travel = motion.To - motion.From;
-            // Only at the very end, once past anything already parked short of its spot.
-            double over = Math.Min(PullOverMetres, travel);
-            double weight = over > 3 ? Smooth((along - (motion.To - over)) / over) : Smooth(share);
-            Position end = track.At(motion.To);
-            point = new Position(
-                point.X + ((park.X - end.X) * weight),
-                point.Y + ((park.Y - end.Y) * weight),
-                point.Z + ((park.Z - end.Z) * weight));
-            return (point, weight);
-        }
-
-        return (point, 0);
     }
 
     // The back is dragged along behind the front, as a trailer's axle is.
@@ -532,12 +745,6 @@ public sealed class AgentAnimator
             actor.Back = new Position(
                 actor.Front.X + (dx / length * trail), actor.Front.Y + (dy / length * trail), actor.Front.Z + rise);
         }
-    }
-
-    private static double Smooth(double x)
-    {
-        x = Math.Clamp(x, 0, 1);
-        return x * x * (3 - (2 * x));
     }
 
     private static (double X, double Y, double Z) Gap(Position a, Position b) => (a.X - b.X, a.Y - b.Y, a.Z - b.Z);
