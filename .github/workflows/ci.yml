@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      # The Godot project builds from NuGet, with no editor, and warnings are errors (Directory.Build.props).
+      - run: dotnet build
+      - run: dotnet test --no-build
+
+  godot:
+    name: Godot smoke test and export
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - uses: actions/cache@v5
+        with:
+          path: ~/godot-ci
+          key: godot-${{ runner.os }}-${{ hashFiles('scripts/ci/get-godot.sh') }}
+      - name: Get Godot
+        run: |
+          godot=$(scripts/ci/get-godot.sh "$HOME/godot-ci")
+          echo "GODOT=$godot" >> "$GITHUB_ENV"
+          echo "XDG_DATA_HOME=$HOME/godot-ci/data" >> "$GITHUB_ENV"
+      - name: Install a virtual screen and OpenGL
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth libgl1-mesa-dri libglx-mesa0 libxcursor1 libxinerama1 libxrandr2 libxi6
+      - name: Smoke test
+        run: scripts/ci/godot-smoke.sh "$RUNNER_TEMP/smoke.png"
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: renderer-smoke-picture
+          path: ${{ runner.temp }}/smoke.png
+          if-no-files-found: ignore
+      - name: Export and check the output
+        run: scripts/ci/godot-export-check.sh
