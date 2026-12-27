@@ -56,7 +56,9 @@
 - [ ] Speed limits above 50 km/h have no effect on vehicles
 - [x] Any number of lanes per direction, with buildings kept clear of the road's width ([0037](decisions/0037-lanes.md))
 - [ ] Draw the lanes and arrows in the renderers
-- [ ] Turn lanes and lane preselection
+- [x] Turn lanes and lane preselection ([0039](decisions/0039-lane-choice-and-changing.md))
+- [ ] Draw vehicles in their lane and smooth lane changes in the 3D renderer
+- [ ] Stop vehicles at the stop line of wide junctions
 - [x] Signal turn phases, offsets and a `greenwave` command ([0038](decisions/0038-signal-phases-and-offsets.md))
 - [ ] Better junction throughput (0031)
 - [x] Smoother driving: acceleration and braking, and a speed-dependent following gap, so throughput is realistic (0021, [0032](decisions/0032-acceleration-braking-and-headway.md))

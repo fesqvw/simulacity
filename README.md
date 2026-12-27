@@ -105,6 +105,8 @@ The terrain can be shaped with `height` (one corner, or a rectangle of corners) 
 
 `maps/city.txt` is a larger example: a small city with twelve sets of traffic lights and commuters crossing a river. Load it with `dotnet run --project src/Simulacity.Simulator -- --map maps/city.txt`.
 
+Roads can have any number of lanes each way (`road ... lanes=3`). Cars choose the lane for their next turn in advance and change lanes on the way. `turnlanes` sets which way each lane may turn, `signals <node> <green> left=<s> offset=<s>` adds a protected left turn and shifts the cycle, and `greenwave` times a row of lights together.
+
 ## The 3D renderer
 
 A second renderer draws the same simulation in 3D with [Godot](https://godotengine.org) ([decision 0033](docs/decisions/0033-godot-renderer.md)). It needs the Godot 4.8 .NET editor. Run it beside the simulator, in either order:
