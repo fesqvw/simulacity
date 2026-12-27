@@ -10,6 +10,18 @@ namespace Simulacity.Renderer.Geometry;
 /// <param name="Level">The level of the road where it meets the node.</param>
 public sealed record RoadArm(int Segment, bool AtStart, PolylinePath Outward, double Setback, RoadLevelKind Level)
 {
+    /// <summary>The lanes coming into the node, which are left of <see cref="Outward"/>.</summary>
+    public int LanesIn { get; init; } = 1;
+
+    /// <summary>The lanes leaving the node, which are right of <see cref="Outward"/>.</summary>
+    public int LanesOut { get; init; } = 1;
+
+    /// <summary>The width of the asphalt left of <see cref="Outward"/>.</summary>
+    public double LeftWidth => RoadDimensions.HalfWidthFor(LanesIn);
+
+    /// <summary>The width of the asphalt right of <see cref="Outward"/>.</summary>
+    public double RightWidth => RoadDimensions.HalfWidthFor(LanesOut);
+
     /// <summary>The direction the road leaves the node, as a heading.</summary>
     public double Heading => Outward.At(Math.Max(Setback, 0.5)).Heading;
 }
@@ -28,7 +40,25 @@ public sealed record RoadJunction(
 /// <summary>A place where a road goes into a tunnel.</summary>
 /// <param name="Position">The mouth, at the road's height.</param>
 /// <param name="Heading">The direction into the tunnel.</param>
-public readonly record struct TunnelPortal(Position Position, double Heading);
+public readonly record struct TunnelPortal(Position Position, double Heading)
+{
+    private readonly int _lanesLeft;
+    private readonly int _lanesRight;
+
+    /// <summary>The lanes left of the way in.</summary>
+    public int LanesLeft
+    {
+        get => Math.Max(_lanesLeft, 1);
+        init => _lanesLeft = value;
+    }
+
+    /// <summary>The lanes right of the way in.</summary>
+    public int LanesRight
+    {
+        get => Math.Max(_lanesRight, 1);
+        init => _lanesRight = value;
+    }
+}
 
 /// <summary>How the roads of a snapshot are divided into stretches between junctions, and the junctions.</summary>
 public sealed class RoadLayout
@@ -36,6 +66,10 @@ public sealed class RoadLayout
     private const double CornerRounding = 0.5;
     private const double MaxSetback = 40;
     private const int CornerPieces = 6;
+
+    // How long a change of width takes on each side of its node, and next to a sharper road, for each metre.
+    private const double TaperRate = 2.5;
+    private const double MeetRate = 3;
 
     private readonly Dictionary<(int Segment, bool AtStart), double> _setbacks = [];
 
@@ -61,8 +95,13 @@ public sealed class RoadLayout
             Paths[segment.Id] = path;
             RoadLevelKind first = segment.Stretches.Count > 0 ? segment.Stretches[0].Level : RoadLevelKind.Ground;
             RoadLevelKind last = segment.Stretches.Count > 0 ? segment.Stretches[^1].Level : RoadLevelKind.Ground;
-            Add(segment.Start, new RoadArm(segment.Id, true, path, 0, first));
-            Add(segment.End, new RoadArm(segment.Id, false, new PolylinePath([.. segment.Points.Reverse()]), 0, last));
+            int forward = Math.Max(segment.LanesForward, 1), backward = Math.Max(segment.LanesBackward, 1);
+            Add(segment.Start, new RoadArm(segment.Id, true, path, 0, first) { LanesIn = backward, LanesOut = forward });
+            Add(segment.End, new RoadArm(segment.Id, false, new PolylinePath([.. segment.Points.Reverse()]), 0, last)
+            {
+                LanesIn = forward,
+                LanesOut = backward,
+            });
         }
 
         Junctions = [.. roads.Nodes.Where(node => ends.ContainsKey(node.Id)).Select(node => Build(node, ends[node.Id]))];
@@ -119,6 +158,9 @@ public sealed class RoadLayout
     {
         arms.Sort((a, b) => Angle(a).CompareTo(Angle(b)));
         var setbacks = new double[arms.Count];
+        // Very wide roads need more room than the usual limit.
+        double widest = arms.Max(arm => Math.Max(arm.LeftWidth, arm.RightWidth));
+        double maxSetback = Math.Max(MaxSetback, (2 * widest) + 4);
         for (int i = 0; i < arms.Count && arms.Count > 1; i++)
         {
             int j = (i + 1) % arms.Count;
@@ -126,16 +168,23 @@ public sealed class RoadLayout
             if (turn < Math.PI * 0.97)
             {
                 // Where the facing edges of the two roads meet; rounding fades out as they get near a straight line.
-                double meet = RoadDimensions.HalfWidth / Math.Tan(Math.Max(turn, 0.1) / 2);
-                double needed = meet + (CornerRounding * Math.Clamp((Math.PI - turn) / (Math.PI / 2), 0, 1));
-                setbacks[i] = Math.Max(setbacks[i], needed);
-                setbacks[j] = Math.Max(setbacks[j], needed);
+                double mine = arms[i].LeftWidth, theirs = arms[j].RightWidth;
+                double angle = Math.Max(turn, 0.1);
+                double limit = ((mine + theirs) / 2 / Math.Tan(angle / 2)) + (MeetRate * Math.Abs(mine - theirs));
+                double rounding = CornerRounding * Math.Clamp((Math.PI - turn) / (Math.PI / 2), 0, 1);
+                setbacks[i] = Math.Max(setbacks[i], Math.Min(Meet(mine, theirs, angle), limit) + rounding);
+                setbacks[j] = Math.Max(setbacks[j], Math.Min(Meet(theirs, mine, angle), limit) + rounding);
             }
         }
 
+        // Where one road carries on as a wider or narrower one, its edges slant from one width to the other.
+        double change = arms.Count == 2
+            ? Math.Max(Math.Abs(arms[0].LeftWidth - arms[1].RightWidth), Math.Abs(arms[1].LeftWidth - arms[0].RightWidth))
+            : 0;
         for (int i = 0; i < arms.Count; i++)
         {
-            double setback = Math.Min(Math.Min(setbacks[i], MaxSetback), arms[i].Outward.Length * 0.49);
+            setbacks[i] = Math.Max(setbacks[i], TaperRate * change);
+            double setback = Math.Min(Math.Min(setbacks[i], maxSetback), arms[i].Outward.Length * 0.49);
             arms[i] = arms[i] with { Setback = setback };
             _setbacks[(arms[i].Segment, arms[i].AtStart)] = setback;
         }
@@ -149,8 +198,8 @@ public sealed class RoadLayout
         {
             IReadOnlyList<Position> road = arm.Outward.Slice(arm.Setback, arm.Outward.Length);
             return (
-                Right: Ribbons.Offset(road, -RoadDimensions.HalfWidth)[0],
-                Left: Ribbons.Offset(road, RoadDimensions.HalfWidth)[0]);
+                Right: Ribbons.Offset(road, -arm.RightWidth)[0],
+                Left: Ribbons.Offset(road, arm.LeftWidth)[0]);
         }).ToList();
 
         var boundary = new List<Position>();
@@ -159,10 +208,12 @@ public sealed class RoadLayout
         {
             int j = (i + 1) % arms.Count;
             List<Position> edge = arms.Count == 1
-                ? Cap(node.Position, arms[0].Heading)
-                : Turn(arms[i].Heading, arms[j].Heading) > Math.PI + 0.05
-                    ? Outside(node.Position, mouths[i].Left, arms[i].Heading, mouths[j].Right, arms[j].Heading)
-                    : Corner(mouths[i].Left, arms[i].Heading, mouths[j].Right, arms[j].Heading);
+                ? Cap(node.Position, arms[0])
+                : change > 0 && Math.Abs(Turn(arms[i].Heading, arms[j].Heading) - Math.PI) < 0.35
+                    ? [mouths[i].Left, mouths[j].Right]
+                    : Turn(arms[i].Heading, arms[j].Heading) > Math.PI + 0.05
+                        ? Outside(node.Position, mouths[i].Left, arms[i], mouths[j].Right, arms[j])
+                        : Corner(mouths[i].Left, arms[i].Heading, mouths[j].Right, arms[j].Heading, maxSetback + 10);
             if (arms.Count == 1)
             {
                 edge[0] = mouths[0].Left;
@@ -179,8 +230,12 @@ public sealed class RoadLayout
         return new RoadJunction(node.Id, node.Position, arms, level, boundary, edges);
     }
 
+    // How far along a road its edge, this wide, crosses the edge of a road this far round from it.
+    private static double Meet(double mine, double theirs, double angle) =>
+        (theirs + (mine * Math.Cos(angle))) / Math.Sin(angle);
+
     // A rounded corner from one road's edge to the next's, curving towards where the two edges would meet.
-    private static List<Position> Corner(Position from, double fromHeading, Position to, double toHeading)
+    private static List<Position> Corner(Position from, double fromHeading, Position to, double toHeading, double limit)
     {
         // Both edges are followed back towards the node, against their road's heading.
         double ax = -Math.Cos(fromHeading), ay = -Math.Sin(fromHeading);
@@ -190,7 +245,6 @@ public sealed class RoadLayout
         if (Math.Abs(cross) > 0.05)
         {
             double t = ((dx * by) - (dy * bx)) / cross, u = ((dx * ay) - (dy * ax)) / cross;
-            double limit = MaxSetback + 10;
             if (t > 0 && u > 0 && t < limit && u < limit)
             {
                 var control = new Position(from.X + (ax * t), from.Y + (ay * t), (from.Z + to.Z) / 2);
@@ -207,29 +261,32 @@ public sealed class RoadLayout
 
     // The outer side where two roads are more than half a turn apart: back along one edge to the node, round it,
     // and out along the other.
-    private static List<Position> Outside(Position centre, Position from, double fromHeading, Position to, double toHeading)
+    private static List<Position> Outside(Position centre, Position from, RoadArm first, Position to, RoadArm next)
     {
+        double fromHeading = first.Heading, toHeading = next.Heading;
         double start = fromHeading + (Math.PI / 2);
         double span = Turn(fromHeading, toHeading) - Math.PI;
         int pieces = Math.Max(1, (int)Math.Ceiling(span / (Math.PI / 12)));
         return
         [
             from,
-            .. Enumerable.Range(0, pieces + 1).Select(k => Around(centre, start + (span * k / pieces))),
+            .. Enumerable.Range(0, pieces + 1).Select(k => Around(
+                centre, start + (span * k / pieces), Between(first.LeftWidth, next.RightWidth, (double)k / pieces))),
             to,
         ];
     }
 
-    private static Position Around(Position centre, double angle) =>
-        new(
-            centre.X + (RoadDimensions.HalfWidth * Math.Cos(angle)),
-            centre.Y + (RoadDimensions.HalfWidth * Math.Sin(angle)),
-            centre.Z);
+    private static double Between(double from, double to, double share) => from + ((to - from) * share);
+
+    private static Position Around(Position centre, double angle, double radius) =>
+        new(centre.X + (radius * Math.Cos(angle)), centre.Y + (radius * Math.Sin(angle)), centre.Z);
 
     // The round end of a road that stops, from its left edge behind the node to its right edge.
-    private static List<Position> Cap(Position centre, double heading) =>
+    private static List<Position> Cap(Position centre, RoadArm arm) =>
         [.. Enumerable.Range(0, (CornerPieces * 2) + 1).Select(k =>
-            Around(centre, heading + (Math.PI / 2) + (Math.PI * k / (CornerPieces * 2))))];
+            Around(
+                centre, arm.Heading + (Math.PI / 2) + (Math.PI * k / (CornerPieces * 2)),
+                Between(arm.LeftWidth, arm.RightWidth, (double)k / (CornerPieces * 2))))];
 
     private List<TunnelPortal> FindPortals()
     {
@@ -245,7 +302,12 @@ public sealed class RoadLayout
                     bool entering = after.Level == RoadLevelKind.Tunnel;
                     Position at = after.Points[0];
                     Position inside = entering ? after.Points[1] : before.Points[^2];
-                    portals.Add(new TunnelPortal(at, Math.Atan2(inside.Y - at.Y, inside.X - at.X)));
+                    int forward = segment.LanesForward, backward = segment.LanesBackward;
+                    portals.Add(new TunnelPortal(at, Math.Atan2(inside.Y - at.Y, inside.X - at.X))
+                    {
+                        LanesLeft = entering ? backward : forward,
+                        LanesRight = entering ? forward : backward,
+                    });
                 }
             }
         }
@@ -258,7 +320,11 @@ public sealed class RoadLayout
                 foreach (RoadArm arm in junction.Arms.Where(a => a.Level == RoadLevelKind.Tunnel))
                 {
                     PathSample mouth = arm.Outward.At(arm.Setback);
-                    portals.Add(new TunnelPortal(mouth.Position, mouth.Heading));
+                    portals.Add(new TunnelPortal(mouth.Position, mouth.Heading)
+                    {
+                        LanesLeft = arm.LanesIn,
+                        LanesRight = arm.LanesOut,
+                    });
                 }
             }
         }

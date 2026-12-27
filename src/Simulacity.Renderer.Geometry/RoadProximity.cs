@@ -63,7 +63,8 @@ public readonly record struct RoadPiece(Position A, Position B, RoadLevelKind Le
 
 /// <summary>
 /// The roads of a snapshot cut into pieces and filed by place, so decoration can be kept off them. Tunnels are
-/// left out: they are under the ground.
+/// left out: they are under the ground. A road with more than one lane each way also has a line of pieces for
+/// each further lane, a lane's width apart, so a distance counts from a wide road as it does from a narrow one.
 /// </summary>
 public sealed class RoadProximity
 {
@@ -87,9 +88,15 @@ public sealed class RoadProximity
                 }
 
                 IReadOnlyList<Position> points = new PolylinePath(stretch.Points).Resample(MaxPiece);
-                for (int i = 1; i < points.Count; i++)
+                AddLine(points, stretch.Level);
+                for (int lane = 1; lane < segment.LanesForward; lane++)
                 {
-                    Add(new RoadPiece(points[i - 1], points[i], stretch.Level));
+                    AddLine(Ribbons.Offset(points, -lane * RoadDimensions.LaneWidth), stretch.Level);
+                }
+
+                for (int lane = 1; lane < segment.LanesBackward; lane++)
+                {
+                    AddLine(Ribbons.Offset(points, lane * RoadDimensions.LaneWidth), stretch.Level);
                 }
             }
         }
@@ -122,6 +129,16 @@ public sealed class RoadProximity
     public bool IsNear(double x, double y, double distance) => Within(new PlanRect(x, y, x, y), distance).Any();
 
     private static int Bucket(double v) => (int)Math.Floor(v / BucketSize);
+
+    private void AddLine(IReadOnlyList<Position> points, RoadLevelKind level)
+    {
+        // Pieces are filed by their middles, so an outer line stretched by a bend is cut again.
+        IReadOnlyList<Position> cut = new PolylinePath(points).Resample(MaxPiece);
+        for (int i = 1; i < cut.Count; i++)
+        {
+            Add(new RoadPiece(cut[i - 1], cut[i], level));
+        }
+    }
 
     private void Add(RoadPiece piece)
     {
