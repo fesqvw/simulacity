@@ -35,7 +35,7 @@
 
 - [x] Buildings: residential, industrial, commercial ([0018](decisions/0018-buildings.md))
 - [ ] Larger building footprints (a width and height in cells) (0018)
-- [ ] Access to any point on a road, not just to nodes, for routing (0018)
+- [x] Access to a point along a road, for commuter trips (0045)
 - [ ] Tune building capacities once there is an economy (0018)
 - [x] Use the spatial index (0016) for the building-vs-road checks (0018)
 - [ ] Transport: foot, car, then public transport (bus, tram, train, subway)
@@ -52,7 +52,9 @@
 - [ ] Roundabout priority and shared signal phases for junction clusters (0034)
 - [ ] Find the hard stops on very tight grids, about once in 600,000 moves (0032, 0034)
 - [x] A larger example map with many signalled junctions (`maps/city.txt`)
-- [ ] Commuters appear at the nearest junction, not outside their home
+- [x] Commuters start and end on the road outside their buildings ([0045](decisions/0045-trips-start-and-end-along-roads.md))
+- [ ] Under heavy overload, cars waiting to pull out of a driveway give up far more often (city map, one resident per car: 62 to 327)
+- [ ] Turning across the road into or out of a driveway ignores oncoming traffic; very short segments have no access point (0045)
 - [x] Speed limits above 50 km/h count ([0044](decisions/0044-top-speed-and-setting-off-again.md))
 - [ ] Some hard stops with high speed limits on tight grids (0044)
 - [x] Any number of lanes per direction, with buildings kept clear of the road's width ([0037](decisions/0037-lanes.md))
