@@ -11,7 +11,13 @@ public readonly struct RouteCost : IEquatable<RouteCost>
 {
     private readonly double _freeFlowSpeed; // 0 for length.
 
-    private RouteCost(double freeFlowSpeed) => _freeFlowSpeed = freeFlowSpeed;
+    private readonly double _unlimitedSpeed; // On a segment with no limit; at most the free-flow speed.
+
+    private RouteCost(double freeFlowSpeed, double unlimitedSpeed)
+    {
+        _freeFlowSpeed = freeFlowSpeed;
+        _unlimitedSpeed = Math.Min(freeFlowSpeed, unlimitedSpeed);
+    }
 
     /// <summary>Minimise the distance travelled, in metres. Speed limits are ignored.</summary>
     public static RouteCost Length => default;
@@ -24,10 +30,20 @@ public readonly struct RouteCost : IEquatable<RouteCost>
     /// </summary>
     /// <param name="freeFlowSpeed">The speed with no limit, in metres per second.</param>
     /// <exception cref="ArgumentOutOfRangeException">The speed isn't a finite number above zero.</exception>
-    public static RouteCost TravelTime(double freeFlowSpeed)
+    public static RouteCost TravelTime(double freeFlowSpeed) => TravelTime(freeFlowSpeed, freeFlowSpeed);
+
+    /// <summary>
+    /// Minimise the travel time for something that goes at <paramref name="freeFlowSpeed"/> at most, and on a
+    /// segment with no limit no faster than <paramref name="unlimitedSpeed"/> (decision 0044).
+    /// </summary>
+    /// <param name="freeFlowSpeed">The top speed, in metres per second.</param>
+    /// <param name="unlimitedSpeed">The speed where there is no limit, in metres per second.</param>
+    /// <exception cref="ArgumentOutOfRangeException">A speed isn't a finite number above zero.</exception>
+    public static RouteCost TravelTime(double freeFlowSpeed, double unlimitedSpeed)
     {
         SpeedLimits.RequireSpeed(freeFlowSpeed, nameof(freeFlowSpeed));
-        return new RouteCost(freeFlowSpeed);
+        SpeedLimits.RequireSpeed(unlimitedSpeed, nameof(unlimitedSpeed));
+        return new RouteCost(freeFlowSpeed, unlimitedSpeed);
     }
 
     /// <summary>Whether this minimises travel time rather than length.</summary>
@@ -40,16 +56,17 @@ public readonly struct RouteCost : IEquatable<RouteCost>
     public double Of(double length, double? speedLimit) =>
         !IsTravelTime
             ? length
-            : length / (speedLimit is { } limit ? Math.Min(_freeFlowSpeed, limit) : _freeFlowSpeed);
+            : length / (speedLimit is { } limit ? Math.Min(_freeFlowSpeed, limit) : _unlimitedSpeed);
 
     /// <inheritdoc />
-    public bool Equals(RouteCost other) => _freeFlowSpeed == other._freeFlowSpeed;
+    public bool Equals(RouteCost other) =>
+        _freeFlowSpeed == other._freeFlowSpeed && _unlimitedSpeed == other._unlimitedSpeed;
 
     /// <inheritdoc />
     public override bool Equals(object? obj) => obj is RouteCost other && Equals(other);
 
     /// <inheritdoc />
-    public override int GetHashCode() => _freeFlowSpeed.GetHashCode();
+    public override int GetHashCode() => HashCode.Combine(_freeFlowSpeed, _unlimitedSpeed);
 
     /// <summary>Whether two costs are the same.</summary>
     public static bool operator ==(RouteCost left, RouteCost right) => left.Equals(right);
