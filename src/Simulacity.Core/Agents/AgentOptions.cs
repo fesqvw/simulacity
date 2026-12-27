@@ -82,7 +82,8 @@ public sealed class AgentOptions
 
     /// <summary>
     /// How long a vehicle stands still in traffic before it may give up its trip and leave the road
-    /// (decision 0028, <see cref="Agent.GaveUp"/>). Above zero; <see cref="double.PositiveInfinity"/> never does.
+    /// (decision 0028, <see cref="Agent.GaveUp"/>). One that has yet to get on to the road waits ten times as long
+    /// (decision 0043). Above zero; <see cref="double.PositiveInfinity"/> never does.
     /// </summary>
     public double GiveUpAfterSeconds { get; init; } = DefaultGiveUpAfterSeconds;
 

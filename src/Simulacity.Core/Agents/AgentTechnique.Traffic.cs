@@ -339,6 +339,12 @@ public sealed partial class AgentTechnique
             CountRings(agents);
             var vehicles = new List<Vehicle>(agents.Count);
             var order = new Dictionary<Vehicle, int>(agents.Count);
+            double farthest = 0;
+            foreach (Agent agent in agents)
+            {
+                farthest = Math.Max(farthest, Reaches(agent));
+            }
+
             foreach (Agent agent in agents)
             {
                 (double speed, bool arrives) = FreeSpeed(agent);
@@ -347,7 +353,7 @@ public sealed partial class AgentTechnique
                 order[vehicle] = vehicles.Count;
                 vehicles.Add(vehicle);
                 Approach(vehicle, StoppingDistance(speed));
-                ApproachNarrowing(vehicle);
+                ApproachNarrowing(vehicle, farthest);
                 if (agent.DistanceOnStep < Epsilon && BrakingDistance(agent.Velocity) > 0)
                 {
                     _justEntered.Add(KeyOn(agent, agent.StepIndex));
@@ -479,7 +485,7 @@ public sealed partial class AgentTechnique
             if (JunctionAt(now.From) is { } behind && !Holds(agent, now.From))
             {
                 double exit = behind.StopDistance(OutBy(now), radius);
-                if (agent.DistanceOnStep < exit - Epsilon)
+                if (agent.DistanceOnStep < radius - Epsilon)
                 {
                     JunctionArm? from = agent.StepIndex > 0 ? InBy(steps[agent.StepIndex - 1]) : null;
                     var movement = new Movement(from, OutBy(now), agent.Lane, agent.Lane);
@@ -1324,7 +1330,8 @@ public sealed partial class AgentTechnique
                 agent.Velocity = travel / deltaSeconds;
             }
 
-            if (vehicle.Slot < 0 && travel <= 0)
+            agent.IsOffRoad = vehicle.Slot < 0 && travel <= 0;
+            if (agent.IsOffRoad)
             {
                 return; // Still not on the road.
             }
@@ -1344,7 +1351,8 @@ public sealed partial class AgentTechnique
             {
                 JunctionHold hold = agent.Holds[i];
                 double left = hold.MetresLeft - moved;
-                if (left <= Epsilon)
+                // It is out of the way of others that far past the node, however wide the junction (decision 0043).
+                if (left <= hold.Exit - radius + Epsilon)
                 {
                     agent.Holds.RemoveAt(i);
                 }
