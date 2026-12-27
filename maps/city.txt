@@ -1,0 +1,269 @@
+# A city district: a grid of streets, an arterial road, two river bridges, traffic lights and commuters.
+# Load it with --map maps/city.txt. Format as in starter.txt: simulator commands, roads and nodes named by position.
+#
+# The map is 1300 m × 800 m. x runs east and y north, from the south-west corner. Homes are west of the river,
+# shops and factories east of it, so everyone who commutes crosses a bridge.
+#
+#   y 670  +----+----+----+   ~   +----+----+----+   North Street
+#     540  +----+----S----+   ~   +----S----+----+   Church Street
+#     400 -+----S----S----S=======S----S----S----+-  High Street, the arterial, over the High bridge
+#     260  +----+----S----+   ~   +----S----+----+   Garden Street
+#     130  +----+----+----S=======S----+----+----+   Mill Street, over the Mill bridge
+#          90  220  360  500     800  940 1080 1210  (x of the avenues; S is a signalled junction)
+
+new 130 80 10
+
+## Terrain and water
+# A river from south to north, 620 m to 680 m from the west edge.
+land water 62 0 67 79
+
+## The arterial
+# High Street, 50 km/h, climbs to a 7 m deck over the river. A road without height points stays on the ground.
+road 40,400 1260,400 540,400 620,400,7 680,400,7 760,400 limit=50
+
+## Mill Street, the second crossing
+road 90,130 1210,130 540,130 620,130,7 680,130,7 760,130 limit=40
+
+## The other east-west streets, 30 km/h, stopping at the river
+road 90,260 500,260 limit=30
+road 800,260 1210,260 limit=30
+road 90,540 500,540 limit=30
+road 800,540 1210,540 limit=30
+road 90,670 500,670 limit=30
+road 800,670 1210,670 limit=30
+
+## Avenues
+# Station Avenue (x = 360) and Market Avenue (x = 940) are the main north-south roads, at 40 km/h; the rest are 30.
+road 90,130 90,670 limit=30
+road 220,130 220,670 limit=30
+road 360,130 360,670 limit=40
+road 500,130 500,670 limit=30
+road 800,130 800,670 limit=30
+road 940,130 940,670 limit=40
+road 1080,130 1080,670 limit=30
+road 1210,130 1210,670 limit=30
+
+## A few side streets, ending in T-junctions
+road 90,330 220,330 limit=30
+road 220,600 360,600 limit=30
+road 1080,330 1210,330 limit=30
+road 940,600 1080,600 limit=30
+
+## Traffic lights
+# High Street gets the longer green.
+signals 220,400 20
+signals 360,400 20
+signals 500,400 25
+signals 800,400 25
+signals 940,400 20
+signals 1080,400 20
+signals 360,260 15
+signals 360,540 15
+signals 940,260 15
+signals 940,540 15
+signals 500,130 15
+signals 800,130 15
+
+## Buildings
+# Homes (20 residents each) west of the river, shops (10 jobs) and factories (15 jobs) east of it.
+building residential 11 14
+building residential 13 14
+building residential 15 14
+building residential 17 14
+building residential 24 14
+building residential 28 14
+building residential 30 14
+building residential 32 14
+building residential 40 14
+building residential 46 14
+building residential 24 24
+building residential 30 24
+building residential 38 24
+building residential 40 24
+building residential 42 24
+building residential 11 27
+building residential 19 27
+building residential 26 27
+building residential 28 27
+building residential 40 27
+building residential 13 38
+building residential 26 38
+building residential 28 38
+building residential 30 38
+building residential 32 38
+building residential 38 38
+building residential 44 38
+building residential 46 38
+building residential 13 41
+building residential 15 41
+building residential 24 41
+building residential 26 41
+building residential 28 41
+building residential 38 41
+building residential 44 41
+building residential 11 52
+building residential 24 52
+building residential 26 52
+building residential 28 52
+building residential 40 52
+building residential 42 52
+building residential 13 55
+building residential 15 55
+building residential 17 55
+building residential 19 55
+building residential 38 55
+building residential 42 55
+building residential 44 55
+building residential 46 55
+building residential 11 65
+building residential 13 65
+building residential 17 65
+building residential 24 65
+building residential 26 65
+building residential 28 65
+building residential 30 65
+building residential 32 65
+building residential 40 65
+building residential 44 65
+building residential 46 65
+building commercial 84 14
+building commercial 86 14
+building commercial 90 14
+building commercial 96 14
+building commercial 98 14
+building commercial 100 14
+building commercial 102 14
+building commercial 104 14
+building commercial 112 14
+building commercial 114 14
+building commercial 118 14
+building commercial 82 24
+building commercial 84 24
+building commercial 88 24
+building commercial 90 24
+building commercial 98 24
+building commercial 100 24
+building commercial 102 24
+building commercial 104 24
+building commercial 110 24
+building commercial 118 24
+building commercial 100 27
+building commercial 102 27
+building commercial 110 27
+building commercial 114 27
+building commercial 116 27
+building commercial 82 38
+building commercial 86 38
+building commercial 88 38
+building commercial 112 38
+building commercial 114 38
+building commercial 118 38
+building commercial 82 41
+building commercial 88 41
+building commercial 90 41
+building commercial 96 41
+building commercial 98 41
+building commercial 100 41
+building commercial 112 41
+building commercial 118 41
+building commercial 88 52
+building commercial 96 52
+building commercial 102 52
+building commercial 104 52
+building commercial 110 52
+building commercial 112 52
+building commercial 116 52
+building commercial 118 52
+building commercial 86 55
+building commercial 98 55
+building commercial 104 55
+building commercial 110 55
+building commercial 112 55
+building commercial 118 55
+building commercial 88 65
+building commercial 96 65
+building commercial 98 65
+building commercial 100 65
+building commercial 104 65
+building commercial 112 65
+building industrial 82 14
+building industrial 88 14
+building industrial 110 14
+building industrial 116 14
+building industrial 112 24
+building industrial 114 24
+building industrial 116 24
+building industrial 84 27
+building industrial 86 27
+building industrial 88 27
+building industrial 104 27
+building industrial 112 27
+building industrial 90 38
+building industrial 96 38
+building industrial 98 38
+building industrial 102 38
+building industrial 104 38
+building industrial 110 38
+building industrial 86 41
+building industrial 104 41
+building industrial 110 41
+building industrial 114 41
+building industrial 116 41
+building industrial 82 52
+building industrial 84 52
+building industrial 90 52
+building industrial 98 52
+building industrial 100 52
+building industrial 82 55
+building industrial 88 55
+building industrial 90 55
+building industrial 100 55
+building industrial 102 55
+building industrial 114 55
+building industrial 116 55
+building industrial 82 65
+building industrial 86 65
+building industrial 90 65
+building industrial 114 65
+building industrial 118 65
+
+## Traffic already on the road
+# Vehicles and walkers that set off at once, so there is something to see before the commuters leave.
+agent vehicle 90,130
+send a1 1210,130
+agent vehicle 90,260
+send a2 1210,260
+agent vehicle 90,400
+send a3 1210,400
+agent vehicle 90,540
+send a4 1210,540
+agent vehicle 90,670
+send a5 1210,670
+agent vehicle 1210,260
+send a6 90,260
+agent vehicle 1210,400
+send a7 90,400
+agent vehicle 1210,540
+send a8 90,540
+agent vehicle 360,130
+send a9 360,670
+agent vehicle 360,670
+send a10 360,130
+agent vehicle 940,130
+send a11 940,670
+agent vehicle 940,670
+send a12 940,130
+agent vehicle 40,400
+send a13 1260,400
+agent vehicle 1260,400
+send a14 40,400
+agent person 220,260
+send a15 500,540
+agent person 800,540
+send a16 1080,260
+agent person 360,400
+send a17 940,400
+
+## Commuters
+# A day is 24 simulated minutes from 06:00. The morning rush leaves between tick 60 and tick 120.
+commuters on
