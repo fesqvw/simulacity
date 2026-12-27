@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Geometry and view logic for 3D renderers, without any Godot dependency so tests can cover it (decision 0033). -->
+  <ItemGroup>
+    <ProjectReference Include="..\Simulacity.Contracts\Simulacity.Contracts.csproj" />
+  </ItemGroup>
+
+</Project>

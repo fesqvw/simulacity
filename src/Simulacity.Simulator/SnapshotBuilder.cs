@@ -5,6 +5,7 @@ using Simulacity.Core.Buildings;
 using Simulacity.Core.Geometry;
 using Simulacity.Core.Land;
 using Simulacity.Core.Roads;
+using Simulacity.Core.Routing;
 
 namespace Simulacity.Simulator;
 
@@ -14,16 +15,24 @@ namespace Simulacity.Simulator;
 public static class SnapshotBuilder
 {
     /// <summary>Builds a snapshot of the whole world as it is now.</summary>
-    public static SimulationSnapshot From(Simulation simulation)
+    /// <param name="simulation">The simulation.</param>
+    /// <param name="playbackSpeed">
+    /// Simulated seconds per real second if the snapshot is a frame of a run, else null (decision 0033).
+    /// </param>
+    public static SimulationSnapshot From(Simulation simulation, double? playbackSpeed = null)
     {
         ArgumentNullException.ThrowIfNull(simulation);
 
+        World world = simulation.World;
         return new SimulationSnapshot(simulation.Tick, From(simulation.World.Land), From(simulation.World, simulation.ElapsedSeconds))
         {
             Buildings = [.. simulation.World.Buildings.All.OrderBy(building => building.Id.Value).Select(ToBuilding)],
             Agents = [.. simulation.Agents.OrderBy(agent => agent.Id.Value).Select(ToAgent)],
             TickSeconds = Simulation.TickSeconds,
             Clock = simulation.Commuters is { } commuters ? new ClockSnapshot(commuters.Day, commuters.TimeOfDayHours) : null,
+            Revisions = new RevisionsSnapshot(world.Id, world.LandVersion, world.RoadsVersion, world.BuildingsVersion),
+            PlaybackSpeed = playbackSpeed,
+            VehicleLength = simulation.Technique is AgentTechnique technique ? technique.Options.VehicleLength : AgentOptions.DefaultVehicleLength,
         };
     }
 
@@ -49,7 +58,13 @@ public static class SnapshotBuilder
             // The core keeps the speed of the tick an agent arrived in. The snapshot only speaks of agents on the move.
             CurrentSpeed = agent.State == AgentState.Travelling ? agent.CurrentSpeed : 0,
             IsBlocked = agent.State == AgentState.Travelling && agent.IsBlocked,
+            OnRoad = agent.State == AgentState.Travelling && agent.Route is { } route && agent.StepIndex < route.Steps.Count
+                ? ToLocation(route.Steps[agent.StepIndex], agent.DistanceOnStep)
+                : null,
         };
+
+    private static RoadLocationSnapshot ToLocation(RouteStep step, double distance) =>
+        new(step.Segment.Value, step.Forward, Math.Min(distance, step.Length));
 
     private static BuildingSnapshot ToBuilding(Building building) =>
         new(

@@ -6,3 +6,6 @@ obj/
 *.user
 TestResults/
 .claude/worktrees/
+# Godot (decision 0033). .uid files are committed.
+.godot/
+*.csproj.old
