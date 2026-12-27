@@ -54,7 +54,8 @@
 - [x] A larger example map with many signalled junctions (`maps/city.txt`)
 - [ ] Commuters appear at the nearest junction, not outside their home
 - [ ] Speed limits above 50 km/h have no effect on vehicles
-- [ ] Any number of lanes per direction, with buildings kept clear of the road's width
+- [x] Any number of lanes per direction, with buildings kept clear of the road's width ([0037](decisions/0037-lanes.md))
+- [ ] Draw the lanes and arrows in the renderers
 - [ ] Turn lanes and lane preselection
 - [ ] Signal turn phases, offsets and a `greenwave` command
 - [ ] Better junction throughput (0031)
