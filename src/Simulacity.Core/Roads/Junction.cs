@@ -47,7 +47,7 @@ public sealed class Junction
     private const double MaxSetbackShare = 0.49;
 
     // What a road to another junction keeps to queue on, in metres: stop lines move back only as far as leaves it.
-    private const double QueueRoom = 50;
+    private const double QueueRoom = 45;
 
     private static readonly Dictionary<JunctionArm, double> NoSetbacks = [];
 
