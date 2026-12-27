@@ -41,7 +41,7 @@ public sealed class CommandInterpreter(
     /// <summary>Every command, leaving out the aliases <c>?</c> and <c>exit</c>. Only these are run, and each is in <see cref="HelpText"/>.</summary>
     public static IReadOnlyList<string> CommandNames { get; } =
     [
-        "step", "run", "status", "new", "load", "node", "road", "limit", "signals", "remove", "roads", "building", "remove-building",
+        "step", "run", "status", "new", "load", "node", "road", "limit", "lanes", "turnlanes", "signals", "remove", "roads", "building", "remove-building",
         "buildings", "agent", "remove-agent", "agents", "send", "commuters", "land", "height", "hill", "help", "quit",
     ];
 
@@ -60,16 +60,26 @@ public sealed class CommandInterpreter(
           load <file>                  run the commands in a map script
           node <x> <y> [z]             add a road node at a world position, in metres
                                        (z defaults to the ground height there)
-          road <from> <to> [x,y[,z]]… [limit=<km/h>]
+          road <from> <to> [x,y[,z]]… [limit=<km/h>] [lanes=<n>[/<back>]]
                                        add a road, optionally through points. The ends are
                                        nodes such as n1, or points x,y[,z], which use the node
                                        there or add one. It joins roads it crosses at the same height.
-                                       With limit=, vehicles are held to that speed on it
+                                       With limit=, vehicles are held to that speed on it.
+                                       With lanes=, it has n lanes each way (default 1), or
+                                       n from <from> to <to> and <back> the other way
           limit <segment> <km/h|none>  set, or with none clear, a road segment's speed limit for vehicles
+          lanes <segment> <n> [<back>]
+                                       set a road segment's lanes: n from its start to its end
+                                       and back the other way (n too if not given)
+          turnlanes <segment> <toward node> <arrows>|auto
+                                       set the turn arrows of the lanes leading to that end of
+                                       the segment, leftmost lane first, such as l,t,tr
+                                       (l left, t through, r right)
           signals <node> [<s>|off]     put traffic signals on a junction, green for s seconds
                                        at a time (default 20, 5 to 45), or take them off
           remove <segment>             remove a road segment (its nodes stay)
-          roads                        list the road nodes and segments, with their speed limits
+          roads                        list the road nodes and segments, with their speed limits,
+                                       lanes and turn arrows
           building <type> <x> <y>      add a residential, commercial or industrial building
                                        on a land cell
           remove-building <building>   remove a building
@@ -97,6 +107,7 @@ public sealed class CommandInterpreter(
         or below the ground or water. Roads become bridges and tunnels by their height.
         A building takes one cell of dry ground, and no road can run through it at ground level.
         A speed limit holds vehicles back, not people on foot, and splitting a road keeps it on both pieces.
+        Splitting keeps lanes too. Lanes are 3.25 m wide, and a direction with more than one can't reach into a building.
         Agents move along roads, one second of simulated time per step. Vehicles queue behind each other and people pass through each other.
         At a junction (three or more roads), vehicles whose paths cross take turns and keep to the right. Without
         signals the faster road goes first, then the one that carries straight on, then those not turning left.
@@ -216,6 +227,8 @@ public sealed class CommandInterpreter(
             "node" => AddNode(arguments),
             "road" => AddRoad(arguments),
             "limit" => SetLimit(arguments),
+            "lanes" => SetLanes(arguments),
+            "turnlanes" => SetTurnLanes(arguments),
             "signals" => SetSignals(arguments),
             "remove" => RemoveRoad(arguments),
             "roads" => Ok(ListRoads()),
@@ -486,13 +499,14 @@ public sealed class CommandInterpreter(
 
     private Outcome AddRoad(string[] arguments)
     {
-        const string usage = "Usage: road <from> <to> [x,y[,z]]… [limit=<km/h>], where <from> and <to> are nodes such as n1, or points x,y[,z].";
+        const string usage = "Usage: road <from> <to> [x,y[,z]]… [limit=<km/h>] [lanes=<n>[/<back>]], where <from> and <to> are nodes such as n1, or points x,y[,z].";
         if (arguments.Length < 2)
         {
             return Fail(usage);
         }
 
         double? speedLimit = null;
+        (int Forward, int Backward)? lanes = null;
         var points = new List<Point3>();
         foreach (string argument in arguments[2..])
         {
@@ -504,6 +518,19 @@ public sealed class CommandInterpreter(
                 }
 
                 speedLimit = limit;
+                continue;
+            }
+
+            if (argument.StartsWith("lanes=", StringComparison.OrdinalIgnoreCase))
+            {
+                string[] counts = argument["lanes=".Length..].Split('/');
+                if (lanes is not null || counts.Length > 2 || !TryParseLanes(counts[0], out int forward)
+                    || !TryParseLanes(counts[^1], out int back))
+                {
+                    return Fail("Give the lanes once, as lanes=<n> or lanes=<n>/<back>, with whole numbers of 1 or more.");
+                }
+
+                lanes = (forward, back);
                 continue;
             }
 
@@ -534,7 +561,7 @@ public sealed class CommandInterpreter(
 
             try
             {
-                addition = World.AddRoad(start, end, new PolylineShape(points));
+                addition = World.AddRoad(start, end, new PolylineShape(points), lanes?.Forward ?? 1, lanes?.Backward ?? 1);
             }
             catch (ArgumentException exception)
             {
@@ -571,6 +598,11 @@ public sealed class CommandInterpreter(
         if (speedLimit is { } set)
         {
             text.AppendLine().Append(CultureInfo.InvariantCulture, $"Speed limit {FormatLimit(set)} for vehicles on the new road.");
+        }
+
+        if (lanes is (var there, var back2) && (there, back2) != (1, 1))
+        {
+            text.AppendLine().Append(CultureInfo.InvariantCulture, $"The new road has {there} lane(s) from {start} to {end} and {back2} back.");
         }
 
         return Ok(text.ToString(), changed: true);
@@ -650,6 +682,152 @@ public sealed class CommandInterpreter(
         return Ok(
             limit is { } now ? $"Set the speed limit of road {id} to {FormatLimit(now)}." : $"Cleared the speed limit of road {id}.",
             changed: true);
+    }
+
+    private static bool TryParseLanes(string text, out int lanes) => TryParseInt(text, out lanes) && lanes >= 1;
+
+    private Outcome SetLanes(string[] arguments)
+    {
+        const string usage = "Usage: lanes <segment> <n> [<back>], with whole numbers of 1 or more, such as lanes s3 2 1.";
+        int backward = 0;
+        if (arguments.Length is < 2 or > 3
+            || !TryParseId(arguments[0], 's', out int value)
+            || !TryParseLanes(arguments[1], out int forward)
+            || (arguments.Length == 3 && !TryParseLanes(arguments[2], out backward)))
+        {
+            return Fail(usage);
+        }
+
+        if (arguments.Length == 2)
+        {
+            backward = forward;
+        }
+
+        var id = new SegmentId(value);
+        if (!World.Roads.ContainsSegment(id))
+        {
+            return Fail($"There is no road {id}. Type 'roads' to list them.");
+        }
+
+        RoadSegment segment = World.Roads.GetSegment(id);
+        if (segment.LanesForward == forward && segment.LanesBackward == backward)
+        {
+            return Ok($"Road {id} already has {forward} lane(s) from {segment.Start} to {segment.End} and {backward} back.");
+        }
+
+        return Change<InvalidOperationException>(() =>
+        {
+            World.SetLanes(id, forward, backward);
+            return $"Road {id} now has {forward} lane(s) from {segment.Start} to {segment.End} and {backward} back.";
+        });
+    }
+
+    private Outcome SetTurnLanes(string[] arguments)
+    {
+        const string usage = "Usage: turnlanes <segment> <toward node> <arrows>|auto, with arrows for each lane from the "
+            + "leftmost, made of l, t and r, such as turnlanes s3 n2 l,t,tr.";
+        if (arguments.Length != 3 || !TryParseId(arguments[0], 's', out int value))
+        {
+            return Fail(usage);
+        }
+
+        var id = new SegmentId(value);
+        if (!World.Roads.ContainsSegment(id))
+        {
+            return Fail($"There is no road {id}. Type 'roads' to list them.");
+        }
+
+        if (FindNode(arguments[1], out NodeId toward) is { } failure)
+        {
+            return failure;
+        }
+
+        RoadSegment segment = World.Roads.GetSegment(id);
+        if (toward != segment.Start && toward != segment.End)
+        {
+            return Fail($"Road {id} runs from {segment.Start} to {segment.End}, so it doesn't lead to {toward}.");
+        }
+
+        var arm = new JunctionArm(id, segment.End != toward);
+        TurnArrows[]? arrows = null;
+        if (!arguments[2].Equals("auto", StringComparison.OrdinalIgnoreCase))
+        {
+            string[] lanes = arguments[2].Split(',');
+            arrows = new TurnArrows[lanes.Length];
+            for (int lane = 0; lane < lanes.Length; lane++)
+            {
+                if (!TryParseArrows(lanes[lane], out arrows[lane]))
+                {
+                    return Fail(usage);
+                }
+            }
+
+            int count = World.Roads.LanesInto(arm);
+            if (arrows.Length != count)
+            {
+                return Fail($"Road {id} has {count} lane(s) toward {toward}, so give arrows for each of them.");
+            }
+        }
+
+        long before = World.RoadsVersion;
+        World.Roads.SetTurnArrows(arm, arrows);
+        return Ok(
+            arrows is null
+                ? $"The arrows of road {id} toward {toward} are automatic."
+                : $"Set the arrows of road {id} toward {toward} to {FormatArrows(arrows)}.",
+            changed: World.RoadsVersion != before);
+    }
+
+    private static bool TryParseArrows(string text, out TurnArrows arrows)
+    {
+        arrows = TurnArrows.None;
+        foreach (char letter in text)
+        {
+            TurnArrows arrow = char.ToLowerInvariant(letter) switch
+            {
+                'l' => TurnArrows.Left,
+                't' => TurnArrows.Through,
+                'r' => TurnArrows.Right,
+                _ => TurnArrows.None,
+            };
+            if (arrow == TurnArrows.None || (arrows & arrow) != 0)
+            {
+                return false;
+            }
+
+            arrows |= arrow;
+        }
+
+        return arrows != TurnArrows.None;
+    }
+
+    private static string FormatArrows(IEnumerable<TurnArrows> arrows) =>
+        string.Join(',', arrows.Select(lane =>
+            ((lane & TurnArrows.Left) != 0 ? "l" : string.Empty)
+            + ((lane & TurnArrows.Through) != 0 ? "t" : string.Empty)
+            + ((lane & TurnArrows.Right) != 0 ? "r" : string.Empty)));
+
+    // Lanes are only listed where there is more than one each way, and arrows where there is something to say.
+    private string DescribeLanes(RoadSegment segment)
+    {
+        var text = new StringBuilder();
+        if (segment.LanesForward != 1 || segment.LanesBackward != 1)
+        {
+            text.Append(CultureInfo.InvariantCulture, $", lanes {segment.LanesForward}/{segment.LanesBackward}");
+        }
+
+        foreach ((bool atStart, NodeId node) in (ReadOnlySpan<(bool, NodeId)>)[(false, segment.End), (true, segment.Start)])
+        {
+            var arm = new JunctionArm(segment.Id, atStart);
+            bool set = World.Roads.TurnArrowsSetAt(arm) is not null;
+            if (set || (World.Roads.LanesInto(arm) > 1 && Junction.At(World.Roads, node) is not null))
+            {
+                text.Append(CultureInfo.InvariantCulture, $", to {node}: {FormatArrows(World.Roads.TurnArrowsAt(arm))}");
+                text.Append(set ? " (set)" : string.Empty);
+            }
+        }
+
+        return text.ToString();
     }
 
     private Outcome SetSignals(string[] arguments)
@@ -744,7 +922,7 @@ public sealed class CommandInterpreter(
             string limit = segment.SpeedLimit is { } speed ? $", limit {FormatLimit(speed)}" : string.Empty;
             text.AppendLine().Append(
                 CultureInfo.InvariantCulture,
-                $"  {segment.Id} from {segment.Start} to {segment.End}, {Format(roads.LengthOf(segment.Id))} m{limit}");
+                $"  {segment.Id} from {segment.Start} to {segment.End}, {Format(roads.LengthOf(segment.Id))} m{limit}{DescribeLanes(segment)}");
         }
 
         return text.ToString();

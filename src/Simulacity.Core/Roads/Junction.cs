@@ -2,38 +2,6 @@ using Simulacity.Core.Geometry;
 
 namespace Simulacity.Core.Roads;
 
-/// <summary>Traffic signals on a junction (decision 0031).</summary>
-/// <param name="GreenSeconds">How long each phase is green, in seconds.</param>
-public sealed record TrafficSignal(double GreenSeconds)
-{
-    /// <summary>The green time used when none is given.</summary>
-    public const double DefaultGreenSeconds = 20;
-
-    /// <summary>The shortest green time allowed.</summary>
-    public const double MinGreenSeconds = 5;
-
-    /// <summary>
-    /// The longest green time allowed. It keeps a red shorter than the time a vehicle waits before it
-    /// gives up (decision 0028), at a junction with up to three phases.
-    /// </summary>
-    public const double MaxGreenSeconds = 45;
-
-    /// <summary>
-    /// How long a phase shows amber after its green, in seconds (decision 0032). A vehicle that can still
-    /// stop at the line does; one that can't goes on.
-    /// </summary>
-    public const double AmberSeconds = 3;
-
-    /// <summary>How long every arm is red between two phases, in seconds.</summary>
-    public const double AllRedSeconds = 2;
-
-    /// <summary>
-    /// A road shorter than this between two signalled junctions is too short to queue on at a red light, so it
-    /// never shows one (decision 0034), in metres.
-    /// </summary>
-    public const double LinkLength = 30;
-}
-
 /// <summary>
 /// One end of a segment at a node: an arm of a junction.
 /// </summary>
@@ -70,11 +38,18 @@ public sealed class Junction
     private readonly List<(JunctionArm Arm, double Bearing, double Speed)> _arms;
     private readonly int[] _phase;
 
+    // The lanes into and out of each arm, and the arrows set on the lanes into it, if any (decision 0037).
+    private readonly Dictionary<JunctionArm, (int In, int Out, IReadOnlyList<TurnArrows>? Set)> _lanes;
+
     // Arms that are a short link to another signalled junction: they are never red (decision 0034).
     private readonly List<JunctionArm> _links;
 
-    private Junction(List<(JunctionArm Arm, double Bearing, double Speed)> arms, List<JunctionArm> links)
+    private Junction(
+        List<(JunctionArm Arm, double Bearing, double Speed)> arms,
+        List<JunctionArm> links,
+        Dictionary<JunctionArm, (int In, int Out, IReadOnlyList<TurnArrows>? Set)> lanes)
     {
+        _lanes = lanes;
         _arms = arms;
         _links = links;
         _phase = Phases(arms, out int count);
@@ -99,6 +74,7 @@ public sealed class Junction
 
         var arms = new List<(JunctionArm Arm, double Bearing, double Speed)>();
         var links = new List<JunctionArm>();
+        var lanes = new Dictionary<JunctionArm, (int In, int Out, IReadOnlyList<TurnArrows>? Set)>();
         bool signalled = roads.SignalAt(node) is not null;
         foreach (SegmentId id in roads.SegmentsAt(node).Distinct())
         {
@@ -116,6 +92,11 @@ public sealed class Junction
                 Point3 to = Polyline.SampleAt(points, along, reverse: !atStart).Position;
                 double bearing = Math.Atan2(to.Y - from.Y, to.X - from.X);
                 arms.Add((new JunctionArm(id, atStart), bearing, segment.SpeedLimit ?? UnlimitedPrioritySpeed));
+                lanes.Add(
+                    new JunctionArm(id, atStart),
+                    (atStart ? segment.LanesBackward : segment.LanesForward,
+                        atStart ? segment.LanesForward : segment.LanesBackward,
+                        roads.TurnArrowsSetAt(new JunctionArm(id, atStart))));
 
                 NodeId other = atStart ? segment.End : segment.Start;
                 if (signalled && other != node && roads.SignalAt(other) is not null
@@ -138,7 +119,103 @@ public sealed class Junction
             return bySegment != 0 ? bySegment : a.Arm.AtStart.CompareTo(b.Arm.AtStart);
         });
 
-        return new Junction(arms, links);
+        return new Junction(arms, links, lanes);
+    }
+
+    /// <summary>The number of lanes by which traffic arrives along an arm. 0 for an arm that isn't here.</summary>
+    public int LanesInto(JunctionArm arm) => _lanes.GetValueOrDefault(arm).In;
+
+    /// <summary>The number of lanes by which traffic leaves along an arm. 0 for an arm that isn't here.</summary>
+    public int LanesOutOf(JunctionArm arm) => _lanes.GetValueOrDefault(arm).Out;
+
+    /// <summary>
+    /// Which way it turns to come in by one arm and leave by another: one flag of <see cref="TurnArrows"/>. Within
+    /// 45 degrees of straight on is through, and going back by the same arm is left.
+    /// </summary>
+    /// <exception cref="ArgumentException">An arm isn't one of this junction's.</exception>
+    public TurnArrows TurnOf(JunctionArm arm, JunctionArm exit)
+    {
+        int i = IndexOf(arm), o = IndexOf(exit);
+        if (i < 0 || o < 0)
+        {
+            throw new ArgumentException("Both arms must be arms of the junction.");
+        }
+
+        if (i == o)
+        {
+            return TurnArrows.Left;
+        }
+
+        double turn = Deviation(_arms[i].Bearing, _arms[o].Bearing);
+        return Math.Abs(turn) <= StraightTolerance ? TurnArrows.Through : turn > 0 ? TurnArrows.Left : TurnArrows.Right;
+    }
+
+    /// <summary>
+    /// The arrows of each lane arriving along an arm, lane 0 (the leftmost) first: those set on it, or else the
+    /// automatic ones (decision 0037). Empty for an arm that isn't here.
+    /// </summary>
+    public IReadOnlyList<TurnArrows> ArrowsAt(JunctionArm arm)
+    {
+        if (!_lanes.TryGetValue(arm, out (int In, int Out, IReadOnlyList<TurnArrows>? Set) lanes))
+        {
+            return [];
+        }
+
+        return lanes.Set ?? AutomaticArrows(arm, lanes.In);
+    }
+
+    /// <summary>
+    /// The lanes of the incoming arm a movement may be made from, in order: those with the arrow for its turn. If
+    /// none has it, the leftmost lane for a left turn, the rightmost for a right turn and any lane for through. A
+    /// movement that ends at the node can be made from any lane; one that starts there has no incoming lanes.
+    /// </summary>
+    public IReadOnlyList<int> InLanes(Movement movement)
+    {
+        if (movement.In is not { } arm || LanesInto(arm) is var count && count == 0)
+        {
+            return [];
+        }
+
+        if (movement.Out is not { } exit || IndexOf(exit) < 0)
+        {
+            return [.. Enumerable.Range(0, count)];
+        }
+
+        TurnArrows turn = TurnOf(arm, exit);
+        IReadOnlyList<TurnArrows> arrows = ArrowsAt(arm);
+        int[] lanes = [.. Enumerable.Range(0, count).Where(lane => (arrows[lane] & turn) != 0)];
+        if (lanes.Length > 0)
+        {
+            return lanes;
+        }
+
+        return turn switch
+        {
+            TurnArrows.Left => [0],
+            TurnArrows.Right => [count - 1],
+            _ => [.. Enumerable.Range(0, count)],
+        };
+    }
+
+    /// <summary>
+    /// The lane of the outgoing arm that a movement from a lane of the incoming arm leads into. A right turn keeps
+    /// its place counted from the right, and anything else its place counted from the left, as far as there are
+    /// lanes. A movement that starts at the node keeps the lane given, and one that ends there gets 0.
+    /// </summary>
+    public int OutLane(Movement movement, int inLane)
+    {
+        if (movement.Out is not { } exit || LanesOutOf(exit) is var count && count == 0)
+        {
+            return 0;
+        }
+
+        int lane = inLane;
+        if (movement.In is { } arm && IndexOf(arm) >= 0 && IndexOf(exit) >= 0 && TurnOf(arm, exit) == TurnArrows.Right)
+        {
+            lane = count - (LanesInto(arm) - inLane);
+        }
+
+        return Math.Clamp(lane, 0, count - 1);
     }
 
     /// <summary>
@@ -231,6 +308,58 @@ public sealed class Junction
 
         double into = IntoPhaseOf(arm, signal, seconds);
         return into >= signal.GreenSeconds && into < signal.GreenSeconds + TrafficSignal.AmberSeconds;
+    }
+
+    /// <summary>
+    /// Whether one lane of an arm has a green light at a time. So far every lane shows the arm's light.
+    /// </summary>
+    public bool IsGreen(JunctionArm arm, int lane, TrafficSignal signal, double seconds) => IsGreen(arm, signal, seconds);
+
+    /// <summary>Whether one lane of an arm has an amber light at a time. So far every lane shows the arm's light.</summary>
+    public bool IsAmber(JunctionArm arm, int lane, TrafficSignal signal, double seconds) => IsAmber(arm, signal, seconds);
+
+    private TurnArrows[] AutomaticArrows(JunctionArm arm, int count)
+    {
+        var arrows = new TurnArrows[count];
+        Array.Fill(arrows, TurnArrows.All);
+        if (count < 2)
+        {
+            return arrows;
+        }
+
+        // The U-turn back along the arm doesn't count: it is there at every junction.
+        TurnArrows exits = TurnArrows.None;
+        foreach ((JunctionArm other, _, _) in _arms)
+        {
+            if (other != arm)
+            {
+                exits |= TurnOf(arm, other);
+            }
+        }
+
+        if ((exits & TurnArrows.Through) != 0)
+        {
+            Array.Fill(arrows, TurnArrows.Through);
+            if ((exits & TurnArrows.Left) != 0)
+            {
+                arrows[0] = TurnArrows.Left;
+            }
+
+            arrows[^1] |= exits & TurnArrows.Right;
+        }
+        else if ((exits & TurnArrows.Left) == 0)
+        {
+            Array.Fill(arrows, TurnArrows.Right);
+        }
+        else
+        {
+            // Split between the two, the left turns getting the odd lane.
+            int left = (exits & TurnArrows.Right) == 0 ? count : count - (count / 2);
+            Array.Fill(arrows, TurnArrows.Left, 0, left);
+            Array.Fill(arrows, TurnArrows.Right, left, count - left);
+        }
+
+        return arrows;
     }
 
     /// <summary>How long ago the arm's phase last began, or -1 for an arm that isn't here or isn't in it now.</summary>
