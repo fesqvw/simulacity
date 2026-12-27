@@ -82,9 +82,11 @@ Notes: [research/godot.md](research/godot.md). Decision: [0033](decisions/0033-g
 
 - [x] 3D renderer over the named pipe: terrain, roads, bridges, tunnels, junctions, signals, buildings, vehicles, people, HUD
 - [x] CI: build, test, Godot smoke test and export check
-- [ ] Carry each agent's next segment, so turns are drawn from the start (0033)
-- [ ] Keep every vehicle drawn: those waiting to pull out disappear for a moment
-- [ ] Stop arrived cars rolling on into their parking spots
+- [x] Carry each agent's next segment, so turns are drawn from the start ([0035](decisions/0035-next-leg-in-snapshot.md))
+- [x] Keep every vehicle drawn, including those waiting to pull out
+- [x] Stop arrived cars rolling on into their parking spots
+- [ ] Draw the queue at a road's dead end somewhere better than behind the road, possibly over water
+- [ ] Tunnels and their portals need proper shapes, and vehicles are hard to see in wide views
 - [ ] Brake on arrival and slow for turns, in the simulation (0032)
 - [ ] Chunk terrain and building meshes for city-sized maps; tunnel portal cut-outs; lit windows at night
 - [ ] Try it with a real GPU, mouse and keyboard, and on Windows and macOS
