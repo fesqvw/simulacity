@@ -168,6 +168,20 @@ public partial class HudLayer : RenderLayer
         return row;
     }
 
+    private static HBoxContainer Entry(string what, string looks)
+    {
+        var row = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        row.AddThemeConstantOverride("separation", 16);
+        Label left = Text(Bright);
+        left.Text = what;
+        left.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        Label right = Text(Dim);
+        right.Text = looks;
+        row.AddChild(left);
+        row.AddChild(right);
+        return row;
+    }
+
     private static Label Title(string text)
     {
         Label label = Text(Dim, 12);
@@ -178,15 +192,13 @@ public partial class HudLayer : RenderLayer
     private Control BuildKey()
     {
         VBoxContainer key = Column(2);
+        // Kinds are told apart by shape; colours vary within a kind.
         key.AddChild(Title("BUILDINGS"));
-        key.AddChild(Swatch(KeyColours.Residential, "Residential"));
-        key.AddChild(Swatch(KeyColours.Commercial, "Commercial"));
-        key.AddChild(Swatch(KeyColours.Industrial, "Industrial"));
-        key.AddChild(Title("AGENTS"));
-        key.AddChild(Swatch(KeyColours.Person, "Person"));
-        key.AddChild(Swatch(KeyColours.Vehicle, "Vehicle"));
-        key.AddChild(Swatch(KeyColours.HeldUpVehicle, "Held-up vehicle"));
-
+        key.AddChild(Entry("Residential", "pitched roof"));
+        key.AddChild(Entry("Commercial", "flat roof, awning"));
+        key.AddChild(Entry("Industrial", "saw-tooth roof"));
+        key.AddChild(Title("VEHICLES"));
+        key.AddChild(Entry("Lit tail lights", "slowing or stopped"));
         key.AddChild(Title("GROUND"));
         key.AddChild(Swatch(HeightPalette.Water, "Water"));
         key.AddChild(_heights);
