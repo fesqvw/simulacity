@@ -21,6 +21,32 @@ public sealed class Arguments
 
     public bool FlatColours { get; private set; }
 
+    /// <summary>A file to write every snapshot received to.</summary>
+    public string? Capture { get; private set; }
+
+    /// <summary>A captured file to play instead of listening to the simulator.</summary>
+    public string? Replay { get; private set; }
+
+    /// <summary>The folder to record a replay in.</summary>
+    public string? Record { get; private set; }
+
+    /// <summary>Frames per second of a replay.</summary>
+    public double Fps { get; private set; } = 30;
+
+    /// <summary>The replay time, in seconds, pictures are saved from.</summary>
+    public double From { get; private set; }
+
+    /// <summary>The replay time to stop at, or null to play it all.</summary>
+    public double? To { get; private set; }
+
+    /// <summary>
+    /// Whether a replay times the snapshots of a run as the simulator meant to, not as they happened to arrive.
+    /// </summary>
+    public bool EvenArrivals { get; private set; }
+
+    /// <summary>Whether a replay saves pictures, or only the poses.</summary>
+    public bool Pictures { get; private set; } = true;
+
     private double[]? _view;
     private double[]? _target;
 
@@ -44,6 +70,30 @@ public sealed class Arguments
                     break;
                 case "--timeout":
                     result.Timeout = Number(Value());
+                    break;
+                case "--capture":
+                    result.Capture = Value();
+                    break;
+                case "--replay":
+                    result.Replay = Value();
+                    break;
+                case "--record":
+                    result.Record = Value();
+                    break;
+                case "--fps":
+                    result.Fps = Number(Value());
+                    break;
+                case "--from":
+                    result.From = Number(Value());
+                    break;
+                case "--to":
+                    result.To = Number(Value());
+                    break;
+                case "--even":
+                    result.EvenArrivals = true;
+                    break;
+                case "--no-pictures":
+                    result.Pictures = false;
                     break;
                 case "--flat":
                     result.FlatColours = true;

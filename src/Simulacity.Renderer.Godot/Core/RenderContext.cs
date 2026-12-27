@@ -14,5 +14,8 @@ public sealed class RenderContext(CameraRig camera, ViewOptions options)
     public SnapshotUpdate? Latest { get; set; }
 
     /// <summary>The time in seconds, on the clock of <see cref="SnapshotUpdate.ArrivedAt"/>.</summary>
-    public static double Now => (double)Stopwatch.GetTimestamp() / Stopwatch.Frequency;
+    public static double Now => Clock?.Invoke() ?? ((double)Stopwatch.GetTimestamp() / Stopwatch.Frequency);
+
+    /// <summary>Set while replaying a recording, so that time passes a frame at a time.</summary>
+    public static Func<double>? Clock { get; set; }
 }

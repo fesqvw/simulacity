@@ -1,0 +1,184 @@
+using Simulacity.Contracts;
+using Simulacity.Renderer.Geometry;
+
+namespace Simulacity.Tests;
+
+/// <summary>Moving agents between snapshots in the 3D renderer, fed by the real simulation.</summary>
+public class AgentAnimatorTests() : InterpreterTest(50, 40, (_, _) => Task.CompletedTask)
+{
+    private const double Fps = 30;
+
+    private sealed record Drawn(int Frame, double Time, AgentPose Pose);
+
+    // A crossroads with signals: vehicles going straight on, left and right, and cross traffic.
+    private async Task<List<SimulationSnapshot>> RunCrossroadsAsync()
+    {
+        await RunAllAsync(
+            "road 20,200 480,200", "road 270,40 270,360", "signals 270,200 15",
+            "agent vehicle 20,200", "send a1 480,200", "agent vehicle 20,200", "send a2 270,360",
+            "agent vehicle 20,200", "send a3 270,40", "agent vehicle 270,360", "send a4 270,40",
+            "agent vehicle 270,40", "send a5 480,200", "agent vehicle 480,200", "send a6 20,200");
+        _publisher.Published.Clear();
+        await _interpreter.PublishAsync();
+        await RunAllAsync("run 50 1");
+        return _publisher.Published;
+    }
+
+    // Plays snapshots a second apart, as a run at speed 1 would send them.
+    private static Dictionary<int, List<Drawn>> Play(IReadOnlyList<SimulationSnapshot> snapshots)
+    {
+        var tracker = new SnapshotTracker();
+        var animator = new AgentAnimator();
+        var drawn = new Dictionary<int, List<Drawn>>();
+        int next = 0;
+        for (int frame = 0; frame < (snapshots.Count + 1) * Fps; frame++)
+        {
+            double now = frame / Fps;
+            if (next < snapshots.Count && next <= now)
+            {
+                animator.Apply(tracker.Next(new ReceivedSnapshot(snapshots[next], next, 0)), next);
+                next++;
+            }
+
+            foreach (AgentPose pose in animator.Step(now))
+            {
+                if (!drawn.TryGetValue(pose.Id, out List<Drawn>? list))
+                {
+                    drawn[pose.Id] = list = [];
+                }
+
+                list.Add(new Drawn(frame, animator.TimeAt(now), pose));
+            }
+        }
+
+        return drawn;
+    }
+
+    private static double Distance(Position a, Position b) =>
+        Math.Sqrt(((a.X - b.X) * (a.X - b.X)) + ((a.Y - b.Y) * (a.Y - b.Y)));
+
+    [Fact]
+    public async Task Vehicles_move_without_jumping_or_backing_up()
+    {
+        Dictionary<int, List<Drawn>> drawn = Play(await RunCrossroadsAsync());
+
+        foreach (List<Drawn> frames in drawn.Values)
+        {
+            for (int i = 1; i < frames.Count; i++)
+            {
+                AgentPose a = frames[i - 1].Pose, b = frames[i].Pose;
+                double moved = Distance(a.Front, b.Front);
+
+                // 50 km/h is under half a metre a frame; pulling over to park adds a little.
+                Assert.True(moved < 1.1, $"a{b.Id} moved {moved:F2} m in a frame at {frames[i].Time:F2} s");
+                double forward = ((b.Front.X - a.Front.X) * (a.Front.X - a.Back.X)) + ((b.Front.Y - a.Front.Y) * (a.Front.Y - a.Back.Y));
+                Assert.True(forward > -0.01, $"a{b.Id} went backwards at {frames[i].Time:F2} s");
+            }
+        }
+    }
+
+    [Fact]
+    public async Task On_straight_road_vehicles_are_where_the_simulation_has_them_in_the_right_hand_lane()
+    {
+        List<SimulationSnapshot> snapshots = await RunCrossroadsAsync();
+        Dictionary<int, List<Drawn>> drawn = Play(snapshots);
+
+        // a1 drives east all the way: its front is the simulation's distance along, 1.625 m south of the middle.
+        int checkedTicks = 0;
+        foreach (SimulationSnapshot snapshot in snapshots)
+        {
+            AgentSnapshot agent = snapshot.Agents.Single(a => a.Id == 1);
+            if (agent.State == AgentSnapshotState.Travelling && agent.CurrentSpeed > 1 && agent.Position.X is < 260 or > 290)
+            {
+                AgentPose pose = drawn[1].MinBy(d => Math.Abs(d.Time - snapshot.Tick))!.Pose;
+                Assert.Equal(agent.Position.X, pose.Front.X, 0.5);
+                Assert.Equal(200 - AgentAnimator.LaneOffset, pose.Front.Y, 0.05);
+                checkedTicks++;
+            }
+        }
+
+        Assert.True(checkedTicks > 10);
+    }
+
+    [Fact]
+    public async Task Drawn_vehicles_never_overlap()
+    {
+        Dictionary<int, List<Drawn>> drawn = Play(await RunCrossroadsAsync());
+
+        // The middles of two cars side by side are over 1.8 m apart, and in a queue 6.5 m.
+        foreach (var moment in drawn.Values.SelectMany(frames => frames).GroupBy(d => d.Frame))
+        {
+            AgentPose[] cars = [.. moment.Select(d => d.Pose)];
+            for (int i = 0; i < cars.Length; i++)
+            {
+                for (int j = i + 1; j < cars.Length; j++)
+                {
+                    double gap = Distance(Middle(cars[i]), Middle(cars[j]));
+                    Assert.True(gap > 1.8, $"a{cars[i].Id} and a{cars[j].Id} are {gap:F2} m apart in frame {moment.Key}");
+                }
+            }
+        }
+
+        static Position Middle(AgentPose pose)
+        {
+            double length = Distance(pose.Front, pose.Back);
+            return PolylinePath.Lerp(pose.Front, pose.Back, 2.25 / length);
+        }
+    }
+
+    [Fact]
+    public async Task A_step_is_shown_at_once()
+    {
+        await RunAllAsync("road 20,200 480,200", "agent vehicle 20,200", "send a1 480,200");
+        var tracker = new SnapshotTracker();
+        var animator = new AgentAnimator();
+        await RunAllAsync("step 2");
+        animator.Apply(tracker.Next(new ReceivedSnapshot(_publisher.Published[^1], 0, 0)), 0);
+        await RunAllAsync("step 10");
+        animator.Apply(tracker.Next(new ReceivedSnapshot(_publisher.Published[^1], 1, 0)), 1);
+
+        AgentPose pose = Assert.Single(animator.Step(1));
+
+        Assert.Equal(_publisher.Published[^1].Agents[0].Position.X, pose.Front.X, 0.01);
+    }
+
+    [Fact]
+    public void A_place_on_a_road_travelled_backwards_is_measured_from_its_end()
+    {
+        Position[] points = [new(0, 0, 0), new(10, 0, 0), new(40, 0, 0)];
+        var roads = new RoadsSnapshot(
+            [new(1, points[0]), new(2, points[2])],
+            [new RoadSegmentSnapshot(1, 1, 2, points, [new(RoadLevelKind.Ground, points)])]);
+        var land = new LandSnapshot(5, 1, 10, [.. Enumerable.Repeat(LandKind.Ground, 5)], [.. new double[12]]);
+        var network = new LaneNetwork(roads, new TerrainSurface(land));
+
+        Position point = network.LanePoint(new Leg(1, Forward: false), 5, 1.625);
+
+        Assert.Equal(35, point.X, 0.001);
+        Assert.Equal(1.625, point.Y, 0.001);
+    }
+
+    [Fact]
+    public void The_playback_clock_never_stops_or_jumps_when_snapshots_arrive_unevenly()
+    {
+        var clock = new PlaybackClock();
+        clock.Reset(0, 0);
+        double[] arrivals = [0.1, 0.22, 0.31, 0.45, 0.52, 0.65];
+        int next = 0;
+        double last = 0;
+        for (double now = 0; now < 0.66; now += 1.0 / 120)
+        {
+            while (next < arrivals.Length && arrivals[next] <= now)
+            {
+                clock.Add(next + 1, arrivals[next], 0.1);
+                next++;
+            }
+
+            double time = clock.TimeAt(now);
+            Assert.InRange(time - last, 0, 0.25);
+            last = time;
+        }
+
+        Assert.Equal(5, last, 1.0);
+    }
+}
