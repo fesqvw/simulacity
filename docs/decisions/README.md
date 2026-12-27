@@ -57,3 +57,4 @@ Don't edit an accepted decision to change it. Write a new record and set the old
 | [0040](0040-stop-lines-at-wide-junctions.md) | Stop lines at wide junctions (amends 0031) | Accepted |
 | [0041](0041-through-lanes-carry-straight-on.md) | Through lanes carry straight on where lanes are added | Accepted |
 | [0042](0042-left-turn-stages-on-demand.md) | Left-turn stages are called only when needed | Accepted |
+| [0043](0043-easing-jams-at-wide-junctions.md) | Easing jams at wide junctions | Accepted |

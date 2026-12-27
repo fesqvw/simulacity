@@ -55,14 +55,15 @@
 - [ ] Commuters appear at the nearest junction, not outside their home
 - [ ] Speed limits above 50 km/h have no effect on vehicles
 - [x] Any number of lanes per direction, with buildings kept clear of the road's width ([0037](decisions/0037-lanes.md))
-- [ ] Draw the lanes and arrows in the renderers
+- [ ] Draw lanes and turn arrows in the console renderer
 - [x] Turn lanes and lane preselection ([0039](decisions/0039-lane-choice-and-changing.md))
 - [x] Draw vehicles in their lane and smooth lane changes in the 3D renderer
 - [ ] A few drawn overlaps remain (city map: 9 pairs, 2 over 1 m); holding back to avoid them lets a drawn vehicle drift further from the data
 - [ ] The simulator's own positions overlap inside some junctions (city map: about 5 pairs)
 - [x] Stop vehicles at the stop line of wide junctions ([0040](decisions/0040-stop-lines-at-wide-junctions.md))
-- [ ] Short blocks (about 60 m or less) between wide junctions still stop vehicles inside the drawn junction
-- [ ] More give-ups and wrong-lane turns since 0040 on jammed multi-lane grids
+- [ ] Blocks under about 60 m between wide junctions still have vehicles waiting inside them; the fixes tried jammed grids (0043)
+- [x] Bring give-ups and wrong-lane turns on jammed multi-lane grids back down ([0043](decisions/0043-easing-jams-at-wide-junctions.md))
+- [ ] A vehicle still queued off the road can reroute into an immediate U-turn; choose a fresh route from the start node (0028)
 - [x] Through traffic carries straight on past a left-turn pocket, and `turnlanes` takes a road by position ([0041](decisions/0041-through-lanes-carry-straight-on.md))
 - [x] Make protected lefts cheap: stages only for those waiting to turn ([0042](decisions/0042-left-turn-stages-on-demand.md))
 - [x] Signal turn phases, offsets and a `greenwave` command ([0038](decisions/0038-signal-phases-and-offsets.md))
@@ -70,7 +71,7 @@
 - [x] Smoother driving: acceleration and braking, and a speed-dependent following gap, so throughput is realistic (0021, [0032](decisions/0032-acceleration-braking-and-headway.md))
 - [x] Slow for turns and sharp bends, and brake on arrival ([0036](decisions/0036-slowing-for-turns-and-arrivals.md))
 - [ ] Slow for smooth curves; vary acceleration per vehicle (0032)
-- [ ] More give-ups under heavy overload since 0036 (starter map with one agent per resident: 2 to 10 of 660)
+- [x] Fewer give-ups under heavy overload: waiting to set off is allowed much longer (0043)
 - [ ] Brake-aware merging where there is no junction (0032)
 - [ ] Check the jam give-up timers on saturated networks: 60 of 5,000 vehicles gave up on a test grid, against 10 before (0028, 0032)
 - [x] Show queues in the renderer and in statistics, using `Agent.CurrentSpeed` and `IsBlocked` (0021, [0029](decisions/0029-showing-queues-limits-and-time.md))
@@ -106,7 +107,7 @@ Notes: [research/godot.md](research/godot.md). Decision: [0033](decisions/0033-g
 - [ ] Godot sometimes hangs on quit after a replay; cause not confirmed, the record script now kills it
 - [x] Tunnels get cuttings and arched portals, and distant vehicles get dots
 - [ ] The drawn portal is deeper than where the data's tunnel begins (about 5 m down, not 1 m)
-- [ ] Follow the simulation's braking in the 3D renderer instead of faking it (0036)
+- [x] Follow the simulation's braking in the 3D renderer instead of faking it (0036)
 - [ ] Chunk terrain and building meshes for city-sized maps; lit windows at night
 - [ ] Try it with a real GPU, mouse and keyboard, and on Windows and macOS
 
