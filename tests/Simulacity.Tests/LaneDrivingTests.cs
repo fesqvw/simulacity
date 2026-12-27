@@ -241,6 +241,43 @@ public class LaneDrivingTests
     }
 
     [Fact]
+    public void A_fast_vehicle_falls_in_behind_a_slow_one_it_sees_before_the_slow_one_would_look_that_far()
+    {
+        NodeId from = At(100, 100), narrow = At(500, 100), to = At(900, 100);
+        Road(from, narrow, 2);
+        Road(narrow, to);
+
+        // The fast one sets off at different times, to come to where the lanes run together at different places.
+        for (int delay = 20; delay <= 60; delay++)
+        {
+            _technique = new AgentTechnique();
+            _vehicles.Clear();
+            Agent slow = _technique.AddAgent(_world, AgentKind.Vehicle, from, 6);
+            Agent fast = _technique.AddAgent(_world, AgentKind.Vehicle, from, 25);
+            _vehicles.AddRange([slow, fast]);
+            Assert.True(_technique.Send(_world, slow, to));
+
+            double speed = 0;
+            for (int tick = 0; tick < delay; tick++)
+            {
+                _technique.Step(_world, 1);
+            }
+
+            Assert.True(_technique.Send(_world, fast, to));
+            _technique.Step(_world, 1);
+            fast.Lane = 1;
+            Run(after: _ =>
+            {
+                if (fast.State == AgentState.Travelling)
+                {
+                    Assert.True(speed - fast.Velocity <= AgentOptions.DefaultDeceleration + 1e-6, $"delay {delay}: stopped hard");
+                    speed = fast.Velocity;
+                }
+            });
+        }
+    }
+
+    [Fact]
     public void The_snapshot_says_which_lane_is_taken_next()
     {
         var simulation = new Simulation(_world);

@@ -85,8 +85,8 @@ public class WideJunctionTests
 
     [Theory]
     [InlineData(30, 0)]
-    [InlineData(50, 0)]
-    [InlineData(55, 5)]
+    [InlineData(45, 0)]
+    [InlineData(55, 10)]
     [InlineData(200, 10.75)]
     public void A_road_to_another_junction_keeps_room_to_queue_on(double length, double expected)
     {

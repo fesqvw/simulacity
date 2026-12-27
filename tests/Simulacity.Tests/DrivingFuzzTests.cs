@@ -22,7 +22,7 @@ public class DrivingFuzzTests(ITestOutputHelper output)
     [Theory]
     [InlineData(70, 1, 0)]
     [InlineData(25, 1, 5)] // The tight grid of decision 0034, where junctions on top of each other still stop a few dead.
-    [InlineData(70, 2, 1)] // One changes lane where there is no junction, just in front of another.
+    [InlineData(70, 2, 3)] // Vehicles going round a jam make U-turns where there is no junction, merging just in front of others.
     [InlineData(70, 3, 1)] // One vehicle makes a U-turn where there is no junction, just in front of another.
     [InlineData(25, 3, 5)]
     public void Braking_is_bounded_reds_are_kept_and_every_trip_ends(int pitch, int lanes, int hardStopsAllowed)

@@ -53,6 +53,12 @@ public sealed partial class AgentTechnique : ISimulationTechnique
     /// <summary>The least time between two vehicles giving up, so that a freed jam has time to move.</summary>
     private const double GiveUpIntervalSeconds = 10;
 
+    /// <summary>
+    /// How many times longer a vehicle that has yet to set off waits before it gives up (decision 0043): it is in
+    /// nobody's way, so this only ends a wait that nothing else would.
+    /// </summary>
+    private const double SettingOffPatience = 10;
+
     /// <summary>A vehicle that moved less than this in a step, in metres, is standing still.</summary>
     private const double StandstillDistance = 1e-3;
 
@@ -262,7 +268,8 @@ public sealed partial class AgentTechnique : ISimulationTechnique
                 GoRound(roads, agent);
             }
 
-            if (agent.WaitingSeconds >= Options.GiveUpAfterSeconds
+            // One that isn't on the road yet is waiting its turn, not jammed: leaving would free nothing.
+            if (agent.WaitingSeconds >= Options.GiveUpAfterSeconds * (agent.IsOffRoad ? SettingOffPatience : 1)
                 && (worst is null || agent.WaitingSeconds > worst.WaitingSeconds
                     || (agent.WaitingSeconds == worst.WaitingSeconds && agent.Id.Value < worst.Id.Value)))
             {
@@ -283,7 +290,7 @@ public sealed partial class AgentTechnique : ISimulationTechnique
     }
 
     /// <summary>Takes another way from the end of the current segment that leaves out the next one, if there is one.</summary>
-    private static void GoRound(RoadNetwork roads, Agent agent)
+    private void GoRound(RoadNetwork roads, Agent agent)
     {
         Route route = agent.Route!;
         if (agent.RouteCutShort || agent.Holds.Count > 0 || agent.StepIndex + 1 >= route.Steps.Count)
@@ -294,11 +301,19 @@ public sealed partial class AgentTechnique : ISimulationTechnique
         RouteStep now = route.Steps[agent.StepIndex];
         SegmentId next = route.Steps[agent.StepIndex + 1].Segment;
         RouteCost cost = agent.Speed > 0 ? RouteCost.TravelTime(agent.Speed) : RouteCost.Length;
-        if (Router.FindRoute(roads, now.To, route.End, cost, next) is { } onward)
+
+        // It can't count on changing lanes where it stands. So the first time it only goes a way it can turn into
+        // from its lane, and after that any way (decision 0043).
+        if (Router.FindRoute(roads, now.To, route.End, cost, next) is { } onward
+            && (agent.WaitingSeconds >= 2 * Options.RerouteAfterSeconds || TurnsFromLane(roads, agent, now, onward)))
         {
             FollowFrom(roads, agent, now, onward);
         }
     }
+
+    private static bool TurnsFromLane(RoadNetwork roads, Agent agent, RouteStep now, Route onward) =>
+        onward.Steps.Count == 0 || Junction.At(roads, now.To) is not { } junction
+        || junction.InLanes(MovementAt([now, onward.Steps[0]], 0)).Contains(agent.Lane);
 
     /// <summary>Gives the agent the route that finishes its current step and then goes <paramref name="onward"/>.</summary>
     private static void FollowFrom(RoadNetwork roads, Agent agent, RouteStep now, Route? onward)
