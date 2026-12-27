@@ -88,7 +88,7 @@ public class AgentAnimatorTests() : InterpreterTest(50, 40, (_, _) => Task.Compl
         foreach (SimulationSnapshot snapshot in snapshots)
         {
             AgentSnapshot agent = snapshot.Agents.Single(a => a.Id == 1);
-            if (agent.State == AgentSnapshotState.Travelling && agent.CurrentSpeed > 1 && agent.Position.X is < 260 or > 290)
+            if (agent.State == AgentSnapshotState.Travelling && agent.CurrentSpeed > 1 && agent.Position.X is < 250 or (> 295 and < 430))
             {
                 AgentPose pose = drawn[1].MinBy(d => Math.Abs(d.Time - snapshot.Tick))!.Pose;
                 Assert.Equal(agent.Position.X, pose.Front.X, 0.5);
@@ -124,6 +124,83 @@ public class AgentAnimatorTests() : InterpreterTest(50, 40, (_, _) => Task.Compl
             double length = Distance(pose.Front, pose.Back);
             return PolylinePath.Lerp(pose.Front, pose.Back, 2.25 / length);
         }
+    }
+
+    // Three set off from a dead end at once, wait at a junction for each other and arrive at another dead end.
+    private async Task<List<SimulationSnapshot>> RunQueueAsync()
+    {
+        await RunAllAsync(
+            "road 20,200 300,200", "road 150,100 150,300",
+            "agent vehicle 20,200", "send a1 300,200", "agent vehicle 20,200", "send a2 300,200",
+            "agent vehicle 20,200", "send a3 150,300", "agent vehicle 150,100", "send a4 150,300");
+        _publisher.Published.Clear();
+        await _interpreter.PublishAsync();
+        await RunAllAsync("run 60 1");
+        return _publisher.Published;
+    }
+
+    [Fact]
+    public async Task Every_vehicle_is_drawn_in_every_frame_without_overlapping()
+    {
+        Dictionary<int, List<Drawn>> drawn = Play(await RunQueueAsync());
+
+        Assert.Equal(4, drawn.Count);
+        Assert.All(drawn.Values, frames => Assert.Equal((int)(62 * Fps), frames.Count));
+        foreach (var moment in drawn.Values.SelectMany(frames => frames).GroupBy(d => d.Frame))
+        {
+            AgentPose[] cars = [.. moment.Select(d => d.Pose)];
+            for (int i = 0; i < cars.Length; i++)
+            {
+                for (int j = i + 1; j < cars.Length; j++)
+                {
+                    double gap = Distance(cars[i].Front, cars[j].Front);
+                    Assert.True(gap > 1.8, $"a{cars[i].Id} and a{cars[j].Id} are {gap:F2} m apart in frame {moment.Key}");
+                }
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Arriving_vehicles_brake_to_a_stop_instead_of_stopping_dead_or_rushing_on(bool queue)
+    {
+        List<SimulationSnapshot> snapshots = queue ? await RunQueueAsync() : await RunCrossroadsAsync();
+        Dictionary<int, List<Drawn>> drawn = Play(snapshots);
+
+        foreach ((int id, List<Drawn> frames) in drawn)
+        {
+            // From a little before it arrives: earlier, a light changing can stop it dead in the simulation.
+            long arrives = snapshots.First(s => s.Agents.Single(a => a.Id == id).State == AgentSnapshotState.Arrived).Tick;
+            // Speeds over a third of a second.
+            var speeds = new List<double>();
+            for (int i = 10; i < frames.Count; i += 10)
+            {
+                speeds.Add(Distance(frames[i - 10].Pose.Front, frames[i].Pose.Front) * Fps / 10);
+            }
+
+            for (int i = 1; i < speeds.Count; i++)
+            {
+                if (frames[i * 10].Time < arrives - 2)
+                {
+                    continue;
+                }
+
+                Assert.True(speeds[i] < 17, $"a{id} is drawn at {speeds[i]:F1} m/s");
+                Assert.True(speeds[i - 1] - speeds[i] < 4.5, $"a{id} slows from {speeds[i - 1]:F1} to {speeds[i]:F1} m/s in a third of a second");
+            }
+        }
+    }
+
+    [Fact]
+    public async Task A_turn_is_drawn_from_where_it_starts()
+    {
+        List<SimulationSnapshot> snapshots = await RunCrossroadsAsync();
+        Dictionary<int, List<Drawn>> drawn = Play(snapshots);
+
+        // a3 turns right, south, at (270, 200). It never strays past the lane it turns into or goes back to it.
+        Assert.Contains(snapshots.SelectMany(s => s.Agents), a => a.Id == 3 && a.OnRoad is { Next: not null });
+        Assert.All(drawn[3], d => Assert.True(d.Pose.Front.X < 270 - AgentAnimator.LaneOffset + 0.3, $"at x {d.Pose.Front.X:F2}"));
     }
 
     [Fact]

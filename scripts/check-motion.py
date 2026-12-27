@@ -135,8 +135,16 @@ def main():
             within = sum(1 for e in errors if e[0] < 0.5)
             line += (f"; tick speed within 0.5 m/s of data for {within}/{len(errors)} ticks, "
                      f"worst {off[0][2]:.2f} drawn vs {off[0][3]:.2f} at t={off[0][1]:g}")
+        # A vehicle is drawn in every frame from the first snapshot it is in to the last.
+        if kind == "Vehicle":
+            line += f", frames missing {rows[-1][0] - rows[0][0] + 1 - len(rows)}"
         if parking:
-            line += f"; rolling to park at up to {parking:.1f} m/s"
+            # The speed over 0.3 s windows while it isn't travelling, and how fast that drops.
+            speeds = [math.hypot(b[2] - a[2], b[3] - a[3]) / (b[1] - a[1])
+                      for a, b in zip(rows, rows[9:]) if b[1] > a[1]
+                      and (s := data[i].get(math.ceil(a[1] / tick - 1e-6) * tick)) and s["State"] != 1]
+            braking = max((a - b) / 0.3 / speed_up for a, b in zip(speeds, speeds[9:])) if len(speeds) > 9 else 0
+            line += f"; rolling to park at up to {parking:.1f} m/s, braking at up to {braking:.1f} m/s2"
         print(line)
         if jumps:
             print("      jumps (frame, metres):", jumps[:6])

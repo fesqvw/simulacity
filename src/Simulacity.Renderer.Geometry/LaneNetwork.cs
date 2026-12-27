@@ -73,6 +73,13 @@ public sealed class LaneNetwork
 
     public Position NodePosition(int node) => _nodes.TryGetValue(node, out Position position) ? position : default;
 
+    /// <summary>
+    /// The height something stands at beside the road near a node: on the ground there, or level with the
+    /// node if the road is up on a bridge or down in a tunnel.
+    /// </summary>
+    public double VergeHeight(Position node, double x, double y) =>
+        (Math.Abs(node.Z - _terrain.HeightAt(node.X, node.Y)) < 0.5 ? _terrain.HeightAt(x, y) : node.Z) + SurfaceLift;
+
     /// <summary>The node at a place in plan, if any.</summary>
     public int? NodeAt(Position position)
     {

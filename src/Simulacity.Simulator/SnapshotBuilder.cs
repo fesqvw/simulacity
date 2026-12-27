@@ -59,12 +59,20 @@ public static class SnapshotBuilder
             CurrentSpeed = agent.State == AgentState.Travelling ? agent.CurrentSpeed : 0,
             IsBlocked = agent.State == AgentState.Travelling && agent.IsBlocked,
             OnRoad = agent.State == AgentState.Travelling && agent.Route is { } route && agent.StepIndex < route.Steps.Count
-                ? ToLocation(route.Steps[agent.StepIndex], agent.DistanceOnStep)
+                ? ToLocation(route, agent.StepIndex, agent.DistanceOnStep)
                 : null,
         };
 
-    private static RoadLocationSnapshot ToLocation(RouteStep step, double distance) =>
-        new(step.Segment.Value, step.Forward, Math.Min(distance, step.Length));
+    private static RoadLocationSnapshot ToLocation(Route route, int index, double distance)
+    {
+        RouteStep step = route.Steps[index];
+        bool last = index + 1 >= route.Steps.Count;
+        return new RoadLocationSnapshot(step.Segment.Value, step.Forward, Math.Min(distance, step.Length))
+        {
+            Next = last ? null : new RoadLegSnapshot(route.Steps[index + 1].Segment.Value, route.Steps[index + 1].Forward),
+            IsLast = last,
+        };
+    }
 
     private static BuildingSnapshot ToBuilding(Building building) =>
         new(

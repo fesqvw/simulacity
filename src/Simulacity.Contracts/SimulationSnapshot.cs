@@ -242,4 +242,22 @@ public sealed record AgentSnapshot(int Id, AgentSnapshotKind Kind, Position Posi
 /// How far along the segment it is, in metres, measured in 3D along <see cref="RoadSegmentSnapshot.Points"/>
 /// from the end it entered at: the start node if <paramref name="Forward"/>, else the end node.
 /// </param>
-public sealed record RoadLocationSnapshot(int Segment, bool Forward, double Distance);
+public sealed record RoadLocationSnapshot(int Segment, bool Forward, double Distance)
+{
+    /// <summary>
+    /// The segment its route takes after this one, so a renderer can draw a turn from where it starts. Null
+    /// on the last segment of the route, or if the sender predates it.
+    /// </summary>
+    public RoadLegSnapshot? Next { get; init; }
+
+    /// <summary>
+    /// Whether the route ends at the far end of this segment, so a renderer can show it slowing to stop there.
+    /// False if the sender predates it.
+    /// </summary>
+    public bool IsLast { get; init; }
+}
+
+/// <summary>A road segment and which way along it.</summary>
+/// <param name="Segment">The ID of the road segment.</param>
+/// <param name="Forward">Whether it is travelled from the segment's start node to its end node.</param>
+public sealed record RoadLegSnapshot(int Segment, bool Forward);
