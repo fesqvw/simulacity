@@ -103,6 +103,8 @@ Residents can commute: `commuters on` sends the residents of the homes to jobs i
 
 The terrain can be shaped with `height` (one corner, or a rectangle of corners) and `hill`. `load <file>` runs a map script (`#` starts a comment at the start of a line or after a space), `new <width> <height>` starts an empty map of up to a million cells ([decision 0027](docs/decisions/0027-input-and-snapshot-limits.md)), and `help` lists every command.
 
+`maps/city.txt` is a larger example: a small city with twelve sets of traffic lights and commuters crossing a river. Load it with `dotnet run --project src/Simulacity.Simulator -- --map maps/city.txt`.
+
 ## The 3D renderer
 
 A second renderer draws the same simulation in 3D with [Godot](https://godotengine.org) ([decision 0033](docs/decisions/0033-godot-renderer.md)). It needs the Godot 4.8 .NET editor. Run it beside the simulator, in either order:

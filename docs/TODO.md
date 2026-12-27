@@ -51,6 +51,9 @@
 - [x] Stop small rings and close signalled junctions jamming ([0034](decisions/0034-close-junctions-and-rings.md))
 - [ ] Roundabout priority and shared signal phases for junction clusters (0034)
 - [ ] Find the hard stops on very tight grids, about once in 600,000 moves (0032, 0034)
+- [x] A larger example map with many signalled junctions (`maps/city.txt`)
+- [ ] Commuters appear at the nearest junction, not outside their home
+- [ ] Speed limits above 50 km/h have no effect on vehicles
 - [ ] Any number of lanes per direction, with buildings kept clear of the road's width
 - [ ] Turn lanes and lane preselection
 - [ ] Signal turn phases, offsets and a `greenwave` command
