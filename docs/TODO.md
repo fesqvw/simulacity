@@ -62,8 +62,8 @@
 - [x] Stop vehicles at the stop line of wide junctions ([0040](decisions/0040-stop-lines-at-wide-junctions.md))
 - [ ] Short blocks (about 60 m or less) between wide junctions still stop vehicles inside the drawn junction
 - [ ] More give-ups and wrong-lane turns since 0040 on jammed multi-lane grids
-- [ ] A left-turn pocket makes traffic worse: lanes keep their number from the centre line across two-road nodes, so through traffic enters the pocket (0037, 0039)
-- [ ] `turnlanes` only takes segment numbers, which change when roads are added
+- [x] Through traffic carries straight on past a left-turn pocket, and `turnlanes` takes a road by position ([0041](decisions/0041-through-lanes-carry-straight-on.md))
+- [ ] The city map's protected left (`left=8`) costs about 50 s a trip; try shorter or shared-phase lefts
 - [x] Signal turn phases, offsets and a `greenwave` command ([0038](decisions/0038-signal-phases-and-offsets.md))
 - [ ] Better junction throughput (0031)
 - [x] Smoother driving: acceleration and braking, and a speed-dependent following gap, so throughput is realistic (0021, [0032](decisions/0032-acceleration-braking-and-headway.md))
