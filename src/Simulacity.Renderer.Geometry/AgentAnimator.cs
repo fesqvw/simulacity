@@ -20,10 +20,10 @@ public readonly record struct AgentPose(int Id, AgentSnapshotKind Kind, Position
 /// The simulation's position of an agent is drawn as a vehicle's front bumper, so that a vehicle held at a
 /// junction (4 m before the node) stands clear of the crossing road. Vehicles drive in the right-hand lane and
 /// their rear follows the front as a trailer would. Vehicles that aren't on the road (idle, arrived or waiting
-/// to pull out) are parked on the verge, as the simulation lets others drive through them. Arrived ones pull
-/// over just past their destination, so they never have to back into their spot. Every vehicle is drawn: one
-/// that sets off drives out of its spot and catches up with the simulation, and one on the last segment of
-/// its route brakes before the end of it (see <see cref="AgentDrive"/>).
+/// to pull out) are parked on the verge, as the simulation lets others drive through them. Every vehicle is
+/// drawn: one that sets off drives out of its spot and catches up with the simulation, and one that arrives
+/// is drawn where the simulation has it, braking, to the end of its route, and from there pulls over into a
+/// spot just past its destination, so it never has to back in (see <see cref="AgentDrive"/>).
 /// </remarks>
 public sealed class AgentAnimator
 {
@@ -36,6 +36,7 @@ public sealed class AgentAnimator
     private const double ParkedOffset = 4.2;
     private const double ParkedPersonOffset = 3.9;
     private const double ParkedAlong = 8.5;
+    private const double DeadEndAlong = 6; // Room to move over and stop where the road ends.
     private const double ParkedSpacing = 9;
     private const double MaxCorrection = 8;
     private const double SubstepMetres = 0.4;
@@ -317,10 +318,10 @@ public sealed class AgentAnimator
 
         // Arrived ones carry on past the node; ones that have yet to set off stand short of it, on their road.
         double step = person ? slot % 6 * 0.8 : slot % 4 * ParkedSpacing;
-        // A junction's crossing road has to be cleared; where a road ends, an arrived vehicle stops at the node.
+        // A junction's crossing road has to be cleared; where a road ends, there is only room to stop.
         bool crossing = node >= 0 && network.Leaving(node).Count > 1;
         double along = agent.State == AgentSnapshotState.Arrived
-            ? (person ? 4.5 : crossing ? ParkedAlong : 0) + step
+            ? (person ? 4.5 : crossing ? ParkedAlong : DeadEndAlong) + step
             : -((person ? 4.5 : ParkedAlong) + step);
         double right = person ? ParkedPersonOffset + (slot / 6 * 0.7) : ParkedOffset + (slot / 4 * 2.3);
         double x = origin.X + (facing.X * along) + (facing.Y * right), y = origin.Y + (facing.Y * along) - (facing.X * right);
@@ -377,9 +378,13 @@ public sealed class AgentAnimator
             {
                 IReadOnlyList<Leg> legs = actor.Previous is { } previous && _network.Contains(previous) ? [previous, leg] : [leg];
                 double start = _network.DistanceAlong(legs, place.Distance);
-                if (actor.Kind == AgentSnapshotKind.Vehicle && last.OnRoad is { IsLast: true })
+                // One that was removed just short of its last road would have got to the end of that.
+                bool turning = place.Next is { } n && WithNext([leg], n).Count > 1
+                    && _network.Length(leg) - place.Distance + _network.Length(n) <= (last.CurrentSpeed * seconds) + 1;
+                if (actor.Kind == AgentSnapshotKind.Vehicle && (last.OnRoad is { IsLast: true } || turning))
                 {
-                    PullOver(actor, legs, start, _network.To(leg), last, last.CurrentSpeed, from.Time);
+                    legs = turning ? [.. legs, place.Next!.Value] : legs;
+                    PullOver(actor, legs, start, _network.To(legs[^1]), last, last.CurrentSpeed, from.Time);
                     actor.Drive!.RemoveAfter = true;
                     continue;
                 }
@@ -399,11 +404,8 @@ public sealed class AgentAnimator
         LaneNetwork network = _network!;
         if (drive.Stop is not null)
         {
-            // Still on its way in, as long as nothing holds the simulation's vehicle up; or there already.
-            bool closing = after.Leg is { } on && next.OnRoad is { IsLast: true } && network.To(on) == drive.Node
-                && !next.IsBlocked && next.CurrentSpeed > last.CurrentSpeed - 1;
-            bool there = after.Leg is null && after.Node == drive.Node && next.State != AgentSnapshotState.Travelling;
-            if (closing || there)
+            // On its way into its spot, unless it has set off again.
+            if (after.Leg is null && after.Node == drive.Node && next.State != AgentSnapshotState.Travelling)
             {
                 return true;
             }
@@ -437,10 +439,6 @@ public sealed class AgentAnimator
             drive.Extend(legs, new LaneTrack(network, WithNext(legs, after.Next), Offset(actor.Kind)));
             drive.Target = (drive.Target.To, drive.FromTrack(target), from.Time, to.Time);
             drive.Simulated = (goal, after.Distance);
-            if (drive.OnLane && next.OnRoad is { IsLast: true } && ShouldStop(drive.ToTrack(drive.Distance), legs, next, after, drive.Speed))
-            {
-                PullOver(actor, legs, drive.ToTrack(drive.Distance), network.To(goal), next, drive.Speed, from.Time);
-            }
 
             return true;
         }
@@ -455,18 +453,7 @@ public sealed class AgentAnimator
         return false;
     }
 
-    // Whether what is left to the parking spot is short enough that braking has to begin now.
-    private bool ShouldStop(double along, IReadOnlyList<Leg> legs, AgentSnapshot agent, Place place, double speed)
-    {
-        LaneNetwork network = _network!;
-        int node = network.To(legs[^1]);
-        double past = network.Leaving(node).Count > 1 ? ParkedAlong : 0;
-        double left = network.DistanceAlong(legs, network.Length(legs[^1])) + past - along;
-        double remaining = network.Length(place.Leg!.Value) - place.Distance + past;
-        return !agent.IsBlocked && speed > 2 && remaining < speed * speed / 7 && left > 0;
-    }
-
-    // Brakes along the legs to the node at their end, and into a parking spot there.
+    // Drives along the legs to the node at their end, and on into a parking spot there.
     private void PullOver(Actor actor, IReadOnlyList<Leg> legs, double along, int node, AgentSnapshot agent, double speed, double time)
     {
         LaneNetwork network = _network!;
@@ -511,7 +498,7 @@ public sealed class AgentAnimator
         }
         else if (before.Leg is { } leaving)
         {
-            // Stopping: brake up to where it parks, then pull over.
+            // Stopping: drive to the end of the route, then pull over.
             if (network.RouteToNode(leaving, before.Distance, after.Node, reach) is not { } route)
             {
                 return false;
@@ -556,14 +543,6 @@ public sealed class AgentAnimator
             // A person just walks over to where they will stand.
             end = Math.Max(start, network.DistanceAlong(legs, network.Length(legs[^1])) + after.Distance);
         }
-        else if (actor.Kind == AgentSnapshotKind.Vehicle && next.OnRoad is { IsLast: true }
-            && next.CurrentSpeed > last.CurrentSpeed - 0.2
-            && ShouldStop(start, legs, next, after, last.CurrentSpeed))
-        {
-            PullOver(actor, legs, start, network.To(legs[^1]), next, last.CurrentSpeed, from.Time);
-            return true;
-        }
-
         // A person who has stopped walks the last part further from the road, where they will stand.
         var track = after.Leg is null
             ? new LaneTrack(network, legs, ParkedPersonOffset)

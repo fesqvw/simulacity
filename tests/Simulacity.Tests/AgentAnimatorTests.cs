@@ -1,10 +1,11 @@
 using Simulacity.Contracts;
+using Simulacity.Core.Agents;
 using Simulacity.Renderer.Geometry;
 
 namespace Simulacity.Tests;
 
 /// <summary>Moving agents between snapshots in the 3D renderer, fed by the real simulation.</summary>
-public class AgentAnimatorTests() : InterpreterTest(50, 40, (_, _) => Task.CompletedTask)
+public class AgentAnimatorTests() : InterpreterTest(50, 40, (_, _) => Task.CompletedTask, new AgentTechnique(new AgentOptions()))
 {
     private const double Fps = 30;
 
@@ -163,32 +164,41 @@ public class AgentAnimatorTests() : InterpreterTest(50, 40, (_, _) => Task.Compl
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Arriving_vehicles_brake_to_a_stop_instead_of_stopping_dead_or_rushing_on(bool queue)
+    public async Task Arriving_vehicles_follow_the_simulation_to_the_end_and_roll_into_their_spot(bool queue)
     {
         List<SimulationSnapshot> snapshots = queue ? await RunQueueAsync() : await RunCrossroadsAsync();
         Dictionary<int, List<Drawn>> drawn = Play(snapshots);
 
         foreach ((int id, List<Drawn> frames) in drawn)
         {
-            // From a little before it arrives: earlier, a light changing can stop it dead in the simulation.
-            long arrives = snapshots.First(s => s.Agents.Single(a => a.Id == id).State == AgentSnapshotState.Arrived).Tick;
-            // Speeds over a third of a second.
+            AgentSnapshot[] states = [.. snapshots.Select(s => s.Agents.Single(a => a.Id == id))];
+            int arrival = Array.FindIndex(states, a => a.State == AgentSnapshotState.Arrived);
+            Assert.True(arrival > 4);
+            long arrives = snapshots[arrival].Tick;
+            Position end = states[arrival].Position;
+
+            // Braking for the end of the route is the simulation's: the front is where it has it, plus its lane.
+            for (int i = arrival - 4; i < arrival; i++)
+            {
+                Position front = frames.MinBy(d => Math.Abs(d.Time - snapshots[i].Tick))!.Pose.Front;
+                Assert.InRange(Distance(front, states[i].Position), 0, AgentAnimator.LaneOffset + 1);
+                double ahead = ((front.X - states[i].Position.X) * Math.Cos(states[i].Heading))
+                    + ((front.Y - states[i].Position.Y) * Math.Sin(states[i].Heading));
+                Assert.InRange(ahead, -1, 1);
+            }
+
+            // Then, at no more than the speed it turns off at, gently to a stand past the node.
             var speeds = new List<double>();
-            for (int i = 10; i < frames.Count; i += 10)
+            Position[] after = [.. frames.Where(d => d.Time >= arrives).Select(d => d.Pose.Front)];
+            for (int i = 10; i < after.Length; i += 10)
             {
-                speeds.Add(Distance(frames[i - 10].Pose.Front, frames[i].Pose.Front) * Fps / 10);
+                speeds.Add(Distance(after[i - 10], after[i]) * Fps / 10);
             }
 
-            for (int i = 1; i < speeds.Count; i++)
-            {
-                if (frames[i * 10].Time < arrives - 2)
-                {
-                    continue;
-                }
-
-                Assert.True(speeds[i] < 17, $"a{id} is drawn at {speeds[i]:F1} m/s");
-                Assert.True(speeds[i - 1] - speeds[i] < 4.5, $"a{id} slows from {speeds[i - 1]:F1} to {speeds[i]:F1} m/s in a third of a second");
-            }
+            Assert.All(speeds, speed => Assert.InRange(speed, 0, 4.5));
+            Assert.All(speeds.Zip(speeds.Skip(1)), pair => Assert.True(pair.First - pair.Second < 1.3, $"a{id} stops dead from {pair.First:F1} m/s"));
+            Assert.Equal(0, speeds[^1], 0.01);
+            Assert.InRange(Distance(after[^1], end), 5, 40);
         }
     }
 
