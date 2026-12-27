@@ -1,13 +1,13 @@
 namespace Simulacity.Core.Roads;
 
-/// <summary>Traffic signals on a junction (decision 0031).</summary>
+/// <summary>Traffic signals on a junction (decisions 0031 and 0038).</summary>
 /// <param name="GreenSeconds">How long each phase is green, in seconds.</param>
 /// <param name="LeftSeconds">
 /// How long left turns get a phase of their own, in seconds: 0 for none, or <see cref="MinLeftSeconds"/> to
-/// <see cref="MaxLeftSeconds"/> (decision 0037). Only stored so far: the lights don't follow it yet.
+/// <see cref="MaxLeftSeconds"/>. It only does anything where opposite arms have a lane only for turning left.
 /// </param>
 /// <param name="OffsetSeconds">
-/// How far the signal's cycle is shifted in time, in seconds, 0 or more (decision 0037). Only stored so far.
+/// How far the signal's cycle is shifted later in time, in seconds, 0 or more.
 /// </param>
 public sealed record TrafficSignal(double GreenSeconds, double LeftSeconds = 0, double OffsetSeconds = 0)
 {

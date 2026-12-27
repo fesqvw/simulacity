@@ -7,6 +7,7 @@ using Simulacity.Core.Buildings;
 using Simulacity.Core.Geometry;
 using Simulacity.Core.Land;
 using Simulacity.Core.Roads;
+using Simulacity.Core.Routing;
 
 namespace Simulacity.Simulator;
 
@@ -41,7 +42,7 @@ public sealed class CommandInterpreter(
     /// <summary>Every command, leaving out the aliases <c>?</c> and <c>exit</c>. Only these are run, and each is in <see cref="HelpText"/>.</summary>
     public static IReadOnlyList<string> CommandNames { get; } =
     [
-        "step", "run", "status", "new", "load", "node", "road", "limit", "lanes", "turnlanes", "signals", "remove", "roads", "building", "remove-building",
+        "step", "run", "status", "new", "load", "node", "road", "limit", "lanes", "turnlanes", "signals", "greenwave", "remove", "roads", "building", "remove-building",
         "buildings", "agent", "remove-agent", "agents", "send", "commuters", "land", "height", "hill", "help", "quit",
     ];
 
@@ -75,8 +76,18 @@ public sealed class CommandInterpreter(
                                        set the turn arrows of the lanes leading to that end of
                                        the segment, leftmost lane first, such as l,t,tr
                                        (l left, t through, r right)
-          signals <node> [<s>|off]     put traffic signals on a junction, green for s seconds
-                                       at a time (default 20, 5 to 45), or take them off
+          signals <node> [<s>|off] [left=<s>] [offset=<s>]
+                                       put traffic signals on a junction, green for s seconds
+                                       at a time (default 20, 5 to 45), or take them off. With
+                                       left=, lanes only for turning left get a stage of their
+                                       own, 3 to 20 s (default 0, none), where the road is one
+                                       of an opposite pair. offset= starts the cycle that late
+          greenwave <node> <node>… [<km/h>]
+                                       time the signals along a corridor so that traffic going
+                                       from the first node on to the others finds them green, at
+                                       that speed (default: what a vehicle does on those roads).
+                                       All get the green and left times of the first node that
+                                       has signals. Write nodes here as n1 or x,y
           remove <segment>             remove a road segment (its nodes stay)
           roads                        list the road nodes and segments, with their speed limits,
                                        lanes and turn arrows
@@ -230,6 +241,7 @@ public sealed class CommandInterpreter(
             "lanes" => SetLanes(arguments),
             "turnlanes" => SetTurnLanes(arguments),
             "signals" => SetSignals(arguments),
+            "greenwave" => GreenWave(arguments),
             "remove" => RemoveRoad(arguments),
             "roads" => Ok(ListRoads()),
             "building" => AddBuilding(arguments),
@@ -832,24 +844,51 @@ public sealed class CommandInterpreter(
 
     private Outcome SetSignals(string[] arguments)
     {
-        string usage = $"Usage: signals <node> [<green seconds>|off], with {Format(TrafficSignal.MinGreenSeconds)} to "
-            + $"{Format(TrafficSignal.MaxGreenSeconds)} seconds of green, such as signals n3 20.";
-        if (arguments.Length is < 1 or > 2)
+        string usage = $"Usage: signals <node> [<green seconds>|off] [left=<seconds>] [offset=<seconds>], with "
+            + $"{Format(TrafficSignal.MinGreenSeconds)} to {Format(TrafficSignal.MaxGreenSeconds)} seconds of green, left 0 or "
+            + $"{Format(TrafficSignal.MinLeftSeconds)} to {Format(TrafficSignal.MaxLeftSeconds)} and an offset of 0 or more, "
+            + "such as signals n3 20 left=8.";
+        if (arguments.Length == 0)
         {
             return Fail(usage);
         }
 
         TrafficSignal? signal = new(TrafficSignal.DefaultGreenSeconds);
-        if (arguments.Length == 2)
+        List<string> options = [.. arguments.Skip(1)];
+        if (options.Count == 1 && options[0].Equals("off", StringComparison.OrdinalIgnoreCase))
         {
-            if (arguments[1].Equals("off", StringComparison.OrdinalIgnoreCase))
+            signal = null;
+            options.Clear();
+        }
+        else if (options.Count > 0 && !options[0].Contains('=', StringComparison.Ordinal))
+        {
+            if (!TryParseNumber(options[0], out double green)
+                || green is not (>= TrafficSignal.MinGreenSeconds and <= TrafficSignal.MaxGreenSeconds))
             {
-                signal = null;
+                return Fail(usage);
             }
-            else if (TryParseNumber(arguments[1], out double green)
-                && green is >= TrafficSignal.MinGreenSeconds and <= TrafficSignal.MaxGreenSeconds)
+
+            signal = new TrafficSignal(green);
+            options.RemoveAt(0);
+        }
+
+        var given = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string option in options)
+        {
+            string[] parts = option.Split('=', 2);
+            if (parts.Length != 2 || !given.Add(parts[0]) || !TryParseNumber(parts[1], out double value) || value < 0)
             {
-                signal = new TrafficSignal(green);
+                return Fail(usage);
+            }
+
+            if (parts[0].Equals("left", StringComparison.OrdinalIgnoreCase)
+                && (value == 0 || value is >= TrafficSignal.MinLeftSeconds and <= TrafficSignal.MaxLeftSeconds))
+            {
+                signal = signal! with { LeftSeconds = value };
+            }
+            else if (parts[0].Equals("offset", StringComparison.OrdinalIgnoreCase))
+            {
+                signal = signal! with { OffsetSeconds = value };
             }
             else
             {
@@ -879,10 +918,128 @@ public sealed class CommandInterpreter(
         }
 
         World.Roads.SetSignal(node, signal);
-        return Ok(
+        var text = new StringBuilder(
             $"Put signals on node {node}: {junction.PhaseCount} {(junction.PhaseCount == 1 ? "phase" : "phases")}, "
-            + $"each green for {Format(signal.GreenSeconds)} s with {Format(TrafficSignal.AllRedSeconds)} s all red between.",
-            changed: true);
+            + $"each green for {Format(signal.GreenSeconds)} s with {Format(TrafficSignal.AllRedSeconds)} s all red between.");
+        if (signal.LeftSeconds > 0)
+        {
+            int stages = junction.LeftStageCount(signal);
+            text.Append(stages == 0
+                ? " No opposite roads here have a lane only for turning left, so there is no left-turn stage."
+                : $" Left turns go first for {Format(signal.LeftSeconds)} s in {stages} {(stages == 1 ? "phase" : "phases")}.");
+        }
+
+        if (signal.OffsetSeconds > 0)
+        {
+            text.Append(CultureInfo.InvariantCulture, $" The cycle is offset by {Format(signal.OffsetSeconds)} s.");
+        }
+
+        return Ok(text.ToString(), changed: true);
+    }
+
+    private Outcome GreenWave(string[] arguments)
+    {
+        const string usage = "Usage: greenwave <node> <node>… [<km/h>], with nodes written as n1 or x,y, such as greenwave n1 n2 n3 50.";
+
+        // Nodes need their letter here, so that a bare number at the end can only be the speed.
+        static bool NamesNode(string word) => word.StartsWith('n') || word.StartsWith('N') || word.Contains(',', StringComparison.Ordinal);
+
+        string[] names = arguments;
+        double? speed = null;
+        if (names.Length > 0 && !NamesNode(names[^1]))
+        {
+            if (!TryParseSpeedLimit(names[^1], out double given))
+            {
+                return Fail(usage);
+            }
+
+            speed = given;
+            names = names[..^1];
+        }
+
+        if (names.Length < 2 || !names.All(NamesNode))
+        {
+            return Fail(usage);
+        }
+
+        RoadNetwork roads = World.Roads;
+        var nodes = new NodeId[names.Length];
+        var junctions = new Junction[names.Length];
+        for (int k = 0; k < names.Length; k++)
+        {
+            if (FindNode(names[k], out nodes[k]) is { } failure)
+            {
+                return failure;
+            }
+
+            if (Array.IndexOf(nodes, nodes[k], 0, k) >= 0)
+            {
+                return Fail($"Node {nodes[k]} is listed twice.");
+            }
+
+            if (Junction.At(roads, nodes[k]) is not { } junction)
+            {
+                return Fail($"Node {nodes[k]} isn't a junction: signals need at least {Junction.MinArms} roads to meet there.");
+            }
+
+            junctions[k] = junction;
+        }
+
+        TrafficSignal timing = nodes.Select(roads.SignalAt).FirstOrDefault(signal => signal is not null)
+            ?? new TrafficSignal(TrafficSignal.DefaultGreenSeconds);
+        double cycle = junctions[0].CycleSeconds(timing);
+        for (int k = 1; k < nodes.Length; k++)
+        {
+            double other = junctions[k].CycleSeconds(timing);
+            if (Math.Abs(other - cycle) > 1e-9)
+            {
+                return Fail(
+                    $"Node {nodes[k]} would have a cycle of {Format(other)} s and node {nodes[0]} one of {Format(cycle)} s. "
+                    + "A green wave needs junctions with the same number of phases and left-turn stages.");
+            }
+        }
+
+        // The quickest way from each node to the next.
+        var legs = new Route[nodes.Length - 1];
+        for (int k = 0; k < legs.Length; k++)
+        {
+            var cost = RouteCost.TravelTime(speed ?? Agent.DefaultVehicleSpeed);
+            if (Router.FindRoute(roads, nodes[k], nodes[k + 1], cost) is not { } route)
+            {
+                return Fail($"There is no way by road from {nodes[k]} to {nodes[k + 1]}.");
+            }
+
+            legs[k] = route;
+        }
+
+        // The corridor's arm is the one it leaves the first node by, and the one it comes in to each other by.
+        // The first node keeps its offset, and the others are timed from it.
+        var offsets = new double[nodes.Length];
+        offsets[0] = roads.SignalAt(nodes[0])?.OffsetSeconds ?? 0;
+        RouteStep first = legs[0].Steps[0];
+        double start = offsets[0] + junctions[0].GreenStartsAt(new JunctionArm(first.Segment, first.Forward), timing);
+        double travel = 0;
+        for (int k = 1; k < nodes.Length; k++)
+        {
+            RouteStep last = legs[k - 1].Steps[^1];
+            travel += legs[k - 1].TravelSeconds!.Value;
+            double offset = start + travel - junctions[k].GreenStartsAt(new JunctionArm(last.Segment, !last.Forward), timing);
+            offsets[k] = Math.Round(((offset % cycle) + cycle) % cycle) % cycle;
+        }
+
+        bool changed = false;
+        for (int k = 0; k < nodes.Length; k++)
+        {
+            TrafficSignal signal = timing with { OffsetSeconds = offsets[k] };
+            changed |= roads.SignalAt(nodes[k]) != signal;
+            roads.SetSignal(nodes[k], signal);
+        }
+
+        string at = speed is { } wave ? $"at {FormatLimit(wave)}" : "at vehicles' own speed";
+        return Ok(
+            $"Green wave {at}, cycle {Format(cycle)} s: "
+            + string.Join(", ", nodes.Select((node, k) => $"{node} offset {Format(offsets[k])} s")) + ".",
+            changed);
     }
 
     /// <summary>Parses a speed limit in km/h into metres per second.</summary>
@@ -912,7 +1069,7 @@ public sealed class CommandInterpreter(
         text.Append(CultureInfo.InvariantCulture, $"Nodes ({roads.Nodes.Count}):");
         foreach (RoadNode node in roads.Nodes.OrderBy(node => node.Id.Value))
         {
-            string signals = roads.SignalAt(node.Id) is { } signal ? $", signals ({Format(signal.GreenSeconds)} s green)" : string.Empty;
+            string signals = roads.SignalAt(node.Id) is { } signal ? DescribeSignal(node.Id, signal) : string.Empty;
             text.AppendLine().Append(CultureInfo.InvariantCulture, $"  {node.Id} at {FormatPoint(node.Position)}{signals}");
         }
 
@@ -926,6 +1083,14 @@ public sealed class CommandInterpreter(
         }
 
         return text.ToString();
+    }
+
+    private string DescribeSignal(NodeId node, TrafficSignal signal)
+    {
+        string left = signal.LeftSeconds > 0 ? $", {Format(signal.LeftSeconds)} s left" : string.Empty;
+        string offset = signal.OffsetSeconds > 0 ? $", offset {Format(signal.OffsetSeconds)} s" : string.Empty;
+        string cycle = Junction.At(World.Roads, node) is { } junction ? $", cycle {Format(junction.CycleSeconds(signal))} s" : string.Empty;
+        return $", signals ({Format(signal.GreenSeconds)} s green{left}{offset}){cycle}";
     }
 
     private Outcome AddBuilding(string[] arguments)

@@ -13,7 +13,11 @@ public readonly record struct JunctionArm(SegmentId Segment, bool AtStart);
 /// A way through a junction: in by one arm and out by another. <see langword="null"/> is the node itself,
 /// for a vehicle that sets off there or ends its trip there.
 /// </summary>
-public readonly record struct Movement(JunctionArm? In, JunctionArm? Out);
+/// <param name="In">The arm come in by.</param>
+/// <param name="Out">The arm left by.</param>
+/// <param name="InLane">The lane of the arm come in by, 0 being the leftmost.</param>
+/// <param name="OutLane">The lane of the arm left by, 0 being the leftmost.</param>
+public readonly record struct Movement(JunctionArm? In, JunctionArm? Out, int InLane = 0, int OutLane = 0);
 
 /// <summary>
 /// The layout of a node where three or more road ends meet (decision 0031): which movements through it
@@ -43,6 +47,10 @@ public sealed class Junction
 
     // Arms that are a short link to another signalled junction: they are never red (decision 0034).
     private readonly List<JunctionArm> _links;
+
+    // Worked out when first asked for: only signals with a left-turn stage need them.
+    private readonly Dictionary<JunctionArm, IReadOnlyList<TurnArrows>> _arrows = [];
+    private bool[]? _leftPhases;
 
     private Junction(
         List<(JunctionArm Arm, double Bearing, double Speed)> arms,
@@ -219,36 +227,71 @@ public sealed class Junction
     }
 
     /// <summary>
-    /// Whether two vehicles making these movements could collide. Movements from the same arm don't: those
-    /// vehicles follow one another. Otherwise they do if their paths cross or end on the same arm. A U-turn,
-    /// and a movement that starts or ends at the node, crosses everything from another arm. Only vehicles
-    /// setting off from the node don't get in each other's way.
+    /// Whether two vehicles making these movements could collide. Movements from the same lane of the same arm
+    /// don't: those vehicles follow one another. Otherwise they do if their paths cross or end in the same lane.
+    /// A U-turn, and a movement that starts or ends at the node, conflicts with everything from another arm. Only
+    /// vehicles setting off from the node don't get in each other's way (decisions 0031 and 0038).
     /// </summary>
     public bool Conflicts(Movement a, Movement b)
     {
-        if (a.In == b.In)
+        if (a.In == b.In && (a.In is null || a.InLane == b.InLane))
         {
             return false;
         }
 
-        if (a.In is not { } aIn || a.Out is not { } aOut || b.In is not { } bIn || b.Out is not { } bOut
-            || aIn == aOut || bIn == bOut || aOut == bOut)
+        if (a.In is not { } aIn || a.Out is not { } aOut || b.In is not { } bIn || b.Out is not { } bOut)
+        {
+            return a.In != b.In;
+        }
+
+        if (aIn != bIn && (aIn == aOut || bIn == bOut))
         {
             return true;
         }
 
-        // Keeping to the right, round the node counter-clockwise each arm has first the point where
-        // vehicles leave by it and then the point where they arrive. Two paths cross if their ends alternate.
         int i = IndexOf(aIn), o = IndexOf(aOut), j = IndexOf(bIn), p = IndexOf(bOut);
         if (i < 0 || o < 0 || j < 0 || p < 0)
         {
             return true; // A road that is no longer there: be careful.
         }
 
-        int start = (2 * i) + 1, end = 2 * o;
+        // Keeping to the right, round the node counter-clockwise each arm has first the points where vehicles
+        // leave by it, from the kerb to the centre line, and then those where they arrive, from the centre line
+        // to the kerb. Two paths cross if their ends alternate.
+        int start = InPoint(i, a.InLane), end = OutPoint(o, a.OutLane);
+        int otherStart = InPoint(j, b.InLane), otherEnd = OutPoint(p, b.OutLane);
+        if (end == otherEnd || start == otherStart)
+        {
+            return true;
+        }
+
         int low = Math.Min(start, end), high = Math.Max(start, end);
         bool Between(int point) => point > low && point < high;
-        return Between((2 * j) + 1) != Between(2 * p);
+        return Between(otherStart) != Between(otherEnd);
+    }
+
+    // The number of the first point round the node that belongs to an arm.
+    private int FirstPoint(int arm)
+    {
+        int point = 0;
+        for (int i = 0; i < arm; i++)
+        {
+            point += LanesInto(_arms[i].Arm) + LanesOutOf(_arms[i].Arm);
+        }
+
+        return point;
+    }
+
+    private int OutPoint(int arm, int lane)
+    {
+        int count = LanesOutOf(_arms[arm].Arm);
+        return FirstPoint(arm) + count - 1 - Math.Clamp(lane, 0, count - 1);
+    }
+
+    private int InPoint(int arm, int lane)
+    {
+        JunctionArm id = _arms[arm].Arm;
+        return FirstPoint(arm) + LanesOutOf(id) + Math.Clamp(lane, 0, LanesInto(id) - 1);
     }
 
     /// <summary>
@@ -277,46 +320,163 @@ public sealed class Junction
     }
 
     /// <summary>
-    /// Whether an arm has a green light at a time, under the given signals. The phases take turns, each green
-    /// for <see cref="TrafficSignal.GreenSeconds"/>, then amber, then every arm red for
-    /// <see cref="TrafficSignal.AllRedSeconds"/>. Time 0 is the start of the first phase. An arm that is a road
-    /// shorter than <see cref="TrafficSignal.LinkLength"/> to another signalled junction is always green, so that
-    /// nothing has to wait between the two (decision 0034).
+    /// Whether an arm has a green light for going straight on at a time, under the given signals. The phases take
+    /// turns, each green for <see cref="TrafficSignal.GreenSeconds"/>, then amber, then every arm red for
+    /// <see cref="TrafficSignal.AllRedSeconds"/>. With <see cref="TrafficSignal.LeftSeconds"/>, a phase of two
+    /// opposite arms that have a lane only for turning left has a left-turn stage of that length, with its own
+    /// amber and all red, before it (decision 0038). The first stage begins at
+    /// <see cref="TrafficSignal.OffsetSeconds"/>. An arm that is a road shorter than
+    /// <see cref="TrafficSignal.LinkLength"/> to another signalled junction is always green, so that nothing has
+    /// to wait between the two (decision 0034).
     /// </summary>
     public bool IsGreen(JunctionArm arm, TrafficSignal signal, double seconds)
     {
         ArgumentNullException.ThrowIfNull(signal);
 
-        if (_links.Contains(arm))
-        {
-            return true;
-        }
-
-        double into = IntoPhaseOf(arm, signal, seconds);
-        return into >= 0 && into < signal.GreenSeconds;
+        return _links.Contains(arm) || IsGreenInStage(arm, left: false, signal, seconds);
     }
 
-    /// <summary>Whether an arm has an amber light at a time (see <see cref="IsGreen"/>).</summary>
+    /// <summary>Whether an arm has an amber light for going straight on at a time (see <see cref="IsGreen(JunctionArm, TrafficSignal, double)"/>).</summary>
     public bool IsAmber(JunctionArm arm, TrafficSignal signal, double seconds)
     {
         ArgumentNullException.ThrowIfNull(signal);
 
-        if (_links.Contains(arm))
-        {
-            return false;
-        }
-
-        double into = IntoPhaseOf(arm, signal, seconds);
-        return into >= signal.GreenSeconds && into < signal.GreenSeconds + TrafficSignal.AmberSeconds;
+        return !_links.Contains(arm) && IsAmberInStage(arm, left: false, signal, seconds);
     }
 
     /// <summary>
-    /// Whether one lane of an arm has a green light at a time. So far every lane shows the arm's light.
+    /// Whether one lane of an arm has a green light at a time. Where the arm's phase has a left-turn stage, a lane
+    /// only for turning left is green in that stage and no other. Every other lane shows the light for going
+    /// straight on.
     /// </summary>
-    public bool IsGreen(JunctionArm arm, int lane, TrafficSignal signal, double seconds) => IsGreen(arm, signal, seconds);
+    public bool IsGreen(JunctionArm arm, int lane, TrafficSignal signal, double seconds)
+    {
+        ArgumentNullException.ThrowIfNull(signal);
 
-    /// <summary>Whether one lane of an arm has an amber light at a time. So far every lane shows the arm's light.</summary>
-    public bool IsAmber(JunctionArm arm, int lane, TrafficSignal signal, double seconds) => IsAmber(arm, signal, seconds);
+        return _links.Contains(arm) || IsGreenInStage(arm, UsesLeftStage(arm, lane, signal), signal, seconds);
+    }
+
+    /// <summary>Whether one lane of an arm has an amber light at a time (see <see cref="IsGreen(JunctionArm, int, TrafficSignal, double)"/>).</summary>
+    public bool IsAmber(JunctionArm arm, int lane, TrafficSignal signal, double seconds)
+    {
+        ArgumentNullException.ThrowIfNull(signal);
+
+        return !_links.Contains(arm) && IsAmberInStage(arm, UsesLeftStage(arm, lane, signal), signal, seconds);
+    }
+
+    /// <summary>How many phases have a left-turn stage under the given signals.</summary>
+    public int LeftStageCount(TrafficSignal signal)
+    {
+        ArgumentNullException.ThrowIfNull(signal);
+
+        return signal.LeftSeconds > 0 ? LeftPhases().Count(left => left) : 0;
+    }
+
+    /// <summary>How long the signals take to go through all their stages, in seconds.</summary>
+    public double CycleSeconds(TrafficSignal signal)
+    {
+        ArgumentNullException.ThrowIfNull(signal);
+
+        return (StageSeconds(signal.GreenSeconds) * PhaseCount) + (StageSeconds(signal.LeftSeconds) * LeftStageCount(signal));
+    }
+
+    /// <summary>
+    /// When in the cycle an arm's light for going straight on turns green, in seconds from the start of the
+    /// cycle, leaving the offset out.
+    /// </summary>
+    /// <exception cref="ArgumentException">The arm isn't one of this junction's.</exception>
+    public double GreenStartsAt(JunctionArm arm, TrafficSignal signal)
+    {
+        ArgumentNullException.ThrowIfNull(signal);
+
+        int i = IndexOf(arm);
+        return i >= 0
+            ? StageStart(_phase[i], left: false, signal)
+            : throw new ArgumentException("The arm must be an arm of the junction.", nameof(arm));
+    }
+
+    // A green, and the amber and all red after it.
+    private static double StageSeconds(double green) => green + TrafficSignal.AmberSeconds + TrafficSignal.AllRedSeconds;
+
+    // A phase's left-turn stage comes just before its stage for going straight on.
+    private double StageStart(int phase, bool left, TrafficSignal signal)
+    {
+        int leftBefore = 0;
+        if (signal.LeftSeconds > 0)
+        {
+            bool[] leftPhases = LeftPhases();
+            for (int p = 0; p < (left ? phase : phase + 1); p++)
+            {
+                leftBefore += leftPhases[p] ? 1 : 0;
+            }
+        }
+
+        return (phase * StageSeconds(signal.GreenSeconds)) + (leftBefore * StageSeconds(signal.LeftSeconds));
+    }
+
+    /// <summary>
+    /// How long ago in the cycle the arm's stage began: negative if it has yet to, or if the arm isn't here.
+    /// </summary>
+    private double IntoStage(JunctionArm arm, bool left, TrafficSignal signal, double seconds)
+    {
+        int i = IndexOf(arm);
+        if (i < 0)
+        {
+            return -1;
+        }
+
+        double cycle = CycleSeconds(signal);
+        double position = (seconds - signal.OffsetSeconds) % cycle;
+        if (position < 0)
+        {
+            position += cycle;
+        }
+
+        return position - StageStart(_phase[i], left, signal);
+    }
+
+    private bool IsGreenInStage(JunctionArm arm, bool left, TrafficSignal signal, double seconds)
+    {
+        double into = IntoStage(arm, left, signal, seconds);
+        return into >= 0 && into < (left ? signal.LeftSeconds : signal.GreenSeconds);
+    }
+
+    private bool IsAmberInStage(JunctionArm arm, bool left, TrafficSignal signal, double seconds)
+    {
+        double green = left ? signal.LeftSeconds : signal.GreenSeconds;
+        double into = IntoStage(arm, left, signal, seconds);
+        return into >= green && into < green + TrafficSignal.AmberSeconds;
+    }
+
+    private bool UsesLeftStage(JunctionArm arm, int lane, TrafficSignal signal) =>
+        signal.LeftSeconds > 0 && IndexOf(arm) is var i && i >= 0 && LeftPhases()[_phase[i]]
+            && CachedArrows(arm) is var arrows && lane >= 0 && lane < arrows.Count && arrows[lane] == TurnArrows.Left;
+
+    private IReadOnlyList<TurnArrows> CachedArrows(JunctionArm arm)
+    {
+        if (!_arrows.TryGetValue(arm, out IReadOnlyList<TurnArrows>? arrows))
+        {
+            _arrows[arm] = arrows = ArrowsAt(arm);
+        }
+
+        return arrows;
+    }
+
+    // Which phases are a pair of opposite arms with a lane only for turning left.
+    private bool[] LeftPhases()
+    {
+        if (_leftPhases is null)
+        {
+            _leftPhases = new bool[PhaseCount];
+            for (int phase = 0; phase < PhaseCount; phase++)
+            {
+                JunctionArm[] pair = [.. _arms.Where((_, i) => _phase[i] == phase).Select(arm => arm.Arm)];
+                _leftPhases[phase] = pair.Length == 2 && pair.Any(arm => CachedArrows(arm).Contains(TurnArrows.Left));
+            }
+        }
+
+        return _leftPhases;
+    }
 
     private TurnArrows[] AutomaticArrows(JunctionArm arm, int count)
     {
