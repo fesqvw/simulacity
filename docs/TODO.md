@@ -102,9 +102,10 @@ Notes: [research/godot.md](research/godot.md). Decision: [0033](decisions/0033-g
 - [x] Keep every vehicle drawn, including those waiting to pull out
 - [x] Stop arrived cars rolling on into their parking spots
 - [ ] Draw the queue at a road's dead end somewhere better than behind the road, possibly over water
-- [ ] Tunnels and their portals need proper shapes, and vehicles are hard to see in wide views
+- [x] Tunnels get cuttings and arched portals, and distant vehicles get dots
+- [ ] The drawn portal is deeper than where the data's tunnel begins (about 5 m down, not 1 m)
 - [ ] Follow the simulation's braking in the 3D renderer instead of faking it (0036)
-- [ ] Chunk terrain and building meshes for city-sized maps; tunnel portal cut-outs; lit windows at night
+- [ ] Chunk terrain and building meshes for city-sized maps; lit windows at night
 - [ ] Try it with a real GPU, mouse and keyboard, and on Windows and macOS
 
 ## OpenStreetMap import
