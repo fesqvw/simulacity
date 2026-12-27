@@ -63,7 +63,7 @@
 - [ ] Short blocks (about 60 m or less) between wide junctions still stop vehicles inside the drawn junction
 - [ ] More give-ups and wrong-lane turns since 0040 on jammed multi-lane grids
 - [x] Through traffic carries straight on past a left-turn pocket, and `turnlanes` takes a road by position ([0041](decisions/0041-through-lanes-carry-straight-on.md))
-- [ ] The city map's protected left (`left=8`) costs about 50 s a trip; try shorter or shared-phase lefts
+- [x] Make protected lefts cheap: stages only for those waiting to turn ([0042](decisions/0042-left-turn-stages-on-demand.md))
 - [x] Signal turn phases, offsets and a `greenwave` command ([0038](decisions/0038-signal-phases-and-offsets.md))
 - [ ] Better junction throughput (0031)
 - [x] Smoother driving: acceleration and braking, and a speed-dependent following gap, so throughput is realistic (0021, [0032](decisions/0032-acceleration-braking-and-headway.md))
