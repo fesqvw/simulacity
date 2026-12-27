@@ -28,7 +28,7 @@ public enum AgentState
 }
 
 /// <summary>A junction a vehicle has taken: which way it goes through, and how far it has to go to be clear of it.</summary>
-internal record struct JunctionHold(NodeId Node, Movement Movement, double MetresLeft, int InLane, int OutLane);
+internal record struct JunctionHold(NodeId Node, Movement Movement, double MetresLeft);
 
 /// <summary>
 /// A person or a vehicle moving through the road network (decision 0017). The agent's own state

@@ -173,9 +173,9 @@ public sealed partial class AgentTechnique
             var movement = new Movement(InBy(steps[i - 1]), OutBy(step));
             foreach (JunctionHold hold in agent.Holds)
             {
-                if (hold.Node == step.From && hold.Movement == movement)
+                if (hold.Node == step.From && hold.Movement.In == movement.In && hold.Movement.Out == movement.Out)
                 {
-                    return Math.Min(hold.OutLane, count - 1);
+                    return Math.Min(hold.Movement.OutLane, count - 1);
                 }
             }
 

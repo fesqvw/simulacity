@@ -18,11 +18,6 @@ public sealed partial class AgentTechnique
     /// <summary>One lane of a way, 0 being the leftmost (decision 0037).</summary>
     private readonly record struct LaneKey(WayKey Way, int Lane);
 
-    /// <summary>
-    /// A way through a junction with the lanes used: the one come in by, and the one of the road left by. 0 where
-    /// there is none.
-    /// </summary>
-    private readonly record struct Path(Movement Movement, int InLane, int OutLane);
 
     /// <summary>
     /// The speed at which a vehicle closes up on the one ahead whatever the headway, in metres per second, so
@@ -40,14 +35,10 @@ public sealed partial class AgentTechnique
     /// <summary>A junction on a vehicle's way that it has yet to take.</summary>
     /// <param name="Node">The junction's node.</param>
     /// <param name="Distance">How far along the route the node is from where the vehicle started the step, in metres.</param>
-    /// <param name="Movement">Which way the vehicle goes through it.</param>
+    /// <param name="Movement">Which way the vehicle goes through it, and in which lanes.</param>
     /// <param name="Junction">Its layout.</param>
     /// <param name="Red">Whether the vehicle's arm has a red light.</param>
-    /// <param name="Path">The movement with the lanes the vehicle takes through it.</param>
-    private readonly record struct Gate(NodeId Node, double Distance, Path Path, Junction Junction, bool Red)
-    {
-        public Movement Movement => Path.Movement;
-    }
+    private readonly record struct Gate(NodeId Node, double Distance, Movement Movement, Junction Junction, bool Red);
 
     private static JunctionArm InBy(RouteStep step) => new(step.Segment, AtStart: !step.Forward);
 
@@ -169,10 +160,10 @@ public sealed partial class AgentTechnique
         // For each junction, the movements that are in it: held at the start of the step, taken during it, or
         // claimed by one that has waited too long. Nothing is taken out until the next step, so two that cross
         // never pass in the same step.
-        private readonly Dictionary<NodeId, List<(Path Path, Agent Agent)>> _taken = [];
+        private readonly Dictionary<NodeId, List<(Movement Movement, Agent Agent)>> _taken = [];
 
         // For each junction, those that could reach it this step, in the order they get it.
-        private readonly Dictionary<NodeId, List<(Rank Rank, Path Path, Vehicle Vehicle)>> _wanting = [];
+        private readonly Dictionary<NodeId, List<(Rank Rank, Movement Movement, Vehicle Vehicle)>> _wanting = [];
 
         // For each lane that starts where there is no junction, the vehicles that could be within the spacing of
         // entering it during this step, with how far each had to go to its start, nearest first (ties by ID).
@@ -181,9 +172,6 @@ public sealed partial class AgentTechnique
 
         // For each lane that starts at a junction, the vehicles that may have to stop behind one turning into it.
         private readonly Dictionary<LaneKey, List<Vehicle>> _merging = [];
-
-        // For each junction asked about, its arms counter-clockwise.
-        private readonly Dictionary<NodeId, List<JunctionArm>> _arms = [];
 
         // Lanes with a vehicle that has just come to their very start, too fast to stop there.
         private readonly HashSet<LaneKey> _justEntered = [];
@@ -273,46 +261,10 @@ public sealed partial class AgentTechnique
         }
 
         /// <summary>The movement through the node at the end of a step, with the lanes used.</summary>
-        private Path PathAt(Agent agent, int i)
+        private Movement MovementAt(Agent agent, int i)
         {
-            IReadOnlyList<RouteStep> steps = agent.Route!.Steps;
-            return new(MovementAt(steps, i), LaneOn(agent, i), i + 1 < steps.Count ? LaneOn(agent, i + 1) : 0);
-        }
-
-        /// <summary>
-        /// Whether two vehicles could collide: by the junction's rule, or, coming from different lanes of one arm, if
-        /// their paths cross or merge.
-        /// </summary>
-        private bool Conflicts(Gate gate, Path other)
-        {
-            Path mine = gate.Path;
-            if (mine.Movement.In is not { } arm || other.Movement.In != arm || other.InLane == mine.InLane)
-            {
-                return gate.Junction.Conflicts(other.Movement, mine.Movement);
-            }
-
-            if (mine.Movement.Out is not { } a || other.Movement.Out is not { } b)
-            {
-                return false; // One of them leaves the road there.
-            }
-
-            (Path left, Path right) = mine.InLane < other.InLane ? (mine, other) : (other, mine);
-            return a == b
-                ? left.OutLane >= right.OutLane
-                : LeftnessOf(gate, arm, left.Movement.Out!.Value) < LeftnessOf(gate, arm, right.Movement.Out!.Value);
-        }
-
-        /// <summary>How far round to the left an exit is from an arm: the higher, the further left. A U-turn is the most.</summary>
-        private int LeftnessOf(Gate gate, JunctionArm arm, JunctionArm exit)
-        {
-            if (!_arms.TryGetValue(gate.Node, out List<JunctionArm>? arms))
-            {
-                _arms[gate.Node] = arms = [.. gate.Junction.Arms];
-            }
-
-            // Counter-clockwise from the arm come first the exits to the right.
-            int turn = (arms.IndexOf(exit) - arms.IndexOf(arm) + arms.Count) % arms.Count;
-            return turn == 0 ? arms.Count : turn;
+            Movement movement = AgentTechnique.MovementAt(agent.Route!.Steps, i);
+            return movement with { InLane = LaneOn(agent, i), OutLane = movement.Out is null ? 0 : LaneOn(agent, i + 1) };
         }
 
         private Lane LaneAt(LaneKey key)
@@ -436,7 +388,7 @@ public sealed partial class AgentTechnique
                 }
             }
 
-            foreach (List<(Rank Rank, Path Path, Vehicle Vehicle)> list in _wanting.Values)
+            foreach (List<(Rank Rank, Movement Movement, Vehicle Vehicle)> list in _wanting.Values)
             {
                 list.Sort(static (a, b) => a.Rank.CompareTo(b.Rank));
             }
@@ -495,8 +447,14 @@ public sealed partial class AgentTechnique
                 else if (hold.Node == now.To && agent.StepIndex + 1 < steps.Count && hold.Movement.Out is not null)
                 {
                     // Sent somewhere else on its way in: it may now leave by another arm.
-                    var movement = new Movement(hold.Movement.In, OutBy(steps[agent.StepIndex + 1]));
-                    holds[i] = hold with { Movement = movement, OutLane = LaneOn(agent, agent.StepIndex + 1) };
+                    holds[i] = hold with
+                    {
+                        Movement = hold.Movement with
+                        {
+                            Out = OutBy(steps[agent.StepIndex + 1]),
+                            OutLane = LaneOn(agent, agent.StepIndex + 1),
+                        },
+                    };
                 }
             }
 
@@ -511,8 +469,8 @@ public sealed partial class AgentTechnique
             if (agent.DistanceOnStep < radius - Epsilon && JunctionAt(now.From) is not null && !Holds(agent, now.From))
             {
                 JunctionArm? from = agent.StepIndex > 0 ? InBy(steps[agent.StepIndex - 1]) : null;
-                var movement = new Movement(from, OutBy(now));
-                holds.Add(new JunctionHold(now.From, movement, radius - agent.DistanceOnStep, agent.Lane, agent.Lane));
+                var movement = new Movement(from, OutBy(now), agent.Lane, agent.Lane);
+                holds.Add(new JunctionHold(now.From, movement, radius - agent.DistanceOnStep));
             }
 
             // Ahead of it.
@@ -527,8 +485,7 @@ public sealed partial class AgentTechnique
 
                 if (JunctionAt(steps[i].To) is not null && !Holds(agent, steps[i].To))
                 {
-                    Path path = PathAt(agent, i);
-                    holds.Add(new JunctionHold(steps[i].To, path.Movement, distance + radius, path.InLane, path.OutLane));
+                    holds.Add(new JunctionHold(steps[i].To, MovementAt(agent, i), distance + radius));
                 }
             }
         }
@@ -548,7 +505,7 @@ public sealed partial class AgentTechnique
                     && !TakenWithOneBefore(agent, hold)
                     && BrakingDistance(agent.Velocity) <= stop + Epsilon
                     && roads.SignalAt(hold.Node) is { } signal
-                    && !JunctionAt(hold.Node)!.IsGreen(arm, hold.InLane, signal, seconds))
+                    && !JunctionAt(hold.Node)!.IsGreen(arm, hold.Movement.InLane, signal, seconds))
                 {
                     from = Math.Min(from, hold.MetresLeft);
                 }
@@ -600,9 +557,8 @@ public sealed partial class AgentTechnique
             IReadOnlyList<RouteStep> steps = agent.Route!.Steps;
             double reach = StoppingDistance(speed); // It has to decide while it can still stop.
 
-            void Add(NodeId node, double distance, Path path)
+            void Add(NodeId node, double distance, Movement movement)
             {
-                Movement movement = path.Movement;
                 if (distance - Math.Max(radius, spacing) >= reach || JunctionAt(node) is not { } junction)
                 {
                     return;
@@ -618,15 +574,15 @@ public sealed partial class AgentTechnique
                 }
 
                 // On amber, one that can't stop any more goes on.
-                bool red = movement.In is { } arm && roads.SignalAt(node) is { } signal && !junction.IsGreen(arm, path.InLane, signal, seconds)
-                    && !(junction.IsAmber(arm, path.InLane, signal, seconds) && BrakingDistance(agent.Velocity) > distance - radius + Epsilon);
-                (vehicle.Gates ??= []).Add(new Gate(node, distance, path, junction, red));
+                bool red = movement.In is { } arm && roads.SignalAt(node) is { } signal && !junction.IsGreen(arm, movement.InLane, signal, seconds)
+                    && !(junction.IsAmber(arm, movement.InLane, signal, seconds) && BrakingDistance(agent.Velocity) > distance - radius + Epsilon);
+                (vehicle.Gates ??= []).Add(new Gate(node, distance, movement, junction, red));
                 reach = Math.Max(reach, distance + radius);
             }
 
             if (agent.StepIndex == 0 && agent.DistanceOnStep == 0 && agent.Holds.Count == 0)
             {
-                Add(steps[0].From, 0, new Path(new Movement(null, OutBy(steps[0])), 0, LaneOn(agent, 0)));
+                Add(steps[0].From, 0, new Movement(null, OutBy(steps[0]), 0, LaneOn(agent, 0)));
             }
 
             double distance = -agent.DistanceOnStep;
@@ -638,7 +594,7 @@ public sealed partial class AgentTechnique
                     break;
                 }
 
-                Add(steps[i].To, distance, PathAt(agent, i));
+                Add(steps[i].To, distance, MovementAt(agent, i));
             }
 
             // Far enough to stop, or to fall back to its headway, behind whatever is there.
@@ -698,7 +654,7 @@ public sealed partial class AgentTechnique
             foreach (Gate gate in gates)
             {
                 var rank = new Rank(patience, gate.Junction.PriorityOf(gate.Movement), gate.Distance, agent.Id.Value);
-                ListAt(_wanting, gate.Node).Add((rank, gate.Path, vehicle));
+                ListAt(_wanting, gate.Node).Add((rank, gate.Movement, vehicle));
             }
         }
 
@@ -785,19 +741,19 @@ public sealed partial class AgentTechnique
             {
                 foreach (Gate gate in gates)
                 {
-                    if (!_wanting.TryGetValue(gate.Node, out List<(Rank Rank, Path Path, Vehicle Vehicle)>? list))
+                    if (!_wanting.TryGetValue(gate.Node, out List<(Rank Rank, Movement Movement, Vehicle Vehicle)>? list))
                     {
                         continue;
                     }
 
-                    foreach ((_, Path theirs, Vehicle other) in list)
+                    foreach ((_, Movement theirs, Vehicle other) in list)
                     {
                         if (other == vehicle)
                         {
                             break;
                         }
 
-                        if (other.Turn != Turn.Moved && Conflicts(gate, theirs))
+                        if (other.Turn != Turn.Moved && gate.Junction.Conflicts(theirs, gate.Movement))
                         {
                             return other;
                         }
@@ -1073,9 +1029,8 @@ public sealed partial class AgentTechnique
                     for (; i < end; i++)
                     {
                         Gate gate = gates[i];
-                        agent.Holds.Add(new JunctionHold(
-                            gate.Node, gate.Movement, gate.Distance + radius, gate.Path.InLane, gate.Path.OutLane));
-                        ListAt(_taken, gate.Node).Add((gate.Path, agent));
+                        agent.Holds.Add(new JunctionHold(gate.Node, gate.Movement, gate.Distance + radius));
+                        ListAt(_taken, gate.Node).Add((gate.Movement, agent));
                         foreach (Ring ring in RingsEntered(agent, gate.Node))
                         {
                             _round[ring] = _round.GetValueOrDefault(ring) + 1;
@@ -1101,7 +1056,7 @@ public sealed partial class AgentTechnique
                     {
                         for (int k = i; k < end; k++)
                         {
-                            ListAt(_taken, gates[k].Node).Add((gates[k].Path, agent));
+                            ListAt(_taken, gates[k].Node).Add((gates[k].Movement, agent));
                         }
                     }
                 }
@@ -1125,7 +1080,7 @@ public sealed partial class AgentTechnique
         /// </summary>
         private bool CutsIn(Agent agent, Gate gate)
         {
-            if (gate.Movement.Out is not { } arm || !_merging.TryGetValue(new LaneKey(new WayKey(arm.Segment.Value, arm.AtStart), gate.Path.OutLane), out List<Vehicle>? list))
+            if (gate.Movement.Out is not { } arm || !_merging.TryGetValue(new LaneKey(new WayKey(arm.Segment.Value, arm.AtStart), gate.Movement.OutLane), out List<Vehicle>? list))
             {
                 return false;
             }
@@ -1146,7 +1101,7 @@ public sealed partial class AgentTechnique
                     distance += steps[i].Length;
                     if (steps[i].To == gate.Node)
                     {
-                        if ((InBy(steps[i]) != gate.Movement.In || LaneOn(other, i) != gate.Path.InLane)
+                        if ((InBy(steps[i]) != gate.Movement.In || LaneOn(other, i) != gate.Movement.InLane)
                             && OutBy(steps[i + 1]) == arm
                             && BrakingDistance(other.Velocity) > Math.Max(0, distance - spacing) + Epsilon)
                         {
@@ -1164,12 +1119,12 @@ public sealed partial class AgentTechnique
         /// <summary>Whether a vehicle from another arm has the junction to leave by the same arm.</summary>
         private bool IsBeingJoined(Gate gate, Agent agent)
         {
-            if (_taken.TryGetValue(gate.Node, out List<(Path Path, Agent Agent)>? list))
+            if (_taken.TryGetValue(gate.Node, out List<(Movement Movement, Agent Agent)>? list))
             {
-                foreach ((Path path, Agent other) in list)
+                foreach ((Movement movement, Agent other) in list)
                 {
-                    if (other != agent && path.Movement.Out == gate.Movement.Out && path.OutLane == gate.Path.OutLane
-                        && (path.Movement.In != gate.Movement.In || path.InLane != gate.Path.InLane))
+                    if (other != agent && movement.Out == gate.Movement.Out && movement.OutLane == gate.Movement.OutLane
+                        && (movement.In != gate.Movement.In || movement.InLane != gate.Movement.InLane))
                     {
                         return true;
                     }
@@ -1181,11 +1136,11 @@ public sealed partial class AgentTechnique
 
         private bool IsTaken(Gate gate, Agent agent)
         {
-            if (_taken.TryGetValue(gate.Node, out List<(Path Path, Agent Agent)>? list))
+            if (_taken.TryGetValue(gate.Node, out List<(Movement Movement, Agent Agent)>? list))
             {
-                foreach ((Path path, Agent other) in list)
+                foreach ((Movement movement, Agent other) in list)
                 {
-                    if (other != agent && Conflicts(gate, path))
+                    if (other != agent && gate.Junction.Conflicts(movement, gate.Movement))
                     {
                         return true;
                     }
@@ -1203,7 +1158,7 @@ public sealed partial class AgentTechnique
                 FindWhatItHolds(agent);
                 foreach (JunctionHold hold in agent.Holds)
                 {
-                    ListAt(_taken, hold.Node).Add((new Path(hold.Movement, hold.InLane, hold.OutLane), agent));
+                    ListAt(_taken, hold.Node).Add((hold.Movement, agent));
                 }
             }
         }

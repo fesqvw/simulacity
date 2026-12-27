@@ -62,7 +62,7 @@ public class DrivingFuzzTests(ITestOutputHelper output)
                 technique.Step(world, dt);
                 spacing.Observe(vehicles, world.Roads);
 
-                foreach (var (agent, velocity, distance, step, lane) in before)
+                foreach (var (agent, velocity, distance, step, laneBefore) in before)
                 {
                     bool travelling = agent.State == AgentState.Travelling;
                     if (agent.GaveUp)
@@ -92,6 +92,8 @@ public class DrivingFuzzTests(ITestOutputHelper output)
 
                     lines++;
                     var arm = new JunctionArm(step.Segment, AtStart: !step.Forward);
+                    // The lane it went on from, which it may have moved to in this step.
+                    int lane = agent.Planned.Count > 0 ? agent.Planned[0] : laneBefore;
                     if (!junction.IsGreen(arm, lane, signal, time))
                     {
                         onRed += junction.IsAmber(arm, lane, signal, time) ? 0 : 1;
