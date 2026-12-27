@@ -58,7 +58,8 @@
 - [ ] Draw the lanes and arrows in the renderers
 - [x] Turn lanes and lane preselection ([0039](decisions/0039-lane-choice-and-changing.md))
 - [x] Draw vehicles in their lane and smooth lane changes in the 3D renderer
-- [ ] Remove the last drawn overlaps: turns inside junctions, catching up after pulling out, rolling into spots
+- [ ] A few drawn overlaps remain (city map: 9 pairs, 2 over 1 m); holding back to avoid them lets a drawn vehicle drift further from the data
+- [ ] The simulator's own positions overlap inside some junctions (city map: about 5 pairs)
 - [x] Stop vehicles at the stop line of wide junctions ([0040](decisions/0040-stop-lines-at-wide-junctions.md))
 - [ ] Short blocks (about 60 m or less) between wide junctions still stop vehicles inside the drawn junction
 - [ ] More give-ups and wrong-lane turns since 0040 on jammed multi-lane grids
@@ -101,7 +102,8 @@ Notes: [research/godot.md](research/godot.md). Decision: [0033](decisions/0033-g
 - [x] Carry each agent's next segment, so turns are drawn from the start ([0035](decisions/0035-next-leg-in-snapshot.md))
 - [x] Keep every vehicle drawn, including those waiting to pull out
 - [x] Stop arrived cars rolling on into their parking spots
-- [ ] Draw the queue at a road's dead end somewhere better than behind the road, possibly over water
+- [x] Park and queue beside the road at a dead end, not past it
+- [ ] Godot sometimes hangs on quit after a replay; cause not confirmed, the record script now kills it
 - [x] Tunnels get cuttings and arched portals, and distant vehicles get dots
 - [ ] The drawn portal is deeper than where the data's tunnel begins (about 5 m down, not 1 m)
 - [ ] Follow the simulation's braking in the 3D renderer instead of faking it (0036)
