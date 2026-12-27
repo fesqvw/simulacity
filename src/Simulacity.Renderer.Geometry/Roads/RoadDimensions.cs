@@ -40,7 +40,10 @@ public static class RoadDimensions
 
     public const double KerbLift = SurfaceLift + 0.06;
 
-    /// <summary>How far from a junction's node vehicles stop, as the simulation has it.</summary>
+    /// <summary>
+    /// How far from a junction's node vehicles stop, as the simulation has it, unless a road segment's snapshot
+    /// says farther (<see cref="Contracts.RoadSegmentSnapshot.StopAtStart"/>).
+    /// </summary>
     public const double StopDistance = 4;
 
     public const double DeckThickness = 0.9;

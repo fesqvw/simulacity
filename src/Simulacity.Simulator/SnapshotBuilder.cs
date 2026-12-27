@@ -24,7 +24,7 @@ public static class SnapshotBuilder
         ArgumentNullException.ThrowIfNull(simulation);
 
         World world = simulation.World;
-        return new SimulationSnapshot(simulation.Tick, From(simulation.World.Land), From(simulation.World, simulation.ElapsedSeconds))
+        return new SimulationSnapshot(simulation.Tick, From(simulation.World.Land), From(simulation.World, simulation.ElapsedSeconds, JunctionRadiusOf(simulation)))
         {
             Buildings = [.. simulation.World.Buildings.All.OrderBy(building => building.Id.Value).Select(ToBuilding)],
             Agents = [.. simulation.Agents.OrderBy(agent => agent.Id.Value).Select(agent => ToAgent(simulation, agent))],
@@ -35,6 +35,13 @@ public static class SnapshotBuilder
             VehicleLength = simulation.Technique is AgentTechnique technique ? technique.Options.VehicleLength : AgentOptions.DefaultVehicleLength,
         };
     }
+
+    private static double JunctionRadiusOf(Simulation simulation) =>
+        simulation.Technique is AgentTechnique technique ? technique.Options.JunctionRadius : AgentOptions.DefaultJunctionRadius;
+
+    // Only where the junction is wide enough to have moved it: otherwise 0.
+    private static double StopAt(Junction? junction, SegmentId segment, bool atStart, double radius) =>
+        junction?.StopDistance(new JunctionArm(segment, atStart), radius) is { } distance && distance > radius ? distance : 0;
 
     private static AgentSnapshot ToAgent(Simulation simulation, Agent agent) =>
         new(
@@ -124,7 +131,7 @@ public static class SnapshotBuilder
         return new LandSnapshot(land.Width, land.Height, land.CellSize, cells, elevations);
     }
 
-    private static RoadsSnapshot From(World world, double seconds)
+    private static RoadsSnapshot From(World world, double seconds, double radius)
     {
         RoadNetwork roads = world.Roads;
         var junctions = roads.Nodes.ToDictionary(node => node.Id, node => Junction.At(roads, node.Id));
@@ -150,6 +157,8 @@ public static class SnapshotBuilder
                     [.. world.StretchesOf(segment.Id).Select(ToStretch)])
                 {
                     SpeedLimit = segment.SpeedLimit,
+                    StopAtStart = StopAt(junctions[segment.Start], segment.Id, atStart: true, radius),
+                    StopAtEnd = StopAt(junctions[segment.End], segment.Id, atStart: false, radius),
                     LanesForward = segment.LanesForward,
                     LanesBackward = segment.LanesBackward,
                     ArrowsForward = ArrowsAt(roads, junctions, segment, atStart: false),

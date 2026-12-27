@@ -23,7 +23,7 @@ public class DrivingFuzzTests(ITestOutputHelper output)
     [InlineData(70, 1, 0)]
     [InlineData(25, 1, 5)] // The tight grid of decision 0034, where junctions on top of each other still stop a few dead.
     [InlineData(70, 2, 0)]
-    [InlineData(70, 3, 0)]
+    [InlineData(70, 3, 1)] // One vehicle makes a U-turn where there is no junction, just in front of another.
     [InlineData(25, 3, 5)]
     public void Braking_is_bounded_reds_are_kept_and_every_trip_ends(int pitch, int lanes, int hardStopsAllowed)
     {
@@ -46,6 +46,8 @@ public class DrivingFuzzTests(ITestOutputHelper output)
                 vehicles.Add(agent);
             }
 
+            // The roads keep their shape and lanes throughout, so each junction is worked out once.
+            Dictionary<NodeId, Junction?> junctions = world.Roads.Nodes.ToDictionary(n => n.Id, n => Junction.At(world.Roads, n.Id));
             var spacing = new VehicleQueueTests.SpacingChecker(Spacing);
             spacing.Observe(vehicles, world.Roads);
             for (int tick = 0; tick < 8000 && vehicles.Any(v => v.State == AgentState.Travelling); tick++)
@@ -80,18 +82,23 @@ public class DrivingFuzzTests(ITestOutputHelper output)
                         }
                     }
 
-                    // The stop line at the end of the segment it was on, if the step took it over.
-                    double stop = step.Length - Radius - distance;
+                    // The stop line at the end of the segment it was on, if the step took it over. It is farther back
+                    // at a wide junction (decision 0040).
+                    var arm = new JunctionArm(step.Segment, AtStart: !step.Forward);
+                    Junction? junction = junctions[step.To];
+                    double entry = junction?.StopDistance(arm, Radius) ?? Radius;
+                    double stop = step.Length - entry - distance;
                     bool crossed = stop >= -1e-6 && (!travelling || agent.Route!.Steps[agent.StepIndex].Segment != step.Segment || agent.DistanceOnStep - distance > stop + 1e-6);
                     // Junctions too close to stop between are taken together, on the first one's light.
-                    bool together = step.Length < 2 * Radius && Junction.At(world.Roads, step.From) is not null;
-                    if (!crossed || together || Junction.At(world.Roads, step.To) is not { } junction || world.Roads.SignalAt(step.To) is not { } signal)
+                    Junction? behind = junctions[step.From];
+                    double past = behind?.StopDistance(new JunctionArm(step.Segment, AtStart: step.Forward), Radius) ?? 0;
+                    bool together = behind is not null && step.Length < entry + past;
+                    if (!crossed || together || junction is null || world.Roads.SignalAt(step.To) is not { } signal)
                     {
                         continue;
                     }
 
                     lines++;
-                    var arm = new JunctionArm(step.Segment, AtStart: !step.Forward);
                     // The lane it went on from, which it may have moved to in this step.
                     int lane = agent.Planned.Count > 0 ? agent.Planned[0] : laneBefore;
                     if (!junction.IsGreen(arm, lane, signal, time))

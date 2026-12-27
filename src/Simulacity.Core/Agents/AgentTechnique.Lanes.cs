@@ -427,14 +427,17 @@ public sealed partial class AgentTechnique
             }
 
             IReadOnlyList<RouteStep> steps = agent.Route!.Steps;
-            double needed = radius + Math.Max(spacing, BrakingDistance(agent.Velocity));
+            double braking = BrakingDistance(agent.Velocity);
+            double needed = radius + Math.Max(spacing, braking);
             double distance = -agent.DistanceOnStep;
+            // A junction past there can't begin too near: it takes less than half of the road into it.
             for (int i = agent.StepIndex; i < steps.Count && distance < needed; i++)
             {
                 distance += steps[i].Length;
-                if (plans.JunctionAt(steps[i].To) is not null)
+                if (plans.JunctionAt(steps[i].To) is { } junction)
                 {
-                    return distance >= needed - Epsilon;
+                    // And still able to stop at the line, where that is farther from the node (decision 0040).
+                    return distance >= Math.Max(needed, junction.StopDistance(InBy(steps[i]), radius) + braking) - Epsilon;
                 }
             }
 

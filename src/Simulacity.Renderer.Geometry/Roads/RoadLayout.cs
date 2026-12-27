@@ -16,6 +16,15 @@ public sealed record RoadArm(int Segment, bool AtStart, PolylinePath Outward, do
     /// <summary>The lanes leaving the node, which are right of <see cref="Outward"/>.</summary>
     public int LanesOut { get; init; } = 1;
 
+    /// <summary>Where the simulation stops vehicles coming in, or 0 if it leaves that to the renderer.</summary>
+    public double StopDistance { get; init; }
+
+    /// <summary>
+    /// How far from the node the stop line is painted and the lane arrows end: where the simulation says, else
+    /// where the road's own surface ends, and no nearer than vehicles stop at a narrow junction.
+    /// </summary>
+    public double StopLineAt => StopDistance > 0 ? StopDistance : Math.Max(Setback, RoadDimensions.StopDistance);
+
     /// <summary>The width of the asphalt left of <see cref="Outward"/>.</summary>
     public double LeftWidth => RoadDimensions.HalfWidthFor(LanesIn);
 
@@ -72,6 +81,7 @@ public sealed class RoadLayout
     private const double MeetRate = 3;
 
     private readonly Dictionary<(int Segment, bool AtStart), double> _setbacks = [];
+    private readonly Dictionary<(int Segment, bool AtStart), double> _stopLines = [];
 
     public RoadLayout(RoadsSnapshot roads)
     {
@@ -96,11 +106,17 @@ public sealed class RoadLayout
             RoadLevelKind first = segment.Stretches.Count > 0 ? segment.Stretches[0].Level : RoadLevelKind.Ground;
             RoadLevelKind last = segment.Stretches.Count > 0 ? segment.Stretches[^1].Level : RoadLevelKind.Ground;
             int forward = Math.Max(segment.LanesForward, 1), backward = Math.Max(segment.LanesBackward, 1);
-            Add(segment.Start, new RoadArm(segment.Id, true, path, 0, first) { LanesIn = backward, LanesOut = forward });
+            Add(segment.Start, new RoadArm(segment.Id, true, path, 0, first)
+            {
+                LanesIn = backward,
+                LanesOut = forward,
+                StopDistance = segment.StopAtStart,
+            });
             Add(segment.End, new RoadArm(segment.Id, false, new PolylinePath([.. segment.Points.Reverse()]), 0, last)
             {
                 LanesIn = forward,
                 LanesOut = backward,
+                StopDistance = segment.StopAtEnd,
             });
         }
 
@@ -128,6 +144,10 @@ public sealed class RoadLayout
     public IReadOnlyList<TunnelPortal> Portals { get; }
 
     public double Setback(int segment, bool atStart) => _setbacks.GetValueOrDefault((segment, atStart));
+
+    /// <summary>How far from a segment's end its stop line is (see <see cref="RoadArm.StopLineAt"/>).</summary>
+    public double StopLineAt(int segment, bool atStart) =>
+        _stopLines.GetValueOrDefault((segment, atStart), RoadDimensions.StopDistance);
 
     /// <summary>
     /// The parts of a segment between its junctions, one for each level, as distances from its start.
@@ -187,6 +207,7 @@ public sealed class RoadLayout
             double setback = Math.Min(Math.Min(setbacks[i], maxSetback), arms[i].Outward.Length * 0.49);
             arms[i] = arms[i] with { Setback = setback };
             _setbacks[(arms[i].Segment, arms[i].AtStart)] = setback;
+            _stopLines[(arms[i].Segment, arms[i].AtStart)] = arms[i].StopLineAt;
         }
 
         RoadLevelKind level = arms.Any(a => a.Level == RoadLevelKind.Bridge) ? RoadLevelKind.Bridge

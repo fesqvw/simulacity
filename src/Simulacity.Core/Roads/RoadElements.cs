@@ -29,6 +29,9 @@ public sealed record RoadSegment(
 {
     /// <summary>The width of a lane, in metres.</summary>
     public const double LaneWidth = 3.25;
+
+    /// <summary>The strip of asphalt outside the outermost lane of a direction, in metres (decision 0040).</summary>
+    public const double ShoulderWidth = 0.5;
 }
 
 /// <summary>A piece that a split segment was replaced with, as it was when it was made (decision 0028).</summary>

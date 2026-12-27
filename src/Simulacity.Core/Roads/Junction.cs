@@ -38,6 +38,22 @@ public sealed class Junction
 
     private static readonly double StraightTolerance = Math.PI / 4;
 
+    // How the edges of the roads are measured for stop lines (decision 0040). The renderers draw the junction's
+    // surface the same way: a test keeps the two alike.
+    private const double EdgeBearingDistance = 2 * (RoadSegment.LaneWidth + RoadSegment.ShoulderWidth);
+    private const double CornerRounding = 0.5;
+    private const double MeetRate = 3;
+    private const double MaxSetback = 40;
+    private const double MaxSetbackShare = 0.49;
+
+    // What a road to another junction keeps to queue on, in metres: stop lines move back only as far as leaves it.
+    private const double QueueRoom = 50;
+
+    private static readonly Dictionary<JunctionArm, double> NoSetbacks = [];
+
+    // How far from the node the other roads stop reaching onto each arm; empty where no road has a second lane.
+    private readonly Dictionary<JunctionArm, double> _setbacks;
+
     // Sorted counter-clockwise by the direction each arm leaves the node in.
     private readonly List<(JunctionArm Arm, double Bearing, double Speed)> _arms;
     private readonly int[] _phase;
@@ -55,8 +71,10 @@ public sealed class Junction
     private Junction(
         List<(JunctionArm Arm, double Bearing, double Speed)> arms,
         List<JunctionArm> links,
-        Dictionary<JunctionArm, (int In, int Out, IReadOnlyList<TurnArrows>? Set)> lanes)
+        Dictionary<JunctionArm, (int In, int Out, IReadOnlyList<TurnArrows>? Set)> lanes,
+        Dictionary<JunctionArm, double> setbacks)
     {
+        _setbacks = setbacks;
         _lanes = lanes;
         _arms = arms;
         _links = links;
@@ -127,8 +145,18 @@ public sealed class Junction
             return bySegment != 0 ? bySegment : a.Arm.AtStart.CompareTo(b.Arm.AtStart);
         });
 
-        return new Junction(arms, links, lanes);
+        bool wide = lanes.Values.Any(arm => arm.In > 1 || arm.Out > 1);
+        return new Junction(arms, links, lanes, wide ? roads.SetbacksAt(node, () => Setbacks(roads, node, arms, lanes)) : NoSetbacks);
     }
+
+    /// <summary>
+    /// How far from the node, along an arm, the junction begins: where vehicles coming in stop, and how far those
+    /// going out have to go to be clear of it (decision 0040). That is <paramref name="radius"/>, or, where any
+    /// road here has more than one lane in a direction, as far as the edges of the other roads reach, if farther.
+    /// </summary>
+    /// <param name="arm">The arm.</param>
+    /// <param name="radius">The least distance, in metres.</param>
+    public double StopDistance(JunctionArm arm, double radius) => Math.Max(radius, _setbacks.GetValueOrDefault(arm));
 
     /// <summary>The number of lanes by which traffic arrives along an arm. 0 for an arm that isn't here.</summary>
     public int LanesInto(JunctionArm arm) => _lanes.GetValueOrDefault(arm).In;
@@ -268,6 +296,68 @@ public sealed class Junction
         int low = Math.Min(start, end), high = Math.Max(start, end);
         bool Between(int point) => point > low && point < high;
         return Between(otherStart) != Between(otherEnd);
+    }
+
+    // Where the facing edges of each two neighbouring roads meet, as a distance along each.
+    private static Dictionary<JunctionArm, double> Setbacks(
+        RoadNetwork roads,
+        NodeId node,
+        List<(JunctionArm Arm, double Bearing, double Speed)> arms,
+        Dictionary<JunctionArm, (int In, int Out, IReadOnlyList<TurnArrows>? Set)> lanes)
+    {
+        static double Width(int count) => (count * RoadSegment.LaneWidth) + RoadSegment.ShoulderWidth;
+
+        Point3 from = roads.GetNode(node).Position;
+        var round = arms.Select(arm =>
+        {
+            double along = Math.Min(EdgeBearingDistance, roads.LengthOf(arm.Arm.Segment));
+            Point3 to = Polyline.SampleAt(roads.PolylineOf(arm.Arm.Segment), along, reverse: !arm.Arm.AtStart).Position;
+
+            // Going out, the lanes coming in are on the left.
+            return (arm.Arm, Bearing: Math.Atan2(to.Y - from.Y, to.X - from.X),
+                Left: Width(lanes[arm.Arm].In), Right: Width(lanes[arm.Arm].Out));
+        }).OrderBy(arm => arm.Bearing).ToList();
+
+        var result = round.ToDictionary(arm => arm.Arm, _ => 0.0);
+        double widest = round.Max(arm => Math.Max(arm.Left, arm.Right));
+        double limitOfAll = Math.Max(MaxSetback, (2 * widest) + 4);
+        for (int i = 0; i < round.Count; i++)
+        {
+            var mine = round[i];
+            var theirs = round[(i + 1) % round.Count];
+            double turn = theirs.Bearing - mine.Bearing;
+            turn = turn <= 0 ? turn + (2 * Math.PI) : turn;
+            if (turn >= Math.PI * 0.97)
+            {
+                continue; // As good as in line, or farther round.
+            }
+
+            // How far along a road its edge crosses the edge of the other, kept in hand where they are nearly alike.
+            double angle = Math.Max(turn, 0.1);
+            double a = mine.Left, b = theirs.Right;
+            double limit = ((a + b) / 2 / Math.Tan(angle / 2)) + (MeetRate * Math.Abs(a - b));
+            double rounding = CornerRounding * Math.Clamp((Math.PI - turn) / (Math.PI / 2), 0, 1);
+            double Meet(double own, double other) => (other + (own * Math.Cos(angle))) / Math.Sin(angle);
+            result[mine.Arm] = Math.Max(result[mine.Arm], Math.Min(Meet(a, b), limit) + rounding);
+            result[theirs.Arm] = Math.Max(result[theirs.Arm], Math.Min(Meet(b, a), limit) + rounding);
+        }
+
+        // Never past the middle of a road, which the junction at its other end may need. And on a road to another
+        // junction, only as far as still leaves it room to queue on: with less, grids of short blocks jam.
+        foreach ((JunctionArm arm, _, _, _) in round)
+        {
+            RoadSegment segment = roads.GetSegment(arm.Segment);
+            double length = roads.LengthOf(arm.Segment);
+            double most = Math.Min(limitOfAll, length * MaxSetbackShare);
+            if (roads.SegmentsAt(arm.AtStart ? segment.End : segment.Start).Count >= MinArms)
+            {
+                most = Math.Min(most, Math.Max(0, length - QueueRoom));
+            }
+
+            result[arm] = Math.Min(result[arm], most);
+        }
+
+        return result;
     }
 
     // The number of the first point round the node that belongs to an arm.

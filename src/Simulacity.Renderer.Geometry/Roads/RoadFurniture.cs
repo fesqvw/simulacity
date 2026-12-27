@@ -56,7 +56,7 @@ public static class RoadFurniture
                 continue;
             }
 
-            double stop = Math.Min(Math.Max(arm.Setback, RoadDimensions.StopDistance), arm.Outward.Length);
+            double stop = Math.Min(arm.StopLineAt, arm.Outward.Length);
             IReadOnlyList<Position> bar = arm.Outward.Slice(stop, stop + StopLineDepth);
 
             // Left of the way out is right of the traffic coming in.

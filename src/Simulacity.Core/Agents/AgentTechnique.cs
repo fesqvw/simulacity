@@ -32,8 +32,8 @@ namespace Simulacity.Core.Agents;
 /// </para>
 /// <para>
 /// <b>Junctions (decision 0031).</b> A vehicle takes a junction (a node with three or more road ends) for
-/// its movement through it before it comes within <see cref="AgentOptions.JunctionRadius"/> of the node, and
-/// only if nothing crossing its path holds it, its signal (if any) is green, and it can get clear on the
+/// its movement through it before it comes within <see cref="AgentOptions.JunctionRadius"/> of the node (farther
+/// out where the roads are wide, decision 0040), and only if nothing crossing its path holds it, its signal (if any) is green, and it can get clear on the
 /// other side. Where several want it in the same step the one with priority goes first. Elsewhere, where
 /// lanes merge, the vehicle nearer the node goes first.
 /// People ignore all of this and walk through everything.

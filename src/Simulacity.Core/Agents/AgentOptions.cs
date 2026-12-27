@@ -61,7 +61,8 @@ public sealed class AgentOptions
 
     /// <summary>
     /// A vehicle closer than this to a junction's node, measured along the road, is in the junction, and waiting
-    /// vehicles stop this far short of it (decision 0031). Above zero.
+    /// vehicles stop this far short of it (decision 0031). Where roads with several lanes meet, the junction reaches
+    /// farther along its arms than this (decision 0040, <see cref="Roads.Junction.StopDistance"/>). Above zero.
     /// </summary>
     public double JunctionRadius { get; init; } = DefaultJunctionRadius;
 

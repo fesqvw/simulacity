@@ -28,7 +28,16 @@ public enum AgentState
 }
 
 /// <summary>A junction a vehicle has taken: which way it goes through, and how far it has to go to be clear of it.</summary>
-internal record struct JunctionHold(NodeId Node, Movement Movement, double MetresLeft);
+/// <param name="Node">The junction's node.</param>
+/// <param name="Movement">Which way it goes through.</param>
+/// <param name="MetresLeft">How far it still has to go to be clear.</param>
+/// <param name="Entry">How far before the node the junction begins on the way in.</param>
+/// <param name="Exit">How far past the node it ends on the way out, which <paramref name="MetresLeft"/> includes.</param>
+internal record struct JunctionHold(NodeId Node, Movement Movement, double MetresLeft, double Entry, double Exit)
+{
+    /// <summary>How far it still is to the node; negative once past it.</summary>
+    public readonly double ToNode => MetresLeft - Exit;
+}
 
 /// <summary>
 /// A person or a vehicle moving through the road network (decision 0017). The agent's own state
