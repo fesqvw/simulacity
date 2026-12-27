@@ -33,8 +33,9 @@ public static class TerrainMeshBuilder
                     Vector4 colour = wet ? HeightPalette.Water
                         : heightColours ? HeightPalette.At(height, surface.Lowest, surface.Highest)
                         : HeightPalette.Lowland;
+                    float lit = shade * (wet ? 1 : SlopeShade(normal));
                     return mesh.AddVertex(
-                        frame.ToView(i * size, j * size, height), normal, new Vector4(colour.X * shade, colour.Y * shade, colour.Z * shade, 1));
+                        frame.ToView(i * size, j * size, height), normal, new Vector4(colour.X * lit, colour.Y * lit, colour.Z * lit, 1));
                 }
 
                 int sw = Vertex(x, y, surface.Corner(x, y), NormalAt(surface, x, y));
@@ -61,6 +62,11 @@ public static class TerrainMeshBuilder
 
         return new TerrainMeshes(ground, water, BuildSkirt(surface, frame));
     }
+
+    // Brightens slopes that face south and darkens those that face north (and, a little, all steep ground), so
+    // hills can be made out even from above and in one colour. Level ground keeps its colour.
+    private static float SlopeShade(Vector3 normal) =>
+        Math.Clamp(1 + (0.75f * normal.Z) - (0.8f * (1 - normal.Y)), 0.72f, 1.18f);
 
     // The slope at a corner, from its neighbours, so the ground is shaded smoothly.
     private static Vector3 NormalAt(TerrainSurface surface, int i, int j)
