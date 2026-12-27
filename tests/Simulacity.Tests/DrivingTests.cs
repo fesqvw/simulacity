@@ -15,7 +15,7 @@ public class DrivingTests
     private const double Spacing = AgentOptions.DefaultVehicleLength + AgentOptions.DefaultMinimumGap;
     private const double Radius = AgentOptions.DefaultJunctionRadius;
 
-    private readonly World _world = new(new LandGrid(400, 100, 10));
+    private readonly World _world = new(new LandGrid(1500, 100, 10));
     private readonly AgentTechnique _technique = new();
 
     private NodeId Node(double x, double y = 500) => _world.Roads.AddNode(new Point3(x, y, 0)).Id;
@@ -195,7 +195,8 @@ public class DrivingTests
     [InlineData(100, 1900, 2300)]
     public void A_queue_discharges_at_about_the_rate_real_lanes_carry(double kmh, double least, double most)
     {
-        NodeId a = Node(0), mark = Node(3000), b = Node(3990);
+        // The road ends far enough on that nobody arrives, and slows the queue, while it is being counted.
+        NodeId a = Node(0), mark = Node(3000), b = Node(14_990);
         Road(a, mark);
         Road(mark, b);
         double speed = kmh / 3.6;

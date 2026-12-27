@@ -4,8 +4,9 @@ using Simulacity.Core.Agents;
 namespace Simulacity.Tests;
 
 /// <summary>
-/// Vehicles that reach any speed or stop at once and keep no headway, for tests of who goes where and in what
-/// order, with round numbers. How they speed up, brake and follow is tested in DrivingTests (decision 0032).
+/// Vehicles that reach any speed or stop at once, don't slow for turns and keep no headway, for tests of who goes where and in what
+/// order, with round numbers. How they speed up, brake and follow is tested in DrivingTests (decision 0032),
+/// and slowing for turns and arrivals in CorneringTests (decision 0036).
 /// </summary>
 internal static class Instant
 {
@@ -24,6 +25,7 @@ internal static class Instant
         {
             Acceleration = double.PositiveInfinity,
             Deceleration = double.PositiveInfinity,
+            LateralAcceleration = double.PositiveInfinity,
             TimeHeadway = 0,
             VehicleLength = vehicleLength,
             MinimumGap = minimumGap,
