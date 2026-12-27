@@ -51,9 +51,14 @@
 - [x] Stop small rings and close signalled junctions jamming ([0034](decisions/0034-close-junctions-and-rings.md))
 - [ ] Roundabout priority and shared signal phases for junction clusters (0034)
 - [ ] Find the hard stops on very tight grids, about once in 600,000 moves (0032, 0034)
-- [ ] Turn lanes, turn phases and signal offsets; better junction throughput (0031)
+- [ ] Any number of lanes per direction, with buildings kept clear of the road's width
+- [ ] Turn lanes and lane preselection
+- [ ] Signal turn phases, offsets and a `greenwave` command
+- [ ] Better junction throughput (0031)
 - [x] Smoother driving: acceleration and braking, and a speed-dependent following gap, so throughput is realistic (0021, [0032](decisions/0032-acceleration-braking-and-headway.md))
-- [ ] Slow for bends and turns, brake on arrival, and vary acceleration per vehicle (0032)
+- [x] Slow for turns and sharp bends, and brake on arrival ([0036](decisions/0036-slowing-for-turns-and-arrivals.md))
+- [ ] Slow for smooth curves; vary acceleration per vehicle (0032)
+- [ ] More give-ups under heavy overload since 0036 (starter map with one agent per resident: 2 to 10 of 660)
 - [ ] Brake-aware merging where there is no junction (0032)
 - [ ] Check the jam give-up timers on saturated networks: 60 of 5,000 vehicles gave up on a test grid, against 10 before (0028, 0032)
 - [x] Show queues in the renderer and in statistics, using `Agent.CurrentSpeed` and `IsBlocked` (0021, [0029](decisions/0029-showing-queues-limits-and-time.md))
@@ -87,7 +92,7 @@ Notes: [research/godot.md](research/godot.md). Decision: [0033](decisions/0033-g
 - [x] Stop arrived cars rolling on into their parking spots
 - [ ] Draw the queue at a road's dead end somewhere better than behind the road, possibly over water
 - [ ] Tunnels and their portals need proper shapes, and vehicles are hard to see in wide views
-- [ ] Brake on arrival and slow for turns, in the simulation (0032)
+- [ ] Follow the simulation's braking in the 3D renderer instead of faking it (0036)
 - [ ] Chunk terrain and building meshes for city-sized maps; tunnel portal cut-outs; lit windows at night
 - [ ] Try it with a real GPU, mouse and keyboard, and on Windows and macOS
 

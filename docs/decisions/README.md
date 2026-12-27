@@ -50,3 +50,4 @@ Don't edit an accepted decision to change it. Write a new record and set the old
 | [0033](0033-godot-renderer.md) | The Godot renderer and what snapshots gained for it | Accepted |
 | [0034](0034-close-junctions-and-rings.md) | Close signalled junctions and small rings | Accepted |
 | [0035](0035-next-leg-in-snapshot.md) | Snapshots carry each agent's next road leg | Accepted |
+| [0036](0036-slowing-for-turns-and-arrivals.md) | Vehicles slow for turns and brake before arriving | Accepted |
