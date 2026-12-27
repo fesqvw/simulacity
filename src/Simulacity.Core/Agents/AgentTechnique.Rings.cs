@@ -14,12 +14,12 @@ public sealed partial class AgentTechnique
     private const double RingFill = 0.5;
 
     /// <summary>
-    /// A small loop of lanes that can be driven round: a roundabout, the middle of a dual-carriageway crossing or
+    /// A small loop of road that can be driven round: a roundabout, the middle of a dual-carriageway crossing or
     /// a small block. Each way round is a ring of its own.
     /// </summary>
-    private sealed class Ring(HashSet<LaneKey> lanes, int capacity)
+    private sealed class Ring(HashSet<WayKey> ways, int capacity)
     {
-        public HashSet<LaneKey> Lanes { get; } = lanes;
+        public HashSet<WayKey> Ways { get; } = ways;
 
         /// <summary>How many vehicles going round it there may be before no more are let in.</summary>
         public int Capacity { get; } = capacity;
@@ -36,17 +36,17 @@ public sealed partial class AgentTechnique
         // How far along a segment its direction is taken, in metres.
         private const double BearingDistance = 5;
 
-        // More lanes than this round is no small loop, however short.
-        private const int MaxRingLanes = 32;
+        // More roads than this round is no small loop, however short.
+        private const int MaxRingWays = 32;
 
         // For each lane asked about, its rings; and the ring found on each side of each lane so far.
-        private readonly Dictionary<LaneKey, Ring[]> _of = [];
-        private readonly Dictionary<(LaneKey Lane, bool Left), Ring> _found = [];
+        private readonly Dictionary<WayKey, Ring[]> _of = [];
+        private readonly Dictionary<(WayKey Way, bool Left), Ring> _found = [];
 
         /// <summary>The rings a lane is part of: at most one on each side of it.</summary>
         public Ring[] Of(RouteStep step)
         {
-            LaneKey key = LaneKey.Of(step);
+            WayKey key = WayKey.Of(step);
             if (!_of.TryGetValue(key, out Ring[]? rings))
             {
                 Ring? left = _found.GetValueOrDefault((key, true)) ?? Find(step, left: true);
@@ -65,7 +65,8 @@ public sealed partial class AgentTechnique
         /// </summary>
         private Ring? Find(RouteStep first, bool left)
         {
-            var lanes = new HashSet<LaneKey>();
+            var ways = new HashSet<WayKey>();
+            int width = int.MaxValue; // The fewest lanes of any of its roads.
             var segments = new HashSet<SegmentId>();
             var outline = new List<Point3>();
             double length = 0;
@@ -74,12 +75,13 @@ public sealed partial class AgentTechnique
             do
             {
                 // A road walked both ways is a dead end or a bridge between two loops, not a ring.
-                if (!segments.Add(id) || lanes.Count >= MaxRingLanes)
+                if (!segments.Add(id) || ways.Count >= MaxRingWays)
                 {
                     return null;
                 }
 
-                lanes.Add(new LaneKey(id.Value, forward));
+                ways.Add(new WayKey(id.Value, forward));
+                width = Math.Min(width, roads.LanesInto(new JunctionArm(id, AtStart: !forward)));
                 IReadOnlyList<Point3> points = roads.PolylineOf(id);
                 length += Polyline.Length(points);
                 if (length > MaxRingLength)
@@ -113,10 +115,12 @@ public sealed partial class AgentTechnique
 
             // Room for so many end to end, of which only part may be used. One at least.
             // Fewer than its roads, so that there is never a vehicle at the head of every one of them.
-            var found = new Ring(lanes, Math.Clamp((int)(RingFill * length / spacing), 1, Math.Max(1, lanes.Count - 1)));
-            foreach (LaneKey lane in lanes)
+            // With more lanes there is room for as many times more.
+            int room = (int)Math.Min(RingFill * length / spacing * width, int.MaxValue / 2);
+            var found = new Ring(ways, Math.Clamp(room, 1, (int)Math.Clamp(((long)ways.Count * width) - 1, 1, int.MaxValue)));
+            foreach (WayKey way in ways)
             {
-                _found[(lane, left)] = found;
+                _found[(way, left)] = found;
             }
 
             return found;

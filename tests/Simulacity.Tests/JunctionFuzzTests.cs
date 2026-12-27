@@ -9,8 +9,9 @@ using Xunit.Abstractions;
 namespace Simulacity.Tests;
 
 /// <summary>
-/// Random networks, limits, signals and traffic: no two vehicles whose paths cross are ever in a junction
-/// in the same step, and every trip ends (decision 0031).
+/// Random networks of one to three lanes, limits, signals with left-turn stages and offsets, and traffic: no two
+/// vehicles whose paths cross are ever in a junction in the same step, and every trip ends (decisions 0031, 0038
+/// and 0039).
 /// </summary>
 public class JunctionFuzzTests(ITestOutputHelper output)
 {
@@ -18,16 +19,19 @@ public class JunctionFuzzTests(ITestOutputHelper output)
 
     // The wide grid, and a tight one where signalled junctions have short links and blocks are rings (decision 0034).
     [Theory]
-    [InlineData(70)]
-    [InlineData(25)]
-    public void Crossing_vehicles_never_share_a_junction_and_every_trip_ends(int pitch)
+    [InlineData(70, 1)]
+    [InlineData(25, 1)]
+    [InlineData(70, 2)]
+    [InlineData(70, 3)]
+    [InlineData(25, 3)]
+    public void Crossing_vehicles_never_share_a_junction_and_every_trip_ends(int pitch, int lanes)
     {
         int gaveUp = 0, trips = 0, visits = 0, shared = 0;
         for (int seed = 0; seed < 60; seed++)
         {
             var random = new Random(seed);
             var world = new World(new LandGrid(100, 100, 10));
-            NodeId[] nodes = RandomRoads(world, random, pitch);
+            NodeId[] nodes = RandomRoads(world, random, pitch, lanes);
             var technique = new AgentTechnique();
             var vehicles = new List<Agent>();
             for (int i = 0; i < 80; i++)
@@ -38,6 +42,7 @@ public class JunctionFuzzTests(ITestOutputHelper output)
                 vehicles.Add(agent);
             }
 
+            var lanesTaken = new Dictionary<(Agent, Route, int), int>(); // Which lane, on each step of a route.
             for (int tick = 0; tick < 4000 && vehicles.Any(v => v.State == AgentState.Travelling); tick++)
             {
                 double dt = seed % 3 == 0 ? 0.5 : 1;
@@ -46,11 +51,18 @@ public class JunctionFuzzTests(ITestOutputHelper output)
 
                 technique.Step(world, dt);
 
-                var inJunction = new Dictionary<NodeId, List<(Agent Agent, (SegmentId, bool)? In, (SegmentId, bool)? Out)>>();
+                var inJunction = new Dictionary<NodeId, List<(Agent Agent, End? In, End? Out)>>();
                 foreach (var (agent, route, index, distance) in before)
                 {
                     double moved = agent.CurrentSpeed * dt;
-                    foreach (var (node, at, from, to) in Passes(world.Roads, route, index, distance))
+                    for (int i = 0; i < agent.Planned.Count; i++)
+                    {
+                        lanesTaken[(agent, route, agent.PlannedFrom + i)] = agent.Planned[i];
+                    }
+
+                    End? InLane(int i, (SegmentId, bool)? arm) => arm is var (segment, atStart) ? (segment, atStart, lanesTaken[(agent, route, i)]) : null;
+
+                    foreach (var (node, step, at, fromArm, toArm) in Passes(world.Roads, route, index, distance))
                     {
                         bool settingOff = index == 0 && distance == 0 && moved == 0;
                         if (!settingOff && 0 < at + Radius - 1e-5 && moved > at - Radius + 1e-5)
@@ -60,6 +72,8 @@ public class JunctionFuzzTests(ITestOutputHelper output)
                                 inJunction[node] = list = [];
                             }
 
+                            // A junction far off may not have had its lanes chosen, but this one is being passed.
+                            End? from = InLane(step, fromArm), to = InLane(step + 1, toArm);
                             visits++;
                             foreach (var other in list)
                             {
@@ -99,7 +113,7 @@ public class JunctionFuzzTests(ITestOutputHelper output)
 
     // A jittered grid of nodes joined to some neighbours, with diagonals that cross, stubs a few metres long,
     // speed limits and signals.
-    internal static NodeId[] RandomRoads(World world, Random random, int pitch = 70)
+    internal static NodeId[] RandomRoads(World world, Random random, int pitch = 70, int lanes = 1)
     {
         const int size = 5;
         var grid = new NodeId[size, size];
@@ -159,27 +173,57 @@ public class JunctionFuzzTests(ITestOutputHelper output)
             }
         }
 
+        // Drawn only when asked for, so that one lane gives the same roads as ever.
+        if (lanes > 1)
+        {
+            foreach (RoadSegment segment in world.Roads.Segments.OrderBy(s => s.Id.Value).ToList())
+            {
+                world.Roads.SetLanes(segment.Id, 1 + random.Next(lanes), 1 + random.Next(lanes));
+            }
+        }
+
         NodeId[] nodes = [.. world.Roads.Nodes.Select(n => n.Id).Where(n => world.Roads.SegmentsAt(n).Count > 0).OrderBy(n => n.Value)];
         foreach (NodeId node in nodes)
         {
             if (world.Roads.SegmentsAt(node).Count >= 3 && random.Next(4) == 0)
             {
                 world.Roads.SetSignal(node, new TrafficSignal(5 + random.Next(20)));
+                if (lanes > 1)
+                {
+                    double green = world.Roads.SignalAt(node)!.GreenSeconds;
+                    double left = random.Next(2) == 0 ? 0 : 3 + random.Next(18);
+                    world.Roads.SetSignal(node, new TrafficSignal(green, left, random.Next(60)));
+                }
+            }
+        }
+
+        // Some arrows painted by hand, that needn't suit the roads.
+        if (lanes > 1)
+        {
+            foreach (RoadSegment segment in world.Roads.Segments.OrderBy(s => s.Id.Value).ToList())
+            {
+                var arm = new JunctionArm(segment.Id, AtStart: random.Next(2) == 0);
+                if (random.Next(8) == 0)
+                {
+                    world.Roads.SetTurnArrows(
+                        arm, [.. Enumerable.Range(0, world.Roads.LanesInto(arm)).Select(_ => (TurnArrows)(1 + random.Next(7)))]);
+                }
             }
         }
 
         return nodes;
     }
 
-    // Every junction on a route from the step a vehicle was on, how far ahead of it, and the arms it uses.
-    private static IEnumerable<(NodeId Node, double At, (SegmentId, bool)? In, (SegmentId, bool)? Out)> Passes(
+    // Every junction on a route from the step a vehicle was on: the step that ends at it (-1 for one it sets off
+    // from), how far ahead of the vehicle it is, and the arms it uses.
+    private static IEnumerable<(NodeId Node, int Step, double At, (SegmentId, bool)? In, (SegmentId, bool)? Out)> Passes(
         RoadNetwork roads, Route route, int index, double distance)
     {
         bool Junction(NodeId node) => roads.SegmentsAt(node).Count >= 3;
 
         if (index == 0 && distance < Radius && Junction(route.Steps[0].From))
         {
-            yield return (route.Steps[0].From, -distance, null, (route.Steps[0].Segment, route.Steps[0].Forward));
+            yield return (route.Steps[0].From, -1, -distance, null, (route.Steps[0].Segment, route.Steps[0].Forward));
         }
 
         double at = -distance;
@@ -195,7 +239,7 @@ public class JunctionFuzzTests(ITestOutputHelper output)
             if (Junction(step.To))
             {
                 (SegmentId, bool)? next = i + 1 < route.Steps.Count ? (route.Steps[i + 1].Segment, route.Steps[i + 1].Forward) : null;
-                yield return (step.To, at, (step.Segment, !step.Forward), next);
+                yield return (step.To, i, at, (step.Segment, !step.Forward), next);
             }
         }
 
@@ -203,40 +247,55 @@ public class JunctionFuzzTests(ITestOutputHelper output)
         if (index > 0 && distance < Radius && Junction(route.Steps[index].From))
         {
             RouteStep last = route.Steps[index - 1];
-            yield return (route.Steps[index].From, -distance, (last.Segment, !last.Forward), (route.Steps[index].Segment, route.Steps[index].Forward));
+            yield return (
+                route.Steps[index].From, index - 1, -distance, (last.Segment, !last.Forward),
+                (route.Steps[index].Segment, route.Steps[index].Forward));
         }
     }
 
-    // Whether two paths through a node meet, worked out from where the lanes are: traffic keeps to the right,
-    // so round the node each arm has its way out just clockwise of it and its way in just the other side.
-    private static bool Cross(
-        RoadNetwork roads, NodeId node, ((SegmentId Segment, bool AtStart)? In, (SegmentId Segment, bool AtStart)? Out) a,
-        ((SegmentId Segment, bool AtStart)? In, (SegmentId Segment, bool AtStart)? Out) b)
+    // Whether two paths through a node meet, worked out from where the lanes are: traffic keeps to the right, so
+    // round the node each arm has its ways out just clockwise of it and its ways in just the other side, lane 0 of
+    // each nearest the arm's middle.
+    private static bool Cross(RoadNetwork roads, NodeId node, (End? In, End? Out) a, (End? In, End? Out) b)
     {
         if (a.In == b.In)
         {
-            return false;
+            return false; // The same lane of the same arm, or both setting off.
         }
 
-        if (a.In is null || a.Out is null || b.In is null || b.Out is null || a.In == a.Out || b.In == b.Out || a.Out == b.Out)
+        bool sameArm = a.In is { } x && b.In is { } y && (x.Segment, x.AtStart) == (y.Segment, y.AtStart);
+        if (a.In is null || a.Out is null || b.In is null || b.Out is null)
+        {
+            return !sameArm;
+        }
+
+        static bool SameArm(End p, End q) => (p.Segment, p.AtStart) == (q.Segment, q.AtStart);
+
+        if (a.Out == b.Out || (!sameArm && (SameArm(a.In.Value, a.Out.Value) || SameArm(b.In.Value, b.Out.Value))))
         {
             return true;
         }
 
-        (double X, double Y) Point((SegmentId Segment, bool AtStart) arm, double side)
+        (double X, double Y) Point(End arm, double side)
         {
             IReadOnlyList<Point3> points = roads.PolylineOf(arm.Segment);
             Point3 from = roads.GetNode(node).Position, to = arm.AtStart ? points[1] : points[^2];
-            double angle = Math.Atan2(to.Y - from.Y, to.X - from.X) + side;
+            double angle = Math.Atan2(to.Y - from.Y, to.X - from.X) + (side * (arm.Lane + 1));
             return (Math.Cos(angle), Math.Sin(angle));
         }
 
-        var p = Point(a.In.Value, 0.002);
-        var q = Point(a.Out.Value, -0.002);
-        var r = Point(b.In.Value, 0.002);
-        var s = Point(b.Out.Value, -0.002);
+        var p = Point(a.In.Value, 0.0002);
+        var q = Point(a.Out.Value, -0.0002);
+        var r = Point(b.In.Value, 0.0002);
+        var s = Point(b.Out.Value, -0.0002);
         static double Side((double X, double Y) from, (double X, double Y) to, (double X, double Y) point) =>
             ((to.X - from.X) * (point.Y - from.Y)) - ((to.Y - from.Y) * (point.X - from.X));
         return Side(p, q, r) * Side(p, q, s) < 0 && Side(r, s, p) * Side(r, s, q) < 0;
+    }
+
+    // A lane of an arm.
+    private readonly record struct End(SegmentId Segment, bool AtStart, int Lane)
+    {
+        public static implicit operator End((SegmentId Segment, bool AtStart, int Lane) end) => new(end.Segment, end.AtStart, end.Lane);
     }
 }

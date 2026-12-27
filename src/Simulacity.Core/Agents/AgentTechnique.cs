@@ -13,8 +13,8 @@ namespace Simulacity.Core.Agents;
 /// added in memory, so the same agents and world always give the same result.
 /// <para>
 /// <b>Vehicles queue (decision 0021).</b> A vehicle never gets closer than
-/// <see cref="AgentOptions.MinimumSpacing"/> to the vehicle ahead of it on its route. Vehicles are indexed by lane (a
-/// segment and a direction of travel), rebuilt from the agents' state at the start of every step, so
+/// <see cref="AgentOptions.MinimumSpacing"/> to the vehicle ahead of it on its route. Vehicles are indexed by lane (of a
+/// segment, in a direction of travel), rebuilt from the agents' state at the start of every step, so
 /// the work is proportional to the number of vehicles. A vehicle looks ahead along its route into the
 /// lanes it is about to enter, and moves only after the vehicle it finds there has moved (decision
 /// 0024). Otherwise the one nearest the end of its segment moves first (ties by ID), so the result
@@ -37,6 +37,10 @@ namespace Simulacity.Core.Agents;
 /// other side. Where several want it in the same step the one with priority goes first. Elsewhere, where
 /// lanes merge, the vehicle nearer the node goes first.
 /// People ignore all of this and walk through everything.
+/// </para>
+/// <para>
+/// <b>Lanes (decision 0039).</b> A vehicle gets into a lane for its next turn, changes lanes where that is safe to
+/// get on faster, and never stops to wait for a change.
 /// </para>
 /// <para>
 /// <b>Changes under way (decision 0028).</b> Vehicles plan again when a speed limit changes, agents on a
@@ -389,7 +393,10 @@ public sealed partial class AgentTechnique : ISimulationTechnique
             _corners = new Corners(roads, Options.LateralAcceleration);
         }
 
-        new Traffic(roads, Options, _rings, _corners, deltaSeconds, _seconds).Run(vehicles);
+        var traffic = new Traffic(roads, Options, _rings, _corners, PlansFor(roads), deltaSeconds, _seconds);
+        traffic.Run(vehicles);
+        WrongLaneTurns += traffic.WrongLaneTurns;
+        LaneChanges += traffic.LaneChanges;
     }
 
     /// <summary>A vehicle is only called blocked if it was held up by more than this many metres.</summary>
@@ -539,6 +546,8 @@ public sealed partial class AgentTechnique : ISimulationTechnique
         agent.RouteCutShort = false;
         agent.StepIndex = 0;
         agent.DistanceOnStep = 0;
+        agent.Lane = 0;
+        agent.ChoosesLane = agent.Kind == AgentKind.Vehicle;
         if (route.Steps.Count == 0)
         {
             Stop(roads, agent, AgentState.Arrived, route.Start);
@@ -561,6 +570,7 @@ public sealed partial class AgentTechnique : ISimulationTechnique
         agent.Velocity = 0;
         agent.StepIndex = 0;
         agent.DistanceOnStep = 0;
+        agent.Lane = 0;
         agent.Node = at;
         agent.Position = roads.GetNode(at).Position;
     }

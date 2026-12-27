@@ -721,7 +721,7 @@ public class VehicleQueueTests
             foreach (var lane in travelling.GroupBy(agent =>
             {
                 RouteStep step = agent.Route!.Steps[agent.StepIndex];
-                return (step.Segment.Value, step.Forward);
+                return (step.Segment.Value, step.Forward, agent.Lane);
             }))
             {
                 List<Agent> ordered = [.. lane.OrderByDescending(agent => agent.DistanceOnStep).ThenBy(agent => agent.Id.Value)];

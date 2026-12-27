@@ -133,8 +133,21 @@ public sealed class Agent
     /// </summary>
     public bool GaveUp { get; internal set; }
 
+    /// <summary>The lanes planned for this step of the simulation: that of step <see cref="PlannedFrom"/> first.</summary>
+    internal List<int> Planned { get; } = [];
+
+    /// <summary>The route step the first of <see cref="Planned"/> is for.</summary>
+    internal int PlannedFrom { get; set; }
+
+    /// <summary>How long before the vehicle may change lanes again just to get on faster, in seconds.</summary>
+    internal double LaneChangeWait { get; set; }
+
+    /// <summary>Whether the vehicle has set off since the last step and has yet to be given a lane to start in.</summary>
+    internal bool ChoosesLane { get; set; }
+
     /// <summary>
-    /// The lane of the current step the vehicle is in, 0 being the leftmost (decision 0037). Always 0 so far.
+    /// The lane of the current step the vehicle is in, 0 being the leftmost (decision 0037). How it is chosen is
+    /// decision 0039.
     /// </summary>
     public int Lane { get; internal set; }
 

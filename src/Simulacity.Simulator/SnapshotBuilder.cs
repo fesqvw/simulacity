@@ -27,7 +27,7 @@ public static class SnapshotBuilder
         return new SimulationSnapshot(simulation.Tick, From(simulation.World.Land), From(simulation.World, simulation.ElapsedSeconds))
         {
             Buildings = [.. simulation.World.Buildings.All.OrderBy(building => building.Id.Value).Select(ToBuilding)],
-            Agents = [.. simulation.Agents.OrderBy(agent => agent.Id.Value).Select(ToAgent)],
+            Agents = [.. simulation.Agents.OrderBy(agent => agent.Id.Value).Select(agent => ToAgent(simulation, agent))],
             TickSeconds = Simulation.TickSeconds,
             Clock = simulation.Commuters is { } commuters ? new ClockSnapshot(commuters.Day, commuters.TimeOfDayHours) : null,
             Revisions = new RevisionsSnapshot(world.Id, world.LandVersion, world.RoadsVersion, world.BuildingsVersion),
@@ -36,7 +36,7 @@ public static class SnapshotBuilder
         };
     }
 
-    private static AgentSnapshot ToAgent(Agent agent) =>
+    private static AgentSnapshot ToAgent(Simulation simulation, Agent agent) =>
         new(
             agent.Id.Value,
             agent.Kind switch
@@ -59,17 +59,24 @@ public static class SnapshotBuilder
             CurrentSpeed = agent.State == AgentState.Travelling ? agent.CurrentSpeed : 0,
             IsBlocked = agent.State == AgentState.Travelling && agent.IsBlocked,
             OnRoad = agent.State == AgentState.Travelling && agent.Route is { } route && agent.StepIndex < route.Steps.Count
-                ? ToLocation(route, agent.StepIndex, agent.DistanceOnStep, agent.Lane)
+                ? ToLocation(
+                    route,
+                    agent.StepIndex,
+                    agent.DistanceOnStep,
+                    agent.Lane,
+                    simulation.Technique is AgentTechnique technique ? technique.NextLane(simulation.World.Roads, agent) : 0)
                 : null,
         };
 
-    private static RoadLocationSnapshot ToLocation(Route route, int index, double distance, int lane)
+    private static RoadLocationSnapshot ToLocation(Route route, int index, double distance, int lane, int nextLane)
     {
         RouteStep step = route.Steps[index];
         bool last = index + 1 >= route.Steps.Count;
         return new RoadLocationSnapshot(step.Segment.Value, step.Forward, Math.Min(distance, step.Length))
         {
-            Next = last ? null : new RoadLegSnapshot(route.Steps[index + 1].Segment.Value, route.Steps[index + 1].Forward),
+            Next = last
+                ? null
+                : new RoadLegSnapshot(route.Steps[index + 1].Segment.Value, route.Steps[index + 1].Forward) { Lane = nextLane },
             IsLast = last,
             Lane = lane,
         };
