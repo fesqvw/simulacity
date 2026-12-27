@@ -103,6 +103,17 @@ Residents can commute: `commuters on` sends the residents of the homes to jobs i
 
 The terrain can be shaped with `height` (one corner, or a rectangle of corners) and `hill`. `load <file>` runs a map script (`#` starts a comment at the start of a line or after a space), `new <width> <height>` starts an empty map of up to a million cells ([decision 0027](docs/decisions/0027-input-and-snapshot-limits.md)), and `help` lists every command.
 
+## The 3D renderer
+
+A second renderer draws the same simulation in 3D with [Godot](https://godotengine.org) ([decision 0033](docs/decisions/0033-godot-renderer.md)). It needs the Godot 4.8 .NET editor. Run it beside the simulator, in either order:
+
+```sh
+dotnet run --project src/Simulacity.Simulator
+dotnet build && godot --path src/Simulacity.Renderer.Godot
+```
+
+Left-drag, **WASD** or the arrows move; right or middle drag, **Q**/**E** and **R**/**V** turn and tilt; the wheel or **`+`**/**`-`** zoom. **F** fits the map, **H** toggles height colours, **L** speed limits, **F1** the controls, **I** all text, and **Esc** quits.
+
 ## Project layout
 
 | Path | What it is |
@@ -112,6 +123,9 @@ The terrain can be shaped with `height` (one corner, or a rectangle of corners) 
 | `src/Simulacity.Transport.NamedPipes` | That interface over named pipes |
 | `src/Simulacity.Simulator` | Console app: takes commands and runs the simulation |
 | `src/Simulacity.Renderer.Console` | Console app: draws the simulation |
+| `src/Simulacity.Renderer.Godot` | Godot project: draws the simulation in 3D |
+| `src/Simulacity.Renderer.Geometry` | Meshes and movement for the 3D renderer, without Godot |
+| `scripts` | Screenshots, recordings and CI checks for the 3D renderer |
 | `maps` | Map scripts, including the starting map |
 | `tests/Simulacity.Tests` | Tests |
 

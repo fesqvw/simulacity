@@ -78,14 +78,16 @@
 
 ## Godot front end
 
-Notes: [research/godot.md](research/godot.md). Godot 4.8 .NET can reference our `net10.0` libraries.
+Notes: [research/godot.md](research/godot.md). Decision: [0033](decisions/0033-godot-renderer.md).
 
-- [ ] Decision record: a Godot renderer over the named pipe first, and where the project lives
-- [ ] Project in the solution: receive snapshots, draw terrain and water, camera
-- [ ] Draw roads, bridges, tunnels, buildings, agents and the time
-- [ ] Snapshot: change counters for land, roads and buildings, and what smooth movement needs
-- [ ] Road widths and building heights, in the model or the renderer
-- [ ] CI: build and test, later an export check
+- [x] 3D renderer over the named pipe: terrain, roads, bridges, tunnels, junctions, signals, buildings, vehicles, people, HUD
+- [x] CI: build, test, Godot smoke test and export check
+- [ ] Carry each agent's next segment, so turns are drawn from the start (0033)
+- [ ] Keep every vehicle drawn: those waiting to pull out disappear for a moment
+- [ ] Stop arrived cars rolling on into their parking spots
+- [ ] Brake on arrival and slow for turns, in the simulation (0032)
+- [ ] Chunk terrain and building meshes for city-sized maps; tunnel portal cut-outs; lit windows at night
+- [ ] Try it with a real GPU, mouse and keyboard, and on Windows and macOS
 
 ## OpenStreetMap import
 
