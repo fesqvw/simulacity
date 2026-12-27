@@ -59,11 +59,11 @@ public static class SnapshotBuilder
             CurrentSpeed = agent.State == AgentState.Travelling ? agent.CurrentSpeed : 0,
             IsBlocked = agent.State == AgentState.Travelling && agent.IsBlocked,
             OnRoad = agent.State == AgentState.Travelling && agent.Route is { } route && agent.StepIndex < route.Steps.Count
-                ? ToLocation(route, agent.StepIndex, agent.DistanceOnStep)
+                ? ToLocation(route, agent.StepIndex, agent.DistanceOnStep, agent.Lane)
                 : null,
         };
 
-    private static RoadLocationSnapshot ToLocation(Route route, int index, double distance)
+    private static RoadLocationSnapshot ToLocation(Route route, int index, double distance, int lane)
     {
         RouteStep step = route.Steps[index];
         bool last = index + 1 >= route.Steps.Count;
@@ -71,6 +71,7 @@ public static class SnapshotBuilder
         {
             Next = last ? null : new RoadLegSnapshot(route.Steps[index + 1].Segment.Value, route.Steps[index + 1].Forward),
             IsLast = last,
+            Lane = lane,
         };
     }
 
@@ -119,13 +120,14 @@ public static class SnapshotBuilder
     private static RoadsSnapshot From(World world, double seconds)
     {
         RoadNetwork roads = world.Roads;
+        var junctions = roads.Nodes.ToDictionary(node => node.Id, node => Junction.At(roads, node.Id));
         RoadNodeSnapshot[] nodes =
         [
             .. roads.Nodes
                 .OrderBy(node => node.Id.Value)
                 .Select(node => new RoadNodeSnapshot(node.Id.Value, ToPosition(node.Position))
                 {
-                    Signals = SignalsAt(roads, node.Id, seconds),
+                    Signals = SignalsAt(roads, node.Id, junctions[node.Id], seconds),
                 }),
         ];
 
@@ -141,6 +143,10 @@ public static class SnapshotBuilder
                     [.. world.StretchesOf(segment.Id).Select(ToStretch)])
                 {
                     SpeedLimit = segment.SpeedLimit,
+                    LanesForward = segment.LanesForward,
+                    LanesBackward = segment.LanesBackward,
+                    ArrowsForward = ArrowsAt(roads, junctions, segment, atStart: false),
+                    ArrowsBackward = ArrowsAt(roads, junctions, segment, atStart: true),
                 }),
         ];
 
@@ -148,10 +154,28 @@ public static class SnapshotBuilder
     }
 
     // The lights as they will be for the next step, which is the one that starts now.
-    private static SignalArmSnapshot[]? SignalsAt(RoadNetwork roads, NodeId node, double seconds) =>
-        roads.SignalAt(node) is { } signal && Junction.At(roads, node) is { } junction
-            ? [.. junction.Arms.Select(arm => new SignalArmSnapshot(arm.Segment.Value, arm.AtStart, junction.IsGreen(arm, signal, seconds)))]
+    private static SignalArmSnapshot[]? SignalsAt(RoadNetwork roads, NodeId node, Junction? junction, double seconds) =>
+        roads.SignalAt(node) is { } signal && junction is not null
+            ? [.. junction.Arms.Select(arm => new SignalArmSnapshot(arm.Segment.Value, arm.AtStart, junction.IsGreen(arm, signal, seconds))
+            {
+                LaneGreens = [.. Enumerable.Range(0, junction.LanesInto(arm)).Select(lane => junction.IsGreen(arm, lane, signal, seconds))],
+            })]
             : null;
+
+    private static TurnArrowsSnapshot[] ArrowsAt(
+        RoadNetwork roads, Dictionary<NodeId, Junction?> junctions, RoadSegment segment, bool atStart)
+    {
+        var arm = new JunctionArm(segment.Id, atStart);
+        IReadOnlyList<TurnArrows> arrows = junctions[atStart ? segment.Start : segment.End] is { } junction
+            ? junction.ArrowsAt(arm)
+            : roads.TurnArrowsAt(arm);
+        return [.. arrows.Select(ToArrows)];
+    }
+
+    private static TurnArrowsSnapshot ToArrows(TurnArrows arrows) =>
+        ((arrows & TurnArrows.Left) != 0 ? TurnArrowsSnapshot.Left : 0)
+        | ((arrows & TurnArrows.Through) != 0 ? TurnArrowsSnapshot.Through : 0)
+        | ((arrows & TurnArrows.Right) != 0 ? TurnArrowsSnapshot.Right : 0);
 
     private static RoadStretchSnapshot ToStretch(RoadStretch stretch) =>
         new(

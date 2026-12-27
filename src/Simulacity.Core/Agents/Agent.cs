@@ -133,6 +133,11 @@ public sealed class Agent
     /// </summary>
     public bool GaveUp { get; internal set; }
 
+    /// <summary>
+    /// The lane of the current step the vehicle is in, 0 being the leftmost (decision 0037). Always 0 so far.
+    /// </summary>
+    public int Lane { get; internal set; }
+
     /// <summary>The index in <see cref="Route"/> of the step being travelled.</summary>
     public int StepIndex { get; internal set; }
 

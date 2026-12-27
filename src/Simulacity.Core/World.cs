@@ -35,7 +35,10 @@ public sealed class World(LandGrid land)
     /// <summary>Goes up whenever a land cell or corner elevation changes.</summary>
     public long LandVersion => Land.Version;
 
-    /// <summary>Goes up whenever a road node or segment is added, removed or changed, speed limits included. Not for signals.</summary>
+    /// <summary>
+    /// Goes up whenever a road node or segment is added, removed or changed, speed limits, lanes and turn arrows
+    /// included. Not for signals.
+    /// </summary>
     public long RoadsVersion => Roads.Version;
 
     /// <summary>Goes up whenever a building is added or removed.</summary>
@@ -56,19 +59,59 @@ public sealed class World(LandGrid land)
     /// <exception cref="ArgumentException">
     /// The road can't be added, for example because it would cross water at ground level. Nothing is changed.
     /// </exception>
-    public RoadAddition AddRoad(NodeId start, NodeId end, SegmentShape? shape = null)
+    /// <exception cref="ArgumentOutOfRangeException">A number of lanes is less than 1. Nothing is changed.</exception>
+    public RoadAddition AddRoad(
+        NodeId start, NodeId end, SegmentShape? shape = null, int lanesForward = 1, int lanesBackward = 1)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThan(lanesForward, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(lanesBackward, 1);
         if (Roads.ContainsNode(start) && Roads.ContainsNode(end) && start != end)
         {
             CheckRoad((shape ?? PolylineShape.Straight)
-                .ToPolyline(Roads.GetNode(start).Position, Roads.GetNode(end).Position), "The road");
+                .ToPolyline(Roads.GetNode(start).Position, Roads.GetNode(end).Position), "The road", lanesForward, lanesBackward);
         }
 
         // Joining roads can change their heights next to a junction, so those pieces are checked too.
-        return Roads.AddRoad(start, end, shape, piece => CheckRoad(piece, "Where the roads join, a road"));
+        return Roads.AddRoad(
+            start,
+            end,
+            shape,
+            (piece, forward, backward) => CheckRoad(piece, "Where the roads join, a road", forward, backward),
+            lanesForward,
+            lanesBackward);
     }
 
-    private void CheckRoad(IReadOnlyList<Point3> polyline, string subject)
+    /// <summary>
+    /// Sets the number of lanes each way on a road segment (decision 0037). A wider road can't reach into a
+    /// building. Turn arrows set for a direction whose number of lanes changes go back to automatic.
+    /// </summary>
+    /// <returns>The segment, as it is now.</returns>
+    /// <exception cref="KeyNotFoundException">There is no such segment.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A number of lanes is less than 1.</exception>
+    /// <exception cref="InvalidOperationException">The road would then reach into a building. Nothing is changed.</exception>
+    public RoadSegment SetLanes(SegmentId id, int forward, int backward)
+    {
+        RoadSegment segment = Roads.GetSegment(id);
+        ArgumentOutOfRangeException.ThrowIfLessThan(forward, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(backward, 1);
+        if (forward > segment.LanesForward || backward > segment.LanesBackward)
+        {
+            IReadOnlyList<Point3> polyline = Roads.PolylineOf(id);
+            foreach (Building building in BuildingRules.BuildingsAlong(Land, Buildings, polyline, forward, backward))
+            {
+                if (BuildingRules.RunsThroughCellAtGround(Land, polyline, building.X, building.Y, forward, backward))
+                {
+                    throw new InvalidOperationException(
+                        $"Road {id} would then reach into building {building.Id} on cell ({building.X}, {building.Y}). " +
+                        "Remove the building first.");
+                }
+            }
+        }
+
+        return Roads.SetLanes(id, forward, backward);
+    }
+
+    private void CheckRoad(IReadOnlyList<Point3> polyline, string subject, int lanesForward, int lanesBackward)
     {
         if (RoadProfile.TryFindGroundLevelWater(Land, polyline, out Point3 where))
         {
@@ -78,9 +121,9 @@ public sealed class World(LandGrid land)
                 $"or lower it more than {RoadProfile.GradeTolerance} m below the bed for a tunnel.");
         }
 
-        foreach (Building building in BuildingRules.BuildingsAlong(Land, Buildings, polyline))
+        foreach (Building building in BuildingRules.BuildingsAlong(Land, Buildings, polyline, lanesForward, lanesBackward))
         {
-            if (BuildingRules.RunsThroughCellAtGround(Land, polyline, building.X, building.Y))
+            if (BuildingRules.RunsThroughCellAtGround(Land, polyline, building.X, building.Y, lanesForward, lanesBackward))
             {
                 throw new ArgumentException(
                     $"{subject} would run through building {building.Id} on cell ({building.X}, {building.Y}). " +
@@ -96,7 +139,7 @@ public sealed class World(LandGrid land)
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">The cell is outside the grid, or the type isn't a building type.</exception>
     /// <exception cref="ArgumentException">
-    /// The cell is water, has a building, or has a road through it. Nothing is changed.
+    /// The cell is water, has a building, or has a road through it or a wide road reaching into it. Nothing is changed.
     /// </exception>
     public Building AddBuilding(BuildingType type, int x, int y)
     {
@@ -270,7 +313,23 @@ public sealed class World(LandGrid land)
         RevertIfRoadInWater(
             Revert, cells.Min(cell => cell.X), cells.Min(cell => cell.Y), cells.Max(cell => cell.X), cells.Max(cell => cell.Y));
 
-        // Where the ground moves, a bridge can also come down to ground level inside a building's cell.
+        // Where the ground moves, a bridge can also come down to ground level inside a building's cell. A wide road
+        // can then reach into a building some cells away from the ground that moved.
+        double reach = Roads.WideSegments.Select(Roads.GetSegment)
+            .Select(road => BuildingRules.ReachOf(Math.Max(road.LanesForward, road.LanesBackward)))
+            .DefaultIfEmpty(0)
+            .Max();
+        if (reach > 0)
+        {
+            double around = Math.Ceiling(reach / Land.CellSize);
+            int minX = cells.Min(cell => cell.X), maxX = cells.Max(cell => cell.X);
+            int minY = cells.Min(cell => cell.Y), maxY = cells.Max(cell => cell.Y);
+            cells.UnionWith(Buildings.All
+                .Where(building => building.X >= minX - around && building.X <= maxX + around
+                    && building.Y >= minY - around && building.Y <= maxY + around)
+                .Select(building => (building.X, building.Y)));
+        }
+
         foreach ((int x, int y) in cells.OrderBy(cell => cell.Y).ThenBy(cell => cell.X))
         {
             if (Buildings.TryGetAt(x, y, out Building? building)

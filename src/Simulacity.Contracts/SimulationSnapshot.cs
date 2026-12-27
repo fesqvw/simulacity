@@ -133,8 +133,38 @@ public sealed record RoadNodeSnapshot(int Id, Position Position)
 /// <summary>The light for traffic coming into a signalled junction from one road.</summary>
 /// <param name="Segment">The ID of the road segment.</param>
 /// <param name="AtStart">Whether the junction is at the segment's start node rather than its end node.</param>
-/// <param name="IsGreen">Whether the light is green; otherwise it is red.</param>
-public sealed record SignalArmSnapshot(int Segment, bool AtStart, bool IsGreen);
+/// <param name="IsGreen">Whether the light for going straight on is green; otherwise it is red.</param>
+public sealed record SignalArmSnapshot(int Segment, bool AtStart, bool IsGreen)
+{
+    private readonly IReadOnlyList<bool> _laneGreens = [];
+
+    /// <summary>
+    /// Whether the light of each lane into the junction from this road is green, lane 0 (the leftmost) first.
+    /// Empty if the sender predates lanes: then every lane shows <see cref="IsGreen"/> (decision 0037).
+    /// </summary>
+    public IReadOnlyList<bool> LaneGreens
+    {
+        get => _laneGreens;
+        init => _laneGreens = value ?? [];
+    }
+}
+
+/// <summary>The ways a lane may be left at the junction it leads to (decision 0037).</summary>
+[Flags]
+public enum TurnArrowsSnapshot
+{
+    /// <summary>No arrows.</summary>
+    None = 0,
+
+    /// <summary>Turning left, U-turns included.</summary>
+    Left = 1,
+
+    /// <summary>Carrying straight on.</summary>
+    Through = 2,
+
+    /// <summary>Turning right.</summary>
+    Right = 4,
+}
 
 /// <summary>A road segment between two nodes.</summary>
 /// <param name="Id">The segment's ID.</param>
@@ -153,6 +183,35 @@ public sealed record RoadSegmentSnapshot(
 {
     /// <summary>The most a vehicle may travel at on the segment, in metres per second, or null if there is no limit.</summary>
     public double? SpeedLimit { get; init; }
+
+    private readonly IReadOnlyList<TurnArrowsSnapshot> _arrowsForward = [];
+    private readonly IReadOnlyList<TurnArrowsSnapshot> _arrowsBackward = [];
+
+    /// <summary>
+    /// The number of lanes from the start node to the end node, right of <see cref="Points"/> seen that way
+    /// (decision 0037). Lane 0 is the leftmost, next to the points. A sender that predates lanes had 1.
+    /// </summary>
+    public int LanesForward { get; init; } = 1;
+
+    /// <summary>The number of lanes from the end node to the start node.</summary>
+    public int LanesBackward { get; init; } = 1;
+
+    /// <summary>
+    /// The turn arrows of each forward lane, for the end node, lane 0 first: those set or the automatic ones. Empty
+    /// if the sender predates lanes.
+    /// </summary>
+    public IReadOnlyList<TurnArrowsSnapshot> ArrowsForward
+    {
+        get => _arrowsForward;
+        init => _arrowsForward = value ?? [];
+    }
+
+    /// <summary>The turn arrows of each backward lane, for the start node, lane 0 first.</summary>
+    public IReadOnlyList<TurnArrowsSnapshot> ArrowsBackward
+    {
+        get => _arrowsBackward;
+        init => _arrowsBackward = value ?? [];
+    }
 }
 
 /// <summary>Whether a stretch of road is on the ground, a bridge or a tunnel.</summary>
@@ -255,9 +314,16 @@ public sealed record RoadLocationSnapshot(int Segment, bool Forward, double Dist
     /// False if the sender predates it.
     /// </summary>
     public bool IsLast { get; init; }
+
+    /// <summary>The lane it is in, 0 being the leftmost of its direction (decision 0037).</summary>
+    public int Lane { get; init; }
 }
 
 /// <summary>A road segment and which way along it.</summary>
 /// <param name="Segment">The ID of the road segment.</param>
 /// <param name="Forward">Whether it is travelled from the segment's start node to its end node.</param>
-public sealed record RoadLegSnapshot(int Segment, bool Forward);
+public sealed record RoadLegSnapshot(int Segment, bool Forward)
+{
+    /// <summary>The lane it will take there, 0 being the leftmost of its direction (decision 0037).</summary>
+    public int Lane { get; init; }
+}

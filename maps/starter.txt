@@ -177,3 +177,10 @@ remove-agent a11
 # draws a signalled node as S, with g or x on each road into it.
 signals 300,200
 signals 300,300 15
+
+## Multi-lane roads (decision 0037)
+# lanes=<n> gives a road n lanes each way, and lanes=<n>/<back> gives it n from its first end to its second and <back>
+# the other way. Where these two cross, the arrows on the lanes are worked out from the roads there; 'turnlanes' sets
+# them by hand. Vehicles all drive in the lane next to the centre line so far.
+road 1000,350 1500,350 lanes=2
+road 1200,250 1200,450 lanes=3/2
