@@ -133,7 +133,7 @@ public sealed partial class AgentTechnique
     }
 
     /// <summary>The lanes, the junctions, and who is about to enter each, while the vehicles move for one step.</summary>
-    private sealed class Traffic(RoadNetwork roads, AgentOptions options, double deltaSeconds, double seconds)
+    private sealed class Traffic(RoadNetwork roads, AgentOptions options, Rings rings, double deltaSeconds, double seconds)
     {
         private readonly double spacing = options.MinimumSpacing;
         private readonly double radius = options.JunctionRadius;
@@ -162,6 +162,9 @@ public sealed partial class AgentTechnique
 
         // Lanes a vehicle has waited too long to set off into: those that can still stop leave room for it.
         private readonly HashSet<LaneKey> _claimed = [];
+
+        // How many vehicles are going round each ring, counting those let in during the step.
+        private readonly Dictionary<Ring, int> _round = [];
 
         private double StoppingDistance(double speed) => Driving.StoppingDistance(speed, options.Deceleration, deltaSeconds);
 
@@ -258,6 +261,7 @@ public sealed partial class AgentTechnique
             });
 
             Occupy(agents);
+            CountRings(agents);
             var vehicles = new List<Vehicle>(agents.Count);
             var order = new Dictionary<Vehicle, int>(agents.Count);
             foreach (Agent agent in agents)
@@ -943,6 +947,13 @@ public sealed partial class AgentTechnique
                 }
 
                 bool full = room < clear - Epsilon; // It couldn't get out again.
+                bool ringFull = false; // No patience gets it into a ring that is too full.
+                for (int k = i; k < end && !ringFull; k++)
+                {
+                    ringFull = RingIsFull(agent, gates[k].Node);
+                }
+
+                full |= ringFull;
                 if (!gates[i].Red && !full && !crossed)
                 {
                     for (; i < end; i++)
@@ -950,6 +961,10 @@ public sealed partial class AgentTechnique
                         Gate gate = gates[i];
                         agent.Holds.Add(new JunctionHold(gate.Node, gate.Movement, gate.Distance + radius));
                         ListAt(_taken, gate.Node).Add((gate.Movement, agent));
+                        foreach (Ring ring in RingsEntered(agent, gate.Node))
+                        {
+                            _round[ring] = _round.GetValueOrDefault(ring) + 1;
+                        }
                     }
 
                     agent.JunctionWaitSeconds = 0;
@@ -966,7 +981,7 @@ public sealed partial class AgentTechnique
 
                     // One that has waited too long keeps the others out until it can go: while others are in
                     // the way, or while the road beyond is only full for the moment.
-                    if (agent.JunctionWaitSeconds >= options.JunctionPatienceSeconds
+                    if (agent.JunctionWaitSeconds >= options.JunctionPatienceSeconds && !ringFull
                         && (!full || blocker?.Agent.CurrentSpeed > 0))
                     {
                         for (int k = i; k < end; k++)
@@ -1075,6 +1090,84 @@ public sealed partial class AgentTechnique
                     ListAt(_taken, hold.Node).Add((hold.Movement, agent));
                 }
             }
+        }
+
+        /// <summary>Counts the vehicles going round each ring: those on it, and those that hold their way in.</summary>
+        private void CountRings(List<Agent> agents)
+        {
+            var seen = new List<Ring>();
+            foreach (Agent agent in agents)
+            {
+                IReadOnlyList<RouteStep> steps = agent.Route!.Steps;
+                bool onRoad = agent.StepIndex > 0 || agent.DistanceOnStep > 0 || agent.Holds.Count > 0;
+                seen.Clear();
+                for (int i = agent.StepIndex; i < steps.Count; i++)
+                {
+                    if (i > agent.StepIndex && !Holds(agent, steps[i].From))
+                    {
+                        break;
+                    }
+
+                    foreach (Ring ring in rings.Of(steps[i]))
+                    {
+                        if (onRoad && !seen.Contains(ring) && GoesRound(steps, i, ring))
+                        {
+                            seen.Add(ring);
+                            _round[ring] = _round.GetValueOrDefault(ring) + 1;
+                        }
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// Whether a route stays on a ring from one step to the next. One that only goes along one road of it
+        /// waits for nothing further round, so it can't be part of a ring locked solid and isn't counted.
+        /// </summary>
+        private static bool GoesRound(IReadOnlyList<RouteStep> steps, int i, Ring ring) =>
+            i + 1 < steps.Count && ring.Lanes.Contains(LaneKey.Of(steps[i])) && ring.Lanes.Contains(LaneKey.Of(steps[i + 1]));
+
+        /// <summary>The rings a vehicle starts going round by going through a junction.</summary>
+        private IEnumerable<Ring> RingsEntered(Agent agent, NodeId node)
+        {
+            IReadOnlyList<RouteStep> steps = agent.Route!.Steps;
+            int i = agent.StepIndex;
+            if (i != 0 || agent.DistanceOnStep > 0 || steps[0].From != node)
+            {
+                while (i < steps.Count && steps[i].To != node)
+                {
+                    i++;
+                }
+
+                i++;
+            }
+
+            if (i >= steps.Count)
+            {
+                yield break;
+            }
+
+            bool setsOff = i == 0;
+            foreach (Ring ring in rings.Of(steps[i]))
+            {
+                if (GoesRound(steps, i, ring) && (setsOff || !ring.Lanes.Contains(LaneKey.Of(steps[i - 1]))))
+                {
+                    yield return ring;
+                }
+            }
+        }
+
+        private bool RingIsFull(Agent agent, NodeId node)
+        {
+            foreach (Ring ring in RingsEntered(agent, node))
+            {
+                if (_round.GetValueOrDefault(ring) >= ring.Capacity)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private void Move(Vehicle vehicle)

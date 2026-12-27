@@ -19,16 +19,19 @@ public class DrivingFuzzTests(ITestOutputHelper output)
     private const double Braking = AgentOptions.DefaultDeceleration;
     private const double Spacing = AgentOptions.DefaultVehicleLength + AgentOptions.DefaultMinimumGap;
 
-    [Fact]
-    public void Braking_is_bounded_reds_are_kept_and_every_trip_ends()
+    [Theory]
+    [InlineData(70, 0)]
+    [InlineData(25, 5)] // The tight grid of decision 0034, where junctions on top of each other still stop a few dead.
+    public void Braking_is_bounded_reds_are_kept_and_every_trip_ends(int pitch, int hardStopsAllowed)
     {
         long moves = 0;
+        var hardStops = new List<string>();
         int trips = 0, gaveUp = 0, lines = 0, onRed = 0;
         for (int seed = 0; seed < 80; seed++)
         {
             var random = new Random(seed);
             var world = new World(new LandGrid(100, 100, 10));
-            NodeId[] nodes = JunctionFuzzTests.RandomRoads(world, random);
+            NodeId[] nodes = JunctionFuzzTests.RandomRoads(world, random, pitch);
             double dt = seed % 4 == 0 ? 0.5 : 1;
             var technique = new AgentTechnique();
             var vehicles = new List<Agent>();
@@ -68,9 +71,10 @@ public class DrivingFuzzTests(ITestOutputHelper output)
                     {
                         // Arriving is the exception: it turns off the road at whatever speed it was going.
                         moves++;
-                        Assert.True(
-                            velocity - agent.Velocity <= (Braking * dt) + 1e-6,
-                            $"seed {seed} tick {tick}: {agent.Id} went from {velocity:F2} to {agent.Velocity:F2} m/s");
+                        if (velocity - agent.Velocity > (Braking * dt) + 1e-6)
+                        {
+                            hardStops.Add($"seed {seed} tick {tick}: {agent.Id} went from {velocity:F2} to {agent.Velocity:F2} m/s");
+                        }
                     }
 
                     // The stop line at the end of the segment it was on, if the step took it over.
@@ -111,6 +115,7 @@ public class DrivingFuzzTests(ITestOutputHelper output)
         }
 
         output.WriteLine($"{trips} trips, {gaveUp} given up, {moves} moves, {lines} signalled stop lines crossed, {onRed} of them after amber");
+        Assert.True(hardStops.Count <= hardStopsAllowed, string.Join(Environment.NewLine, hardStops));
         Assert.True(moves > 500_000 && lines > 1000, $"{moves} moves, {lines} lines");
         Assert.True(gaveUp < trips / 50, $"{gaveUp} of {trips} trips given up");
     }
