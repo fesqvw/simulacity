@@ -33,7 +33,7 @@ public sealed partial class AgentTechnique
         private const double BearingDistance = 5;
 
         private readonly Dictionary<SegmentId, (double Along, double Speed)[]> _bends = [];
-        private readonly Dictionary<(LaneKey In, LaneKey Out), double> _turns = [];
+        private readonly Dictionary<(WayKey In, WayKey Out), double> _turns = [];
 
         /// <summary>
         /// The sharp bends inside a segment: how far each is from the segment's start and the speed round it,
@@ -52,7 +52,7 @@ public sealed partial class AgentTechnique
         /// <summary>The speed round the turn from one step on to the next; infinity if it goes straight on.</summary>
         public double TurnSpeed(RouteStep from, RouteStep to)
         {
-            (LaneKey, LaneKey) key = (LaneKey.Of(from), LaneKey.Of(to));
+            (WayKey, WayKey) key = (WayKey.Of(from), WayKey.Of(to));
             if (!_turns.TryGetValue(key, out double speed))
             {
                 // The way it comes in is the way back from the node, turned round.

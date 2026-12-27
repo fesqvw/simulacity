@@ -561,6 +561,7 @@ public sealed partial class AgentTechnique : ISimulationTechnique
         agent.Velocity = 0;
         agent.StepIndex = 0;
         agent.DistanceOnStep = 0;
+        agent.Lane = 0;
         agent.Node = at;
         agent.Position = roads.GetNode(at).Position;
     }

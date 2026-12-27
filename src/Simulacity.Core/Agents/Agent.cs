@@ -28,7 +28,7 @@ public enum AgentState
 }
 
 /// <summary>A junction a vehicle has taken: which way it goes through, and how far it has to go to be clear of it.</summary>
-internal record struct JunctionHold(NodeId Node, Movement Movement, double MetresLeft);
+internal record struct JunctionHold(NodeId Node, Movement Movement, double MetresLeft, int InLane, int OutLane);
 
 /// <summary>
 /// A person or a vehicle moving through the road network (decision 0017). The agent's own state
@@ -132,6 +132,12 @@ public sealed class Agent
     /// <see cref="AgentState.Idle"/> at a node near where it was, until sent somewhere again.
     /// </summary>
     public bool GaveUp { get; internal set; }
+
+    /// <summary>The lanes planned for this step of the simulation: that of step <see cref="PlannedFrom"/> first.</summary>
+    internal List<int> Planned { get; } = [];
+
+    /// <summary>The route step the first of <see cref="Planned"/> is for.</summary>
+    internal int PlannedFrom { get; set; }
 
     /// <summary>
     /// The lane of the current step the vehicle is in, 0 being the leftmost (decision 0037). Always 0 so far.
