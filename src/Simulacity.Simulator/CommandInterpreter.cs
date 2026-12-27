@@ -65,7 +65,7 @@ public sealed class CommandInterpreter(
                                        add a road, optionally through points. The ends are
                                        nodes such as n1, or points x,y[,z], which use the node
                                        there or add one. It joins roads it crosses at the same height.
-                                       With limit=, vehicles are held to that speed on it.
+                                       With limit=, vehicles drive at that speed on it, up to 130.
                                        With lanes=, it has n lanes each way (default 1), or
                                        n from <from> to <to> and <back> the other way
           limit <segment> <km/h|none>  set, or with none clear, a road segment's speed limit for vehicles
@@ -117,7 +117,7 @@ public sealed class CommandInterpreter(
         Water can only be crossed on a bridge or in a tunnel: a road more than 1 m above
         or below the ground or water. Roads become bridges and tunnels by their height.
         A building takes one cell of dry ground, and no road can run through it at ground level.
-        A speed limit holds vehicles back, not people on foot, and splitting a road keeps it on both pieces.
+        A speed limit sets how fast vehicles drive (50 km/h with none; people on foot ignore it). Splitting a road keeps it.
         Splitting keeps lanes too. Lanes are 3.25 m wide, and a direction with more than one can't reach into a building.
         Agents move along roads, one second of simulated time per step. Vehicles queue behind each other and people pass through each other.
         At a junction (three or more roads), vehicles whose paths cross take turns and keep to the right. Without
@@ -1032,7 +1032,9 @@ public sealed class CommandInterpreter(
         var legs = new Route[nodes.Length - 1];
         for (int k = 0; k < legs.Length; k++)
         {
-            var cost = RouteCost.TravelTime(speed ?? Agent.DefaultVehicleSpeed);
+            var cost = speed is { } given
+                ? RouteCost.TravelTime(given)
+                : RouteCost.TravelTime(Agent.DefaultVehicleTopSpeed, Agent.DefaultVehicleSpeed);
             if (Router.FindRoute(roads, nodes[k], nodes[k + 1], cost) is not { } route)
             {
                 return Fail($"There is no way by road from {nodes[k]} to {nodes[k + 1]}.");

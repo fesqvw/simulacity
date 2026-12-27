@@ -144,7 +144,7 @@ public class StarterMapTests
     {
         await LoadAsync();
 
-        await _interpreter.ExecuteAsync("step 86"); // Slow through the 30 km/h downtown and its turns, then 50 km/h: past the start of the bridge at x = 580 m.
+        await _interpreter.ExecuteAsync("step 70"); // Round by the 80 km/h bypass, then downtown at 30 and on at 50: past the start of the bridge at x = 580 m.
 
         AgentSnapshot vehicle = _publisher.Published[^1].Agents.Single(agent => agent.Id == 2);
         Assert.InRange(vehicle.Position.X, 580, 660);

@@ -64,6 +64,31 @@ public class AgentReplanTests
         Assert.Equal(straight, vehicle.Route!.Steps[1].Segment);
     }
 
+    [Theory]
+    [InlineData(0)] // Sent, and not stepped yet.
+    [InlineData(1)] // Queued off the road behind another.
+    public void A_vehicle_not_on_the_road_yet_chooses_its_way_again_from_the_start(int steps)
+    {
+        var (a, _, c, straight, _) = Fork();
+        NodeId e = Node(100, 40);
+        Road(a, e);
+        Road(e, c);
+        Road(a, Node(0, 180)); // Makes the start a junction, where the second waits off the road.
+        var technique = new AgentTechnique();
+        Vehicle(technique, _world, a, c);
+        Agent second = Vehicle(technique, _world, a, c);
+        Step(technique, _world, steps);
+        Assert.Equal(0, second.DistanceOnStep);
+        Assert.Equal(straight, second.Route!.Steps[1].Segment);
+
+        _world.Roads.SetSpeedLimit(straight, 1);
+        Step(technique, _world, 1);
+
+        // Straight off the other way, rather than up the first road and back again.
+        Assert.Equal(e, second.Route!.Steps[0].To);
+        Assert.Equal(c, second.Route!.End);
+    }
+
     // ---- Split segments -----------------------------------------------------------------------
 
     [Theory]

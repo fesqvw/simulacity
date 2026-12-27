@@ -51,16 +51,21 @@ public sealed class Agent
     /// <summary>Walking speed, in metres per second (about 5 km/h).</summary>
     public const double DefaultPersonSpeed = 1.4;
 
-    /// <summary>Vehicle speed, in metres per second (50 km/h).</summary>
+    /// <summary>What a vehicle does on a road with no speed limit, in metres per second (50 km/h).</summary>
     public const double DefaultVehicleSpeed = 50 / 3.6;
 
-    private double _speed;
+    /// <summary>The fastest a vehicle goes unless told otherwise, whatever the limit, in metres per second (130 km/h).</summary>
+    public const double DefaultVehicleTopSpeed = 130 / 3.6;
 
-    internal Agent(AgentId id, AgentKind kind, double speed, RoadNode at)
+    private double _speed;
+    private double? _topSpeed; // Null while it is the same as the speed.
+
+    internal Agent(AgentId id, AgentKind kind, double? speed, RoadNode at)
     {
         Id = id;
         Kind = kind;
-        Speed = speed;
+        Speed = speed ?? DefaultSpeedOf(kind);
+        _topSpeed = speed is null && kind == AgentKind.Vehicle ? DefaultVehicleTopSpeed : null;
         Node = at.Id;
         Position = at.Position;
     }
@@ -71,21 +76,36 @@ public sealed class Agent
     /// <summary>What the agent is.</summary>
     public AgentKind Kind { get; }
 
-    /// <summary>How fast the agent travels along roads, in metres per second. Zero or more.</summary>
+    /// <summary>
+    /// How fast the agent travels along a road with no speed limit, in metres per second. Zero or more, and at
+    /// zero it goes nowhere. Setting it sets <see cref="TopSpeed"/> to the same (decision 0044).
+    /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">The speed is negative or not a finite number.</exception>
     public double Speed
     {
         get => _speed;
         set
         {
-            if (!double.IsFinite(value) || value < 0)
-            {
-                throw new ArgumentOutOfRangeException(nameof(value), "The speed must be a finite number of metres per second, zero or more.");
-            }
-
-            _speed = value;
+            _speed = Checked(value);
+            _topSpeed = null;
         }
     }
+
+    /// <summary>
+    /// The fastest a vehicle goes where a speed limit allows more than <see cref="Speed"/>, in metres per second.
+    /// A vehicle added without a speed has <see cref="DefaultVehicleTopSpeed"/>; one given a speed goes no faster
+    /// than that anywhere (decision 0044).
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The speed is negative or not a finite number.</exception>
+    public double TopSpeed
+    {
+        get => _topSpeed ?? _speed;
+        set => _topSpeed = Checked(value);
+    }
+
+    private static double Checked(double speed) => double.IsFinite(speed) && speed >= 0
+        ? speed
+        : throw new ArgumentOutOfRangeException(nameof(speed), "The speed must be a finite number of metres per second, zero or more.");
 
     /// <summary>What the agent is doing.</summary>
     public AgentState State { get; internal set; } = AgentState.Idle;
@@ -140,8 +160,8 @@ public sealed class Agent
     internal bool IsWaitingToSetOff { get; set; }
 
     /// <summary>
-    /// Whether the vehicle has yet to get on to the road it sets off along, at the end of the last step: for want
-    /// of a gap, or of its junction (decision 0043). It is then in nobody's way.
+    /// Whether the vehicle has yet to get on to the road it sets off along: it hasn't had a step, or at the end of
+    /// the last one it wanted a gap or its junction (decision 0043). It is then in nobody's way.
     /// </summary>
     internal bool IsOffRoad { get; set; }
 

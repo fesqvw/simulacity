@@ -529,8 +529,19 @@ public sealed partial class AgentTechnique
         /// <summary>How far ahead of a vehicle another can be and still make it slow down.</summary>
         private double Reaches(Agent agent)
         {
-            double speed = Math.Max(
-                agent.Velocity, Math.Min(agent.Speed, agent.Velocity + (options.Acceleration * deltaSeconds)));
+            double quickest = agent.Velocity + (options.Acceleration * deltaSeconds);
+
+            // The fastest of the roads it could be on by the end of the step, and no less than its own speed.
+            double limit = agent.Speed;
+            IReadOnlyList<RouteStep> steps = agent.Route!.Steps;
+            double start = -agent.DistanceOnStep;
+            for (int i = agent.StepIndex; i < steps.Count && start < quickest * deltaSeconds; i++)
+            {
+                limit = Math.Max(limit, DesiredSpeed(roads, agent, steps[i]));
+                start += steps[i].Length;
+            }
+
+            double speed = Math.Max(agent.Velocity, Math.Min(limit, quickest));
             return spacing + StoppingDistance(speed) + (speed * options.TimeHeadway);
         }
 

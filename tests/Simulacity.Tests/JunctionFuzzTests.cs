@@ -24,19 +24,37 @@ public class JunctionFuzzTests(ITestOutputHelper output)
     [InlineData(70, 2)]
     [InlineData(70, 3)]
     [InlineData(25, 3)]
-    public void Crossing_vehicles_never_share_a_junction_and_every_trip_ends(int pitch, int lanes)
+    public void Crossing_vehicles_never_share_a_junction_and_every_trip_ends(int pitch, int lanes) =>
+        Run(pitch, lanes, fast: false);
+
+    // Vehicles that can do 130 km/h, on limits up to that (decision 0044).
+    [Theory]
+    [InlineData(150, 2)]
+    [InlineData(25, 2)]
+    public void The_same_holds_at_high_speeds(int pitch, int lanes) => Run(pitch, lanes, fast: true);
+
+    private void Run(int pitch, int lanes, bool fast)
     {
         int gaveUp = 0, trips = 0, visits = 0, shared = 0;
-        for (int seed = 0; seed < 60; seed++)
+        for (int seed = 0; seed < (fast ? 30 : 60); seed++)
         {
             var random = new Random(seed);
             var world = new World(new LandGrid(100, 100, 10));
             NodeId[] nodes = RandomRoads(world, random, pitch, lanes);
+            if (fast)
+            {
+                foreach (RoadSegment segment in world.Roads.Segments.OrderBy(s => s.Id.Value).ToList())
+                {
+                    world.Roads.SetSpeedLimit(segment.Id, random.Next(4) == 0 ? null : 14 + (random.NextDouble() * 24));
+                }
+            }
+
             var technique = new AgentTechnique();
             var vehicles = new List<Agent>();
             for (int i = 0; i < 80; i++)
             {
-                Agent agent = technique.AddAgent(world, AgentKind.Vehicle, nodes[random.Next(nodes.Length)], 2 + (random.NextDouble() * 18));
+                double? speed = fast ? null : 2 + (random.NextDouble() * 18);
+                Agent agent = technique.AddAgent(world, AgentKind.Vehicle, nodes[random.Next(nodes.Length)], speed);
                 technique.Send(world, agent, nodes[random.Next(nodes.Length)]);
                 trips += agent.State == AgentState.Travelling ? 1 : 0;
                 vehicles.Add(agent);
@@ -107,7 +125,7 @@ public class JunctionFuzzTests(ITestOutputHelper output)
         output.WriteLine($"{trips} trips, {gaveUp} given up, {visits} junction visits, {shared} pairs sharing");
 
         // The test would be pointless without traffic at junctions, or if giving up were how it got through.
-        Assert.True(visits > 10000 && shared > 500, $"{visits} visits, {shared} shared");
+        Assert.True(visits > (fast ? 3000 : 10000) && shared > (fast ? 150 : 500), $"{visits} visits, {shared} shared");
         Assert.True(gaveUp < trips / 50, $"{gaveUp} of {trips} trips given up");
     }
 

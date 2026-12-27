@@ -51,16 +51,31 @@ public class AgentSpeedLimitTests
         Assert.Equal(Agent.DefaultVehicleSpeed, vehicle.CurrentSpeed, 6);
     }
 
-    [Fact]
-    public void A_limit_above_the_vehicles_speed_does_not_speed_it_up()
+    [Theory]
+    [InlineData(120, 120)]
+    [InlineData(200, 130)] // No faster than its top speed.
+    public void A_limit_above_50_speeds_a_vehicle_up_to_its_top_speed(double limitKmh, double expectedKmh)
     {
-        (Simulation simulation, NodeId a, NodeId b) = StraightRoad(limitKmh: 120);
+        (Simulation simulation, NodeId a, NodeId b) = StraightRoad(limitKmh);
         Agent vehicle = simulation.AddAgent(AgentKind.Vehicle, a);
         simulation.SendAgent(vehicle, b);
 
         simulation.Step();
 
-        Assert.Equal(Agent.DefaultVehicleSpeed, vehicle.CurrentSpeed, 6);
+        Assert.Equal(SpeedLimits.FromKilometresPerHour(expectedKmh), vehicle.CurrentSpeed, 6);
+    }
+
+    [Fact]
+    public void A_vehicle_given_a_speed_goes_no_faster_whatever_the_limit()
+    {
+        (Simulation simulation, NodeId a, NodeId b) = StraightRoad(limitKmh: 120);
+        Agent vehicle = simulation.AddAgent(AgentKind.Vehicle, a);
+        vehicle.Speed = 10;
+        simulation.SendAgent(vehicle, b);
+
+        simulation.Step();
+
+        Assert.Equal(10, vehicle.CurrentSpeed, 6);
     }
 
     [Fact]
