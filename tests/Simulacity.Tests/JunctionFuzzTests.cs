@@ -16,15 +16,18 @@ public class JunctionFuzzTests(ITestOutputHelper output)
 {
     private const double Radius = AgentOptions.DefaultJunctionRadius;
 
-    [Fact]
-    public void Crossing_vehicles_never_share_a_junction_and_every_trip_ends()
+    // The wide grid, and a tight one where signalled junctions have short links and blocks are rings (decision 0034).
+    [Theory]
+    [InlineData(70)]
+    [InlineData(25)]
+    public void Crossing_vehicles_never_share_a_junction_and_every_trip_ends(int pitch)
     {
         int gaveUp = 0, trips = 0, visits = 0, shared = 0;
         for (int seed = 0; seed < 60; seed++)
         {
             var random = new Random(seed);
             var world = new World(new LandGrid(100, 100, 10));
-            NodeId[] nodes = RandomRoads(world, random);
+            NodeId[] nodes = RandomRoads(world, random, pitch);
             var technique = new AgentTechnique();
             var vehicles = new List<Agent>();
             for (int i = 0; i < 80; i++)
@@ -96,7 +99,7 @@ public class JunctionFuzzTests(ITestOutputHelper output)
 
     // A jittered grid of nodes joined to some neighbours, with diagonals that cross, stubs a few metres long,
     // speed limits and signals.
-    internal static NodeId[] RandomRoads(World world, Random random)
+    internal static NodeId[] RandomRoads(World world, Random random, int pitch = 70)
     {
         const int size = 5;
         var grid = new NodeId[size, size];
@@ -104,7 +107,9 @@ public class JunctionFuzzTests(ITestOutputHelper output)
         {
             for (int j = 0; j < size; j++)
             {
-                grid[i, j] = world.Roads.AddNode(new Point3(100 + (i * 70) + random.Next(-15, 16), 100 + (j * 70) + random.Next(-15, 16), 0)).Id;
+                int jitter = pitch * 3 / 14;
+                grid[i, j] = world.Roads.AddNode(new Point3(
+                    100 + (i * pitch) + random.Next(-jitter, jitter + 1), 100 + (j * pitch) + random.Next(-jitter, jitter + 1), 0)).Id;
             }
         }
 

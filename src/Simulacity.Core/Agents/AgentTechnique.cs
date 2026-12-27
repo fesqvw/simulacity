@@ -52,6 +52,7 @@ public sealed partial class AgentTechnique : ISimulationTechnique
     private int _nextId = 1;
     private double _sinceGiveUp = double.PositiveInfinity;
     private double _seconds; // Time simulated so far, which the signals run by.
+    private Rings? _rings; // Found as they are needed, and kept until the roads change.
 
     /// <summary>Creates a technique with no agents.</summary>
     /// <param name="options">How vehicles keep apart, or the defaults.</param>
@@ -371,8 +372,15 @@ public sealed partial class AgentTechnique : ISimulationTechnique
             ? Router.FindRoute(roads, from, to, RouteCost.TravelTime(agent.Speed))
             : Router.FindRoute(roads, from, to);
 
-    private void MoveVehicles(RoadNetwork roads, List<Agent> vehicles, double deltaSeconds) =>
-        new Traffic(roads, Options, deltaSeconds, _seconds).Run(vehicles);
+    private void MoveVehicles(RoadNetwork roads, List<Agent> vehicles, double deltaSeconds)
+    {
+        if (_rings?.IsOf(roads) != true)
+        {
+            _rings = new Rings(roads, Options.MinimumSpacing);
+        }
+
+        new Traffic(roads, Options, _rings, deltaSeconds, _seconds).Run(vehicles);
+    }
 
     /// <summary>A vehicle is only called blocked if it was held up by more than this many metres.</summary>
     private const double BlockedTolerance = 1e-9;

@@ -26,6 +26,12 @@ public sealed record TrafficSignal(double GreenSeconds)
 
     /// <summary>How long every arm is red between two phases, in seconds.</summary>
     public const double AllRedSeconds = 2;
+
+    /// <summary>
+    /// A road shorter than this between two signalled junctions is too short to queue on at a red light, so it
+    /// never shows one (decision 0034), in metres.
+    /// </summary>
+    public const double LinkLength = 30;
 }
 
 /// <summary>
@@ -64,9 +70,13 @@ public sealed class Junction
     private readonly List<(JunctionArm Arm, double Bearing, double Speed)> _arms;
     private readonly int[] _phase;
 
-    private Junction(List<(JunctionArm Arm, double Bearing, double Speed)> arms)
+    // Arms that are a short link to another signalled junction: they are never red (decision 0034).
+    private readonly List<JunctionArm> _links;
+
+    private Junction(List<(JunctionArm Arm, double Bearing, double Speed)> arms, List<JunctionArm> links)
     {
         _arms = arms;
+        _links = links;
         _phase = Phases(arms, out int count);
         PhaseCount = count;
     }
@@ -88,6 +98,8 @@ public sealed class Junction
         }
 
         var arms = new List<(JunctionArm Arm, double Bearing, double Speed)>();
+        var links = new List<JunctionArm>();
+        bool signalled = roads.SignalAt(node) is not null;
         foreach (SegmentId id in roads.SegmentsAt(node).Distinct())
         {
             RoadSegment segment = roads.GetSegment(id);
@@ -104,6 +116,13 @@ public sealed class Junction
                 Point3 to = Polyline.SampleAt(points, along, reverse: !atStart).Position;
                 double bearing = Math.Atan2(to.Y - from.Y, to.X - from.X);
                 arms.Add((new JunctionArm(id, atStart), bearing, segment.SpeedLimit ?? UnlimitedPrioritySpeed));
+
+                NodeId other = atStart ? segment.End : segment.Start;
+                if (signalled && other != node && roads.SignalAt(other) is not null
+                    && roads.SegmentsAt(other).Count >= MinArms && roads.LengthOf(id) < TrafficSignal.LinkLength)
+                {
+                    links.Add(new JunctionArm(id, atStart));
+                }
             }
         }
 
@@ -119,7 +138,7 @@ public sealed class Junction
             return bySegment != 0 ? bySegment : a.Arm.AtStart.CompareTo(b.Arm.AtStart);
         });
 
-        return new Junction(arms);
+        return new Junction(arms, links);
     }
 
     /// <summary>
@@ -183,11 +202,18 @@ public sealed class Junction
     /// <summary>
     /// Whether an arm has a green light at a time, under the given signals. The phases take turns, each green
     /// for <see cref="TrafficSignal.GreenSeconds"/>, then amber, then every arm red for
-    /// <see cref="TrafficSignal.AllRedSeconds"/>. Time 0 is the start of the first phase.
+    /// <see cref="TrafficSignal.AllRedSeconds"/>. Time 0 is the start of the first phase. An arm that is a road
+    /// shorter than <see cref="TrafficSignal.LinkLength"/> to another signalled junction is always green, so that
+    /// nothing has to wait between the two (decision 0034).
     /// </summary>
     public bool IsGreen(JunctionArm arm, TrafficSignal signal, double seconds)
     {
         ArgumentNullException.ThrowIfNull(signal);
+
+        if (_links.Contains(arm))
+        {
+            return true;
+        }
 
         double into = IntoPhaseOf(arm, signal, seconds);
         return into >= 0 && into < signal.GreenSeconds;
@@ -197,6 +223,11 @@ public sealed class Junction
     public bool IsAmber(JunctionArm arm, TrafficSignal signal, double seconds)
     {
         ArgumentNullException.ThrowIfNull(signal);
+
+        if (_links.Contains(arm))
+        {
+            return false;
+        }
 
         double into = IntoPhaseOf(arm, signal, seconds);
         return into >= signal.GreenSeconds && into < signal.GreenSeconds + TrafficSignal.AmberSeconds;
