@@ -95,7 +95,7 @@ public class ReviewProbeRoutingDemandTests
             simulation.Step();
         }
 
-        // Node 3, past the workplace: not at work, and on the way back.
+        // On the way to node 3, past the workplace: not at work yet.
         Assert.Equal(CommuterLeg.ToWork, system.Commuters[0].Leg);
         Assert.Equal(AgentState.Travelling, agent.State);
 
@@ -105,6 +105,6 @@ public class ReviewProbeRoutingDemandTests
         }
 
         Assert.Equal(CommuterLeg.AtWork, system.Commuters[0].Leg);
-        Assert.Equal(world.AccessNodeOf(system.Commuters[0].Work, system.Options.AccessDistance), agent.Node);
+        Assert.Equal(world.AccessPointOf(system.Commuters[0].Work, system.Options.AccessDistance), agent.At);
     }
 }

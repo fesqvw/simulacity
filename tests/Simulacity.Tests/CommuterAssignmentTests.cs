@@ -68,7 +68,8 @@ public class CommuterAssignmentTests
 
         CommuterAssignment assignment = Compute();
 
-        Assert.Equal([new CommuteFlow(h2, work, 10, 100), new CommuteFlow(h2, other, 10, 300)], assignment.Flows);
+        // The second shop stands past the end of the street, so its access point is 6.5 m short of the end.
+        Assert.Equal([new CommuteFlow(h2, work, 10, 100), new CommuteFlow(h2, other, 10, 287)], assignment.Flows);
         Assert.Equal(20, assignment.Unemployed);
         Assert.True(h1.Value < h2.Value);
     }

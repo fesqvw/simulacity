@@ -18,7 +18,7 @@ public sealed record CommuterOptions
 
     /// <summary>
     /// How far a building's access node may be from the middle of its cell, in metres
-    /// (see <see cref="World.AccessNodeOf"/>). A building with no node this close takes no part.
+    /// (see <see cref="World.AccessPointOf"/>). A building with no road this close takes no part.
     /// </summary>
     public double AccessDistance { get; init; } = 100;
 

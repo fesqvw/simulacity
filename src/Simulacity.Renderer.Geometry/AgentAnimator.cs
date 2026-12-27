@@ -436,6 +436,11 @@ public sealed class AgentAnimator
         (double X, double Y) facing = (Math.Cos(agent.Heading), Math.Sin(agent.Heading));
         Position origin = agent.Position;
         int node;
+        if (agent.OnRoad is { IsPullingOut: true } beside)
+        {
+            return ParkedBeside(network, agent, new Leg(beside.Segment, beside.Forward), beside.Distance);
+        }
+
         if (agent.State == AgentSnapshotState.Travelling && agent.OnRoad is { } road)
         {
             // Waiting to pull out: it stays where it was parked, or else stands short of the node it starts at.
@@ -525,6 +530,53 @@ public sealed class AgentAnimator
         var place = new Place(null, along, point, facing, node);
         _spots[agent.Id] = (node, way, slot, place);
         return place;
+    }
+
+    // One yet to pull out from beside a road stands on the verge there (decision 0045), those from the same place
+    // nose to tail behind it.
+    private Place ParkedBeside(LaneNetwork network, AgentSnapshot agent, Leg leg, double distance)
+    {
+        // Its own spot numbers, clear of the nodes'.
+        int node = -2 - (leg.Segment * 2) - (leg.Forward ? 1 : 0);
+        if (_spots.TryGetValue(agent.Id, out var held) && held.Node == node)
+        {
+            return held.Place;
+        }
+
+        var taken = _spots.Where(s => s.Key != agent.Id && s.Value.Node == node).Select(s => s.Value.Slot).ToHashSet();
+        int slot = 0;
+        while (taken.Contains(slot))
+        {
+            slot++;
+        }
+
+        double along = Math.Max(0, distance - (slot % VehiclesInRow * QueueSpacing));
+        (double X, double Y) facing = Heading(network, leg, Math.Min(along, Math.Max(0, network.Length(leg) - 1)));
+        var place = new Place(null, along, Verge(network, leg, along), facing, node);
+        _spots[agent.Id] = (node, 0, slot, place);
+        return place;
+    }
+
+    // Beside the kerb a distance along a leg.
+    private static Position Verge(LaneNetwork network, Leg leg, double distance) =>
+        network.LanePoint(leg, distance, RoadDimensions.HalfWidthFor(network.Lanes(leg)) + RoadDimensions.KerbWidth);
+
+    // Drives along the legs to where its route ends part way along the last, and pulls over there (decision 0045).
+    private void PullOverAt(Actor actor, IReadOnlyList<Leg> legs, double along, double end, double speed, double time)
+    {
+        LaneNetwork network = _network!;
+        Leg last = legs[^1];
+        double stop = network.DistanceAlong(legs, end);
+        Settle(actor);
+        actor.Drive = AgentDrive.PullOver(
+            legs, Track(actor, legs), actor.Front, along, stop, speed, Verge(network, last, end),
+            Heading(network, last, Math.Min(end, Math.Max(0, network.Length(last) - 1))), -1,
+            double.PositiveInfinity, time);
+        actor.Drive.RemoveAfter = true;
+        actor.Motion = null;
+        actor.Previous = null;
+        actor.Lag = 0;
+        actor.Held = 0;
     }
 
     // The way a leg heads a distance along it.
@@ -619,8 +671,16 @@ public sealed class AgentAnimator
                 IReadOnlyList<Leg> legs = actor.Previous is { } previous && _network.Contains(previous) ? [previous, leg] : [leg];
                 double start = _network.DistanceAlong(legs, place.Distance);
                 // One that was removed just short of its last road would have got to the end of that.
+                double? nextEnd = last.OnRoad?.Next?.EndDistance;
                 bool turning = place.Next is { } n && WithNext([leg], n).Count > 1
-                    && _network.Length(leg) - place.Distance + _network.Length(n) <= (last.CurrentSpeed * seconds) + 1;
+                    && _network.Length(leg) - place.Distance + (nextEnd ?? _network.Length(n)) <= (last.CurrentSpeed * seconds) + 1;
+                double? endsAt = turning ? nextEnd : last.OnRoad?.EndDistance;
+                if (actor.Kind == AgentSnapshotKind.Vehicle && endsAt is { } endDistance)
+                {
+                    PullOverAt(actor, turning ? [.. legs, place.Next!.Value] : legs, start - actor.Lag, endDistance, last.CurrentSpeed, from.Time);
+                    continue;
+                }
+
                 if (actor.Kind == AgentSnapshotKind.Vehicle && (last.OnRoad is { IsLast: true } || turning))
                 {
                     legs = turning ? [.. legs, place.Next!.Value] : legs;
@@ -737,7 +797,8 @@ public sealed class AgentAnimator
 
     // Whether a vehicle is yet to pull out, so isn't on the road.
     private static bool IsWaiting(AgentSnapshot agent) =>
-        agent.Kind == AgentSnapshotKind.Vehicle && agent.CurrentSpeed < 0.05 && agent.OnRoad is { Distance: < 0.01 };
+        agent.Kind == AgentSnapshotKind.Vehicle && agent.CurrentSpeed < 0.05
+        && (agent.OnRoad is { Distance: < 0.01 } || agent.OnRoad is { IsPullingOut: true });
 
     private bool Move(
         Actor actor, Place before, Place after, AgentSnapshot last, AgentSnapshot next, Frame from, Frame to, double reach)

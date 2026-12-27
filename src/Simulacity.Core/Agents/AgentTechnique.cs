@@ -138,7 +138,7 @@ public sealed partial class AgentTechnique : ISimulationTechnique
             StayOnPiece(roads, agent);
         }
 
-        if (agent.State == AgentState.Travelling && agent.Route is { } current && current.Steps[agent.StepIndex].IsValidIn(roads))
+        if (agent.State == AgentState.Travelling && !agent.IsPullingOut && agent.Route is { } current && current.Steps[agent.StepIndex].IsValidIn(roads))
         {
             // Finish the current segment, then carry on. One not on the road yet starts again (decision 0044).
             RouteStep now = current.Steps[agent.StepIndex];
@@ -158,8 +158,32 @@ public sealed partial class AgentTechnique : ISimulationTechnique
                 FollowFrom(roads, agent, now, onward);
             }
 
+            agent.Goal = null;
             agent.RouteCutShort = false;
             agent.WaitingSeconds = 0;
+            return true;
+        }
+
+        // One beside a road sets off from there.
+        if (PointOf(roads, agent) is { } point)
+        {
+            if (PointRouting.ToNode(roads, point, destination, CostFor(agent), out double start) is not { } away)
+            {
+                return false;
+            }
+
+            // One already waiting to pull out keeps how long it has waited.
+            if (agent is { State: AgentState.Travelling, IsPullingOut: true })
+            {
+                agent.Goal = null;
+                Restart(roads, agent, away, start);
+                agent.WaitingSeconds = 0;
+            }
+            else
+            {
+                Begin(roads, agent, away, goal: null, start);
+            }
+
             return true;
         }
 
@@ -204,6 +228,7 @@ public sealed partial class AgentTechnique : ISimulationTechnique
             agent.IsBlocked = false;
             agent.HeldFromAhead = false;
             agent.IsWaitingToSetOff = false;
+            FollowPoints(roads, agent);
             if (agent.State != AgentState.Travelling)
             {
                 if (agent.Node is { } at && !roads.ContainsNode(at))
@@ -249,17 +274,19 @@ public sealed partial class AgentTechnique : ISimulationTechnique
 
         agent.PlannedSpeedLimits = roads.SpeedLimitVersion;
         RouteStep now = agent.Route!.Steps[agent.StepIndex];
-        bool offRoad = HasNotSetOff(agent);
-        if (!agent.RouteCutShort && FindRoute(roads, agent, offRoad ? now.From : now.To, agent.Route.End) is { } onward)
+        if (agent.RouteCutShort)
         {
-            if (offRoad)
-            {
-                Restart(roads, agent, onward);
-            }
-            else
-            {
-                FollowFrom(roads, agent, now, onward);
-            }
+            return;
+        }
+
+        // Not on the road yet, it has nothing to finish (decision 0044).
+        if (HasNotSetOff(agent))
+        {
+            ChooseAgain(roads, agent);
+        }
+        else if (!agent.EndsShort(agent.StepIndex) && Onward(roads, agent, now) is { } onward)
+        {
+            FollowFrom(roads, agent, now, onward);
         }
     }
 
@@ -317,22 +344,17 @@ public sealed partial class AgentTechnique : ISimulationTechnique
 
         RouteStep now = route.Steps[agent.StepIndex];
         SegmentId next = route.Steps[agent.StepIndex + 1].Segment;
-        RouteCost cost = CostFor(agent);
 
         // Not on the road yet, it has nothing to finish: it chooses again from where it is (decision 0044).
         if (HasNotSetOff(agent))
         {
-            if (Router.FindRoute(roads, now.From, route.End, cost, next) is { } fresh)
-            {
-                Restart(roads, agent, fresh);
-            }
-
+            ChooseAgain(roads, agent, next);
             return;
         }
 
         // It can't count on changing lanes where it stands. So the first time it only goes a way it can turn into
         // from its lane, and after that any way (decision 0043).
-        if (Router.FindRoute(roads, now.To, route.End, cost, next) is { } onward
+        if (Onward(roads, agent, now, next) is { } onward
             && (agent.WaitingSeconds >= 2 * Options.RerouteAfterSeconds || TurnsFromLane(roads, agent, now, onward)))
         {
             FollowFrom(roads, agent, now, onward);
@@ -340,10 +362,43 @@ public sealed partial class AgentTechnique : ISimulationTechnique
     }
 
     /// <summary>Whether the agent is not on the road yet at the start of its route, so has no road to finish.</summary>
-    private static bool HasNotSetOff(Agent agent) => agent is { IsOffRoad: true, StepIndex: 0, DistanceOnStep: 0, Holds.Count: 0 };
+    private static bool HasNotSetOff(Agent agent) =>
+        agent.IsPullingOut || agent is { IsOffRoad: true, StepIndex: 0, DistanceOnStep: 0, Holds.Count: 0 };
+
+    /// <summary>
+    /// Finds an agent that hasn't set off the way it would now go, from the node it starts at or from beside the
+    /// road, leaving out a segment if asked. Nothing changes if there is none.
+    /// </summary>
+    private static bool ChooseAgain(RoadNetwork roads, Agent agent, SegmentId? avoid = null)
+    {
+        RouteCost cost = CostFor(agent);
+        Route? fresh;
+        double start = 0;
+        if (agent.IsPullingOut)
+        {
+            fresh = PointOf(roads, agent) is not { } point ? null
+                : agent.Goal is { } goal ? PointRouting.Between(roads, point, goal, cost, out start, avoid)
+                : PointRouting.ToNode(roads, point, agent.Route!.End, cost, out start, avoid);
+        }
+        else
+        {
+            NodeId from = agent.Route!.Steps[0].From;
+            fresh = agent.Goal is { } goal
+                ? PointRouting.FromNode(roads, from, goal, cost, avoid)
+                : Router.FindRoute(roads, from, agent.Route.End, cost, avoid);
+        }
+
+        if (fresh is null)
+        {
+            return false;
+        }
+
+        Restart(roads, agent, fresh, agent.IsPullingOut ? start : null);
+        return true;
+    }
 
     /// <summary>Gives an agent that hasn't set off another route from where it is, keeping how long it has waited.</summary>
-    private static void Restart(RoadNetwork roads, Agent agent, Route route)
+    private static void Restart(RoadNetwork roads, Agent agent, Route route, double? start = null)
     {
         if (route.Steps.Count == 0)
         {
@@ -354,8 +409,15 @@ public sealed partial class AgentTechnique : ISimulationTechnique
         agent.Route = route;
         agent.PlannedSpeedLimits = roads.SpeedLimitVersion;
         agent.StepIndex = 0;
+        agent.DistanceOnStep = start ?? 0;
         agent.Lane = 0;
         agent.ChoosesLane = true;
+        if (start is not null && route.Steps.Count == 1 && agent.EndsShort(0) && agent.EndOf(0) - agent.DistanceOnStep <= Epsilon)
+        {
+            StopAtGoal(roads, agent, agent.Goal!.Value);
+            return;
+        }
+
         Place(roads, agent);
     }
 
@@ -417,6 +479,13 @@ public sealed partial class AgentTechnique : ISimulationTechnique
         if (on < 0)
         {
             return;
+        }
+
+        // A trip that ended on the old segment now ends on one of the pieces.
+        if (agent.StepIndex == route.Steps.Count - 1 && agent.Goal is { } goal
+            && Array.FindIndex(steps, step => step.Segment == goal.Segment) is var last && last >= on)
+        {
+            steps = steps[..(last + 1)];
         }
 
         agent.Route = new Route(steps[on].From, [.. steps.Skip(on), .. route.Steps.Skip(agent.StepIndex + 1)]);
@@ -481,7 +550,7 @@ public sealed partial class AgentTechnique : ISimulationTechnique
         for (int i = agent.StepIndex; i < steps.Count; i++)
         {
             double speed = DesiredSpeed(roads, agent, steps[i]);
-            double remaining = steps[i].Length - along;
+            double remaining = Math.Max(0, agent.EndOf(i) - along);
             if (speed * time < remaining)
             {
                 return (distance + (speed * time), false);
@@ -507,7 +576,8 @@ public sealed partial class AgentTechnique : ISimulationTechnique
         while (agent.State == AgentState.Travelling)
         {
             RouteStep step = route.Steps[agent.StepIndex];
-            double remaining = step.Length - agent.DistanceOnStep;
+            bool atGoal = agent.EndsShort(agent.StepIndex);
+            double remaining = Math.Max(0, agent.EndOf(agent.StepIndex) - agent.DistanceOnStep);
             if (distance < remaining)
             {
                 agent.DistanceOnStep += distance;
@@ -517,6 +587,12 @@ public sealed partial class AgentTechnique : ISimulationTechnique
 
             distance -= remaining;
             moved += remaining;
+            if (atGoal)
+            {
+                StopAtGoal(roads, agent, agent.Goal!.Value);
+                break;
+            }
+
             agent.StepIndex++;
             agent.DistanceOnStep = 0;
             if (agent.StepIndex >= route.Steps.Count)
@@ -562,17 +638,15 @@ public sealed partial class AgentTechnique : ISimulationTechnique
             return true;
         }
 
-        NodeId destination = route.End;
         if (broken > agent.StepIndex)
         {
             RouteStep now = route.Steps[agent.StepIndex];
-            if (HasNotSetOff(agent) && FindRoute(roads, agent, now.From, destination) is { } fresh)
+            if (HasNotSetOff(agent) && ChooseAgain(roads, agent))
             {
-                Restart(roads, agent, fresh);
                 return agent.State == AgentState.Travelling;
             }
 
-            Route? onward = FindRoute(roads, agent, now.To, destination);
+            Route? onward = Onward(roads, agent, now);
             FollowFrom(roads, agent, now, onward);
             agent.RouteCutShort = onward is null;
             return true;
@@ -587,14 +661,17 @@ public sealed partial class AgentTechnique : ISimulationTechnique
             return false;
         }
 
-        Route? rerouted = FindRoute(roads, agent, node, destination);
+        RoadPoint? goal = agent.Goal;
+        Route? rerouted = goal is { } to
+            ? PointRouting.FromNode(roads, node, to, CostFor(agent))
+            : FindRoute(roads, agent, node, route.End);
         if (rerouted is null)
         {
             Stop(roads, agent, AgentState.Idle, node);
             return false;
         }
 
-        Begin(roads, agent, rerouted);
+        Begin(roads, agent, rerouted, goal);
         return agent.State == AgentState.Travelling;
     }
 
@@ -606,9 +683,13 @@ public sealed partial class AgentTechnique : ISimulationTechnique
         return roads.ContainsNode(near) ? near : roads.ContainsNode(far) ? far : null;
     }
 
-    private static void Begin(RoadNetwork roads, Agent agent, Route route)
+    // With a start, the agent sets off from beside the road, that far along the first step.
+    private static void Begin(RoadNetwork roads, Agent agent, Route route, RoadPoint? goal = null, double? start = null)
     {
         agent.Route = route;
+        agent.At = null;
+        agent.Goal = goal;
+        agent.IsPullingOut = false;
         agent.PlannedSpeedLimits = roads.SpeedLimitVersion;
         agent.Holds.Clear();
         agent.JunctionWaitSeconds = 0;
@@ -618,7 +699,7 @@ public sealed partial class AgentTechnique : ISimulationTechnique
         agent.WaitingSeconds = 0;
         agent.RouteCutShort = false;
         agent.StepIndex = 0;
-        agent.DistanceOnStep = 0;
+        agent.DistanceOnStep = start ?? 0;
         agent.Lane = 0;
         agent.ChoosesLane = agent.Kind == AgentKind.Vehicle;
         if (route.Steps.Count == 0)
@@ -629,11 +710,24 @@ public sealed partial class AgentTechnique : ISimulationTechnique
 
         agent.State = AgentState.Travelling;
         agent.Node = null;
+        if (agent.EndsShort(0) && route.Steps.Count == 1 && agent.EndOf(0) - agent.DistanceOnStep <= Epsilon)
+        {
+            StopAtGoal(roads, agent, goal!.Value);
+            return;
+        }
+
+        agent.IsPullingOut = start is not null && agent.Kind == AgentKind.Vehicle;
         Place(roads, agent);
     }
 
-    private static void Stop(RoadNetwork roads, Agent agent, AgentState state, NodeId at)
+    private static void Stop(RoadNetwork roads, Agent agent, AgentState state, NodeId at) =>
+        Stop(roads, agent, state, at, roads.GetNode(at).Position);
+
+    private static void Stop(RoadNetwork roads, Agent agent, AgentState state, NodeId? at, Point3 position)
     {
+        agent.At = null;
+        agent.Goal = null;
+        agent.IsPullingOut = false;
         agent.State = state;
         agent.Route = null;
         agent.RouteCutShort = false;
@@ -646,7 +740,7 @@ public sealed partial class AgentTechnique : ISimulationTechnique
         agent.DistanceOnStep = 0;
         agent.Lane = 0;
         agent.Node = at;
-        agent.Position = roads.GetNode(at).Position;
+        agent.Position = position;
     }
 
     /// <summary>Puts the agent's position and heading on its current step.</summary>

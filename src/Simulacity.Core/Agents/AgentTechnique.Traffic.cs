@@ -231,12 +231,17 @@ public sealed partial class AgentTechnique
                     SlowFor(start, DesiredSpeed(roads, agent, step));
                 }
 
+                double end = agent.EndOf(i);
                 foreach ((double along, double corner) in corners.BendsOn(step.Segment))
                 {
-                    SlowFor(start + (step.Forward ? along : step.Length - along), corner);
+                    double bend = step.Forward ? along : step.Length - along;
+                    if (bend <= end)
+                    {
+                        SlowFor(start + bend, corner);
+                    }
                 }
 
-                start += step.Length;
+                start += end;
                 if (i + 1 < steps.Count)
                 {
                     SlowFor(start, corners.TurnSpeed(step, steps[i + 1]));
@@ -252,10 +257,10 @@ public sealed partial class AgentTechnique
             // A limit that has just been lowered is braked for like any other.
             speed = Math.Max(speed, agent.Velocity - (options.Deceleration * deltaSeconds));
 
-            double left = steps[agent.StepIndex].Length - agent.DistanceOnStep;
+            double left = agent.EndOf(agent.StepIndex) - agent.DistanceOnStep;
             for (int i = agent.StepIndex + 1; i < steps.Count && left <= (speed * deltaSeconds) + Epsilon; i++)
             {
-                left += steps[i].Length;
+                left += agent.EndOf(i);
             }
 
             return (speed, (speed * deltaSeconds) + Epsilon >= left);
@@ -322,6 +327,14 @@ public sealed partial class AgentTechnique
                 agent.Planned.Clear();
             }
 
+            // Those still beside the road take no part until there is room for them.
+            List<Agent> waiting = [];
+            if (agents.Exists(agent => agent.IsPullingOut))
+            {
+                waiting = agents.FindAll(agent => agent.IsPullingOut);
+                agents = agents.FindAll(agent => !agent.IsPullingOut);
+            }
+
             CallLeftStages(agents);
             ChooseStartingLanes(agents);
             ChangeLanes(agents);
@@ -337,6 +350,20 @@ public sealed partial class AgentTechnique
 
             Occupy(agents);
             CountRings(agents);
+            if (waiting.Count > 0)
+            {
+                Admit(waiting, agents);
+                agents.Sort((a, b) =>
+                {
+                    int byDistance = Remaining(a).CompareTo(Remaining(b));
+                    return byDistance != 0 ? byDistance : a.Id.Value.CompareTo(b.Id.Value);
+                });
+                foreach (Agent agent in agents)
+                {
+                    agent.Planned.Clear();
+                    agent.Lane = Math.Min(agent.Lane, LanesOn(agent.Route!.Steps[agent.StepIndex]) - 1);
+                }
+            }
             var vehicles = new List<Vehicle>(agents.Count);
             var order = new Dictionary<Vehicle, int>(agents.Count);
             double farthest = 0;
@@ -498,6 +525,11 @@ public sealed partial class AgentTechnique
             double distance = -agent.DistanceOnStep;
             for (int i = agent.StepIndex; i < steps.Count; i++)
             {
+                if (agent.EndsShort(i))
+                {
+                    break;
+                }
+
                 distance += steps[i].Length;
                 Junction? junction = JunctionAt(steps[i].To);
                 double entry = junction?.StopDistance(InBy(steps[i]), radius) ?? radius;
@@ -624,7 +656,7 @@ public sealed partial class AgentTechnique
             for (int i = agent.StepIndex; i < steps.Count; i++)
             {
                 distance += steps[i].Length;
-                if (!Add(steps[i].To, distance, MovementAt(agent, i)))
+                if (agent.EndsShort(i) || !Add(steps[i].To, distance, MovementAt(agent, i)))
                 {
                     break;
                 }
@@ -1295,6 +1327,11 @@ public sealed partial class AgentTechnique
             if (deltaSeconds > 0 && _claimed.Count > 0)
             {
                 travel = LeaveRoom(vehicle, travel);
+            }
+
+            if (deltaSeconds > 0 && _claimedAt.Count > 0)
+            {
+                travel = LeaveRoomToPullOut(vehicle, travel);
             }
 
             travel = FallIn(vehicle, travel);

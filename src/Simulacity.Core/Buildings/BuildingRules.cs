@@ -1,3 +1,4 @@
+using Simulacity.Core.Agents;
 using Simulacity.Core.Geometry;
 using Simulacity.Core.Land;
 using Simulacity.Core.Roads;
@@ -162,6 +163,57 @@ internal static class BuildingRules
 
             return Math.Min(maxDistance, bestDistance);
         });
+
+        return best;
+    }
+
+    // Room kept between an access point and where a junction begins, or a road's end: a vehicle and its gap, so
+    // that one pulling out or in stands clear of the node.
+    private const double AccessClearance = AgentOptions.DefaultVehicleLength + AgentOptions.DefaultMinimumGap;
+
+    /// <summary>
+    /// The nearest place on a road to a building, measured in plan from the middle of its cell, if one is within
+    /// <paramref name="maxDistance"/>: on the ground, and clear of the junctions and ends of its road. Ties go to
+    /// the segment with the lowest ID, then the lowest offset.
+    /// </summary>
+    public static RoadPoint? NearestAccessPoint(LandGrid land, RoadNetwork roads, Building building, double maxDistance)
+    {
+        double x = (building.X + 0.5) * land.CellSize, y = (building.Y + 0.5) * land.CellSize;
+        RoadPoint? best = null;
+        double nearest = maxDistance;
+        foreach (SegmentId id in roads.SegmentsIn(x - maxDistance, y - maxDistance, x + maxDistance, y + maxDistance)
+            .OrderBy(id => id.Value))
+        {
+            RoadSegment segment = roads.GetSegment(id);
+            IReadOnlyList<Point3> points = roads.PolylineOf(id);
+            double length = roads.LengthOf(id);
+            double low = ClearanceAt(segment.Start, true), high = length - ClearanceAt(segment.End, false);
+            double before = 0;
+            for (int i = 1; i < points.Count && low <= high; i++)
+            {
+                Point3 a = points[i - 1], b = points[i];
+                double dx = b.X - a.X, dy = b.Y - a.Y, piece = a.DistanceTo(b);
+                double squared = (dx * dx) + (dy * dy);
+                double t = squared > 0 ? Math.Clamp((((x - a.X) * dx) + ((y - a.Y) * dy)) / squared, 0, 1) : 0;
+                double along = Math.Clamp(before + (t * piece), Math.Max(low, before), Math.Max(Math.Max(low, before), Math.Min(high, before + piece)));
+                before += piece;
+                if (along < low || along > high || along > before || piece <= 0)
+                {
+                    continue;
+                }
+
+                Point3 at = Polyline.SampleAt(points, along).Position;
+                double distance = Math.Sqrt(Square(at.X - x) + Square(at.Y - y));
+                if ((distance < nearest || (best is null && distance <= nearest)) && RoadProfile.LevelAt(land, at) == RoadLevel.Ground)
+                {
+                    best = new RoadPoint(id, along);
+                    nearest = distance;
+                }
+            }
+
+            double ClearanceAt(NodeId node, bool atStart) =>
+                AccessClearance + (Junction.At(roads, node)?.StopDistance(new JunctionArm(id, atStart), AgentOptions.DefaultJunctionRadius) ?? 0);
+        }
 
         return best;
     }
