@@ -68,13 +68,14 @@ road 1080,330 1210,330 limit=30
 road 940,600 1080,600 limit=30
 
 ## Turn arrows
-# turnlanes names a segment by its number (the command 'roads' lists them): these are the four turn pockets above.
+# turnlanes names a road by the nodes at its ends, the second being the end the arrows lead to: these are the four turn
+# pockets above.
 # Left to themselves they would be left only and through or right, and each lane only for turning left gets the
 # avenue a left-turn stage and a longer red. A shared left and through lane and a lane for turning right don't.
-turnlanes s39 360,400 lt,r
-turnlanes s40 360,400 lt,r
-turnlanes s71 940,400 lt,r
-turnlanes s72 940,400 lt,r
+turnlanes 360,350 360,400 lt,r
+turnlanes 360,450 360,400 lt,r
+turnlanes 940,350 940,400 lt,r
+turnlanes 940,450 940,400 lt,r
 
 ## Traffic lights
 # On High Street, left=8 gives the left-turn lanes a green of their own before the street's (decision 0038), and

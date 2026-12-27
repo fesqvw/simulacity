@@ -72,7 +72,7 @@ public sealed class CommandInterpreter(
           lanes <segment> <n> [<back>]
                                        set a road segment's lanes: n from its start to its end
                                        and back the other way (n too if not given)
-          turnlanes <segment> <toward node> <arrows>|auto
+          turnlanes <segment>|<from node> <toward node> <arrows>|auto
                                        set the turn arrows of the lanes leading to that end of
                                        the segment, leftmost lane first, such as l,t,tr
                                        (l left, t through, r right)
@@ -736,22 +736,51 @@ public sealed class CommandInterpreter(
 
     private Outcome SetTurnLanes(string[] arguments)
     {
-        const string usage = "Usage: turnlanes <segment> <toward node> <arrows>|auto, with arrows for each lane from the "
-            + "leftmost, made of l, t and r, such as turnlanes s3 n2 l,t,tr.";
-        if (arguments.Length != 3 || !TryParseId(arguments[0], 's', out int value))
+        const string usage = "Usage: turnlanes <segment>|<from node> <toward node> <arrows>|auto, with arrows for each lane "
+            + "from the leftmost, made of l, t and r, such as turnlanes s3 n2 l,t,tr or turnlanes 100,0 200,0 lt,r.";
+        if (arguments.Length != 3)
         {
             return Fail(usage);
         }
 
-        var id = new SegmentId(value);
-        if (!World.Roads.ContainsSegment(id))
+        SegmentId id;
+        NodeId toward;
+        if (TryParseId(arguments[0], 's', out int value))
         {
-            return Fail($"There is no road {id}. Type 'roads' to list them.");
-        }
+            id = new SegmentId(value);
+            if (!World.Roads.ContainsSegment(id))
+            {
+                return Fail($"There is no road {id}. Type 'roads' to list them.");
+            }
 
-        if (FindNode(arguments[1], out NodeId toward) is { } failure)
+            if (FindNode(arguments[1], out toward) is { } failure)
+            {
+                return failure;
+            }
+        }
+        else
         {
-            return failure;
+            // The road named by the nodes at its ends.
+            NodeId from = default;
+            toward = default;
+            if ((FindNode(arguments[0], out from) ?? FindNode(arguments[1], out toward)) is { } failure)
+            {
+                return failure;
+            }
+
+            SegmentId[] between = [.. World.Roads.SegmentsAt(toward).Distinct().Where(candidate =>
+            {
+                RoadSegment road = World.Roads.GetSegment(candidate);
+                return (road.Start == from && road.End == toward) || (road.End == from && road.Start == toward);
+            })];
+            if (between.Length != 1)
+            {
+                return Fail(between.Length == 0
+                    ? $"No road runs from {from} to {toward}. Type 'roads' to list them."
+                    : $"More than one road runs from {from} to {toward}. Name one by its number, such as {between[0]}.");
+            }
+
+            id = between[0];
         }
 
         RoadSegment segment = World.Roads.GetSegment(id);

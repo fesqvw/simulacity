@@ -51,6 +51,16 @@ public class LaneCommandTests : InterpreterTest
         Assert.EndsWith("to n2: l,t,tr", Assert.Single(RoadLine(await RunAsync("roads"), "s1")));
     }
 
+    [Fact]
+    public async Task Turn_lanes_can_name_the_road_by_the_nodes_at_its_ends()
+    {
+        await CrossroadsAsync();
+
+        await RunAllAsync("turnlanes 0,100 100,100 lt,t,r");
+
+        Assert.EndsWith("to n2: lt,t,r (set)", Assert.Single(RoadLine(await RunAsync("roads"), "s1")));
+    }
+
     [Theory]
     [InlineData("road n1 n3 lanes=0", "Give the lanes")]
     [InlineData("road n1 n3 lanes=2/1/1", "Give the lanes")]
@@ -62,6 +72,8 @@ public class LaneCommandTests : InterpreterTest
     [InlineData("turnlanes s1 n2 l,t,x", "Usage:")]
     [InlineData("turnlanes s1 n2 l,t,ll", "Usage:")]
     [InlineData("turnlanes s1 n3 l,t,r", "doesn't lead to")]
+    [InlineData("turnlanes 0,100 200,100 l,t,r", "No road runs")]
+    [InlineData("turnlanes 0,100 50,50 l,t,r", "There is no road node")]
     public async Task Bad_lane_commands_are_refused(string command, string message)
     {
         await CrossroadsAsync();

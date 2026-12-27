@@ -234,9 +234,32 @@ public sealed class Junction
     }
 
     /// <summary>
+    /// How many lanes of an incoming arm, from the leftmost, are a left-turn pocket: with a left arrow and no through
+    /// arrow, beside a lane that goes through. 0 if no lane goes through, and for an arm that isn't here.
+    /// </summary>
+    public int PocketLanes(JunctionArm arm)
+    {
+        if (LanesInto(arm) < 2)
+        {
+            return 0;
+        }
+
+        IReadOnlyList<TurnArrows> arrows = CachedArrows(arm);
+        int pocket = 0;
+        while (pocket < arrows.Count && (arrows[pocket] & (TurnArrows.Left | TurnArrows.Through)) == TurnArrows.Left)
+        {
+            pocket++;
+        }
+
+        return pocket < arrows.Count && (arrows[pocket] & TurnArrows.Through) != 0 ? pocket : 0;
+    }
+
+    /// <summary>
     /// The lane of the outgoing arm that a movement from a lane of the incoming arm leads into. A right turn keeps
     /// its place counted from the right, and anything else its place counted from the left, as far as there are
-    /// lanes. A movement that starts at the node keeps the lane given, and one that ends there gets 0.
+    /// lanes. But going through to a road with fewer lanes, a left-turn pocket (<see cref="PocketLanes"/>) isn't
+    /// counted, as far as that is needed to keep the through lanes apart (decision 0041). A movement that starts at
+    /// the node keeps the lane given, and one that ends there gets 0.
     /// </summary>
     public int OutLane(Movement movement, int inLane)
     {
@@ -246,9 +269,17 @@ public sealed class Junction
         }
 
         int lane = inLane;
-        if (movement.In is { } arm && IndexOf(arm) >= 0 && IndexOf(exit) >= 0 && TurnOf(arm, exit) == TurnArrows.Right)
+        if (movement.In is { } arm && IndexOf(arm) >= 0 && IndexOf(exit) >= 0)
         {
-            lane = count - (LanesInto(arm) - inLane);
+            TurnArrows turn = TurnOf(arm, exit);
+            if (turn == TurnArrows.Right)
+            {
+                lane = count - (LanesInto(arm) - inLane);
+            }
+            else if (turn == TurnArrows.Through && LanesInto(arm) > count)
+            {
+                lane = inLane - Math.Min(PocketLanes(arm), LanesInto(arm) - count);
+            }
         }
 
         return Math.Clamp(lane, 0, count - 1);
