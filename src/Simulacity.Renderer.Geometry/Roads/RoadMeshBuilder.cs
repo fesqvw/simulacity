@@ -309,7 +309,7 @@ public static class RoadMeshBuilder
 
                 // Distances along the way the traffic goes.
                 PolylinePath way = atStart ? new PolylinePath([.. path.Points.Reverse()]) : path;
-                double stop = path.Length - Math.Max(layout.Setback(segment.Id, atStart), RoadDimensions.StopDistance);
+                double stop = path.Length - layout.StopLineAt(segment.Id, atStart);
                 double tail = stop - ArrowGap - ArrowLength;
                 double alongSegment = atStart ? path.Length - tail - ArrowLength : tail;
                 if (alongSegment < from || alongSegment + ArrowLength > to)

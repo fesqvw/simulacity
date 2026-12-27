@@ -69,6 +69,27 @@ public sealed class RoadNetwork
     /// <summary>Goes up every time a node or segment is added, removed or changed (see <see cref="World.Version"/>).</summary>
     internal long Version { get; private set; }
 
+    // How far each junction's surface reaches along its arms, which takes some working out (decision 0040).
+    private readonly Dictionary<NodeId, Dictionary<JunctionArm, double>> _setbacks = [];
+    private long _setbacksVersion;
+
+    /// <summary>A node's setbacks, worked out by <paramref name="find"/> once for each state of the roads.</summary>
+    internal Dictionary<JunctionArm, double> SetbacksAt(NodeId node, Func<Dictionary<JunctionArm, double>> find)
+    {
+        if (_setbacksVersion != Version)
+        {
+            _setbacks.Clear();
+            _setbacksVersion = Version;
+        }
+
+        if (!_setbacks.TryGetValue(node, out Dictionary<JunctionArm, double>? setbacks))
+        {
+            _setbacks[node] = setbacks = find();
+        }
+
+        return setbacks;
+    }
+
     /// <summary>Goes up every time a segment's speed limit changes (decision 0028).</summary>
     internal long SpeedLimitVersion { get; private set; }
 

@@ -184,6 +184,16 @@ public sealed record RoadSegmentSnapshot(
     /// <summary>The most a vehicle may travel at on the segment, in metres per second, or null if there is no limit.</summary>
     public double? SpeedLimit { get; init; }
 
+    /// <summary>
+    /// How far from the start node, in metres, vehicles coming into its junction stop, where the simulation has
+    /// moved that back for a wide junction (decision 0040): the stop line belongs there. 0 otherwise, or if the
+    /// sender predates it: then the renderer decides.
+    /// </summary>
+    public double StopAtStart { get; init; }
+
+    /// <summary>The same for the junction at the end node.</summary>
+    public double StopAtEnd { get; init; }
+
     private readonly IReadOnlyList<TurnArrowsSnapshot> _arrowsForward = [];
     private readonly IReadOnlyList<TurnArrowsSnapshot> _arrowsBackward = [];
 

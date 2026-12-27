@@ -25,6 +25,12 @@ public sealed partial class AgentTechnique
     /// </summary>
     private const double CrawlSpeed = 1;
 
+    /// <summary>
+    /// The shortest road out of a wide junction on which a vehicle may follow a moving one into it before there
+    /// is room to stand clear of it, in metres (decision 0040). On shorter ones that fills up loops of road.
+    /// </summary>
+    private const double FlowingExitLength = 80;
+
     private enum Turn
     {
         Waiting,
@@ -38,7 +44,10 @@ public sealed partial class AgentTechnique
     /// <param name="Movement">Which way the vehicle goes through it, and in which lanes.</param>
     /// <param name="Junction">Its layout.</param>
     /// <param name="Red">Whether the vehicle's arm has a red light.</param>
-    private readonly record struct Gate(NodeId Node, double Distance, Movement Movement, Junction Junction, bool Red);
+    /// <param name="Entry">How far before the node the junction begins on the way in (decision 0040).</param>
+    /// <param name="Exit">How far past the node it ends on the way out.</param>
+    private readonly record struct Gate(
+        NodeId Node, double Distance, Movement Movement, Junction Junction, bool Red, double Entry, double Exit);
 
     private static JunctionArm InBy(RouteStep step) => new(step.Segment, AtStart: !step.Forward);
 
@@ -447,13 +456,13 @@ public sealed partial class AgentTechnique
                 else if (hold.Node == now.To && agent.StepIndex + 1 < steps.Count && hold.Movement.Out is not null)
                 {
                     // Sent somewhere else on its way in: it may now leave by another arm.
+                    JunctionArm onward = OutBy(steps[agent.StepIndex + 1]);
+                    double exit = JunctionAt(hold.Node)!.StopDistance(onward, radius);
                     holds[i] = hold with
                     {
-                        Movement = hold.Movement with
-                        {
-                            Out = OutBy(steps[agent.StepIndex + 1]),
-                            OutLane = LaneOn(agent, agent.StepIndex + 1),
-                        },
+                        Movement = hold.Movement with { Out = onward, OutLane = LaneOn(agent, agent.StepIndex + 1) },
+                        MetresLeft = hold.MetresLeft + (exit - hold.Exit),
+                        Exit = exit,
                     };
                 }
             }
@@ -466,11 +475,16 @@ public sealed partial class AgentTechnique
             }
 
             // Behind it.
-            if (agent.DistanceOnStep < radius - Epsilon && JunctionAt(now.From) is not null && !Holds(agent, now.From))
+            if (JunctionAt(now.From) is { } behind && !Holds(agent, now.From))
             {
-                JunctionArm? from = agent.StepIndex > 0 ? InBy(steps[agent.StepIndex - 1]) : null;
-                var movement = new Movement(from, OutBy(now), agent.Lane, agent.Lane);
-                holds.Add(new JunctionHold(now.From, movement, radius - agent.DistanceOnStep));
+                double exit = behind.StopDistance(OutBy(now), radius);
+                if (agent.DistanceOnStep < exit - Epsilon)
+                {
+                    JunctionArm? from = agent.StepIndex > 0 ? InBy(steps[agent.StepIndex - 1]) : null;
+                    var movement = new Movement(from, OutBy(now), agent.Lane, agent.Lane);
+                    double entry = from is { } arm ? behind.StopDistance(arm, radius) : radius;
+                    holds.Add(new JunctionHold(now.From, movement, exit - agent.DistanceOnStep, entry, exit));
+                }
             }
 
             // Ahead of it.
@@ -478,14 +492,18 @@ public sealed partial class AgentTechnique
             for (int i = agent.StepIndex; i < steps.Count; i++)
             {
                 distance += steps[i].Length;
-                if (distance >= radius - Epsilon)
+                Junction? junction = JunctionAt(steps[i].To);
+                double entry = junction?.StopDistance(InBy(steps[i]), radius) ?? radius;
+                if (distance >= entry - Epsilon)
                 {
                     break;
                 }
 
-                if (JunctionAt(steps[i].To) is not null && !Holds(agent, steps[i].To))
+                if (junction is not null && !Holds(agent, steps[i].To))
                 {
-                    holds.Add(new JunctionHold(steps[i].To, MovementAt(agent, i), distance + radius));
+                    Movement movement = MovementAt(agent, i);
+                    double exit = movement.Out is { } arm ? junction.StopDistance(arm, radius) : radius;
+                    holds.Add(new JunctionHold(steps[i].To, movement, distance + exit, entry, exit));
                 }
             }
         }
@@ -499,7 +517,7 @@ public sealed partial class AgentTechnique
             double from = double.PositiveInfinity;
             foreach (JunctionHold hold in agent.Holds)
             {
-                double stop = hold.MetresLeft - (2 * radius);
+                double stop = hold.ToNode - hold.Entry;
                 if (hold.Movement.In is { } arm
                     && stop >= -Epsilon
                     && !TakenWithOneBefore(agent, hold)
@@ -507,13 +525,13 @@ public sealed partial class AgentTechnique
                     && roads.SignalAt(hold.Node) is { } signal
                     && !JunctionAt(hold.Node)!.IsGreen(arm, hold.Movement.InLane, signal, seconds))
                 {
-                    from = Math.Min(from, hold.MetresLeft);
+                    from = Math.Min(from, hold.ToNode);
                 }
             }
 
             if (from < double.PositiveInfinity)
             {
-                agent.Holds.RemoveAll(hold => hold.MetresLeft >= from);
+                agent.Holds.RemoveAll(hold => hold.ToNode >= from);
             }
         }
 
@@ -525,7 +543,7 @@ public sealed partial class AgentTechnique
         {
             foreach (JunctionHold other in agent.Holds)
             {
-                if (other.MetresLeft < hold.MetresLeft && hold.MetresLeft - other.MetresLeft < (2 * radius) - Epsilon)
+                if (other.ToNode < hold.ToNode && hold.ToNode - hold.Entry < other.MetresLeft - Epsilon)
                 {
                     return true;
                 }
@@ -557,27 +575,37 @@ public sealed partial class AgentTechnique
             IReadOnlyList<RouteStep> steps = agent.Route!.Steps;
             double reach = StoppingDistance(speed); // It has to decide while it can still stop.
 
-            void Add(NodeId node, double distance, Movement movement)
+            // Returns false once the junctions are too far ahead to matter.
+            bool Add(NodeId node, double distance, Movement movement)
             {
-                if (distance - Math.Max(radius, spacing) >= reach || JunctionAt(node) is not { } junction)
+                Junction? junction = JunctionAt(node);
+                double entry = movement.In is { } from && junction is not null ? junction.StopDistance(from, radius) : radius;
+                if (distance - Math.Max(entry, spacing) >= reach)
                 {
-                    return;
+                    return false;
+                }
+
+                if (junction is null)
+                {
+                    return true;
                 }
 
                 foreach (JunctionHold hold in agent.Holds)
                 {
                     // A hold that reaches past where this gate starts is for this visit to the node.
-                    if (hold.Node == node && hold.MetresLeft > distance - radius + Epsilon)
+                    if (hold.Node == node && hold.MetresLeft > distance - entry + Epsilon)
                     {
-                        return;
+                        return true;
                     }
                 }
 
                 // On amber, one that can't stop any more goes on.
                 bool red = movement.In is { } arm && roads.SignalAt(node) is { } signal && !junction.IsGreen(arm, movement.InLane, signal, seconds)
-                    && !(junction.IsAmber(arm, movement.InLane, signal, seconds) && BrakingDistance(agent.Velocity) > distance - radius + Epsilon);
-                (vehicle.Gates ??= []).Add(new Gate(node, distance, movement, junction, red));
-                reach = Math.Max(reach, distance + radius);
+                    && !(junction.IsAmber(arm, movement.InLane, signal, seconds) && BrakingDistance(agent.Velocity) > distance - entry + Epsilon);
+                double exit = movement.Out is { } onward ? junction.StopDistance(onward, radius) : radius;
+                (vehicle.Gates ??= []).Add(new Gate(node, distance, movement, junction, red, entry, exit));
+                reach = Math.Max(reach, distance + exit);
+                return true;
             }
 
             if (agent.StepIndex == 0 && agent.DistanceOnStep == 0 && agent.Holds.Count == 0)
@@ -589,12 +617,10 @@ public sealed partial class AgentTechnique
             for (int i = agent.StepIndex; i < steps.Count; i++)
             {
                 distance += steps[i].Length;
-                if (distance - Math.Max(radius, spacing) >= reach)
+                if (!Add(steps[i].To, distance, MovementAt(agent, i)))
                 {
                     break;
                 }
-
-                Add(steps[i].To, distance, MovementAt(agent, i));
             }
 
             // Far enough to stop, or to fall back to its headway, behind whatever is there.
@@ -604,7 +630,7 @@ public sealed partial class AgentTechnique
         /// <summary>Whether a vehicle has yet to set off, and is in a junction where it stands.</summary>
         private bool IsSettingOff(Vehicle vehicle) =>
             vehicle.Agent is { StepIndex: 0, DistanceOnStep: 0, Holds.Count: 0 }
-            && vehicle.Gates is [var first, ..] && first.Distance < radius - Epsilon;
+            && vehicle.Gates is [var first, ..] && first.Distance < first.Entry - Epsilon;
 
         /// <summary>
         /// Whether a vehicle about to set off where there is no junction would be pulling out in front of one
@@ -986,10 +1012,10 @@ public sealed partial class AgentTechnique
             List<Gate> gates = vehicle.Gates!;
             for (int i = 0; i < gates.Count;)
             {
-                double stop = Math.Max(0, gates[i].Distance - radius);
+                double stop = Math.Max(0, gates[i].Distance - gates[i].Entry);
                 // Where it must be able to stop if one turning the same way gets in first: the spacing short of the
                 // node, which may be farther back than the stop line.
-                double behind = Math.Max(0, gates[i].Distance - Math.Max(radius, spacing));
+                double behind = Math.Max(0, gates[i].Distance - Math.Max(gates[i].Entry, spacing));
                 double speed = deltaSeconds > 0 ? travel / deltaSeconds : 0;
                 if (StoppingDistance(speed) <= stop + Epsilon
                     && (BrakingDistance(speed) <= 0 || StoppingDistance(speed) <= behind + Epsilon))
@@ -998,11 +1024,12 @@ public sealed partial class AgentTechnique
                 }
 
                 // Where it would be clear again, and the junctions it has to take to get there.
-                double clear = gates[i].Distance + radius;
+                double clear = gates[i].Distance + gates[i].Exit;
                 int end = i + 1;
-                while (end < gates.Count && gates[end].Distance - radius < clear)
+                while (end < gates.Count && gates[end].Distance - gates[end].Entry < clear)
                 {
-                    clear = gates[end++].Distance + radius;
+                    clear = Math.Max(clear, gates[end].Distance + gates[end].Exit);
+                    end++;
                 }
 
                 if (gates[end - 1].Movement.Out is null)
@@ -1016,7 +1043,13 @@ public sealed partial class AgentTechnique
                     crossed = IsTaken(gates[k], agent) || CutsIn(agent, gates[k]);
                 }
 
-                bool full = room < clear - Epsilon; // It couldn't get out again.
+                // It couldn't get out again. Behind one that is moving, a wide junction asks no more room of it than a
+                // narrow one would, or the longer way through would space vehicles far apart (decision 0040).
+                double spare = blocker?.Agent.Velocity > 0 && gates[end - 1].Movement.Out is { } beyond
+                    && roads.LengthOf(beyond.Segment) >= FlowingExitLength
+                        ? gates[i].Entry - radius + (gates[end - 1].Exit - radius)
+                        : 0;
+                bool full = room + spare < clear - Epsilon;
                 bool ringFull = false; // No patience gets it into a ring that is too full.
                 for (int k = i; k < end && !ringFull; k++)
                 {
@@ -1029,7 +1062,8 @@ public sealed partial class AgentTechnique
                     for (; i < end; i++)
                     {
                         Gate gate = gates[i];
-                        agent.Holds.Add(new JunctionHold(gate.Node, gate.Movement, gate.Distance + radius));
+                        agent.Holds.Add(
+                            new JunctionHold(gate.Node, gate.Movement, gate.Distance + gate.Exit, gate.Entry, gate.Exit));
                         ListAt(_taken, gate.Node).Add((gate.Movement, agent));
                         foreach (Ring ring in RingsEntered(agent, gate.Node))
                         {
