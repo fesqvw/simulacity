@@ -1,4 +1,5 @@
 using Simulacity.Core;
+using Simulacity.Core.Agents;
 using Simulacity.Core.Land;
 using Simulacity.Simulator;
 
@@ -10,8 +11,10 @@ public abstract class InterpreterTest
     private protected readonly RecordingPublisher _publisher = new();
     private protected readonly CommandInterpreter _interpreter;
 
-    protected InterpreterTest(int width, int height, Func<TimeSpan, CancellationToken, Task>? delay = null) =>
-        _interpreter = new CommandInterpreter(Instant.Simulation(new World(new LandGrid(width, height, 10))), _publisher, delay);
+    protected InterpreterTest(
+        int width, int height, Func<TimeSpan, CancellationToken, Task>? delay = null, ISimulationTechnique? technique = null) =>
+        _interpreter = new CommandInterpreter(
+            new Simulation(new World(new LandGrid(width, height, 10)), technique ?? Instant.Technique()), _publisher, delay);
 
     private protected Simulation Simulation => _interpreter.Simulation;
 

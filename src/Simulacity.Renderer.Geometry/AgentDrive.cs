@@ -4,8 +4,9 @@ namespace Simulacity.Renderer.Geometry;
 
 /// <summary>
 /// A vehicle drawn at a speed of its own rather than at the simulation's place for it: pulling out from the
-/// verge and catching up, or braking to a stop and pulling over. The simulation does neither: it lets a waiting
-/// vehicle start from a node and an arriving one stop dead there.
+/// verge and catching up, or rolling off the end of its route into its parking spot. The simulation does
+/// neither: it lets a waiting vehicle start from a node, and an arriving one brakes to the speed it turns off
+/// the road at and leaves the road there (decision 0036).
 /// </summary>
 /// <remarks>Distances are along the path: the pull-out curve if there is one, then the lane.</remarks>
 internal sealed class AgentDrive
@@ -13,25 +14,34 @@ internal sealed class AgentDrive
     private const double Braking = 3.5;
     private const double HardestBraking = 8;
     private const double PickUp = 4;
-    private const double CreepSpeed = 1;
+    private const double CreepSpeed = 0.7;
     private const double CloseUpSpeed = 3;
     private const double CatchUpSpeed = 3;
     private const double EaseOff = 5;
-    private const double ParkingSpeed = 4;
-    private const double PullOverMetres = 8;
+    // The simulation's speed for turning off the road, which a vehicle rolls to its spot at.
+    private const double TurnOffSpeed = 3;
+    private const double ParkingBraking = 2.5;
+    private const double PullOverMetres = 7;
     private const int CurvePieces = 24;
+
+    // Where one lined up behind the node it starts at moves over into the lane: from here, over this far.
+    private const double MergeFrom = -2;
+    private const double MergeOver = 14;
 
     private Position[] _curve = [];
     private double[] _curveLengths = [0];
     private double _joinAt;
     private Position _shift;
-    private double _shiftOver, _startedAt, _fastest;
+    private double _shiftOver, _startedAt;
 
     private AgentDrive(IReadOnlyList<Leg> legs, LaneTrack track)
     {
         Legs = legs;
         Track = track;
     }
+
+    /// <summary>The ID of the vehicle pulling out.</summary>
+    public int Id { get; set; }
 
     public IReadOnlyList<Leg> Legs { get; private set; }
 
@@ -83,6 +93,28 @@ internal sealed class AgentDrive
     /// <summary>
     /// Pulls out from a place beside the road, joining the lane <paramref name="joinAt"/> metres along the track.
     /// </summary>
+    public static AgentDrive PullOutBeside(
+        IReadOnlyList<Leg> legs, LaneTrack track, Position from, double along, double time)
+    {
+        // Along the verge past where others queue for the node, then over into the lane.
+        double joinAt = MergeFrom + MergeOver;
+        var drive = new AgentDrive(legs, track) { _joinAt = joinAt, Time = time };
+        Position start = track.At(along);
+        int pieces = (int)Math.Ceiling(joinAt - along);
+        drive._curve = new Position[pieces + 1];
+        for (int k = 0; k <= pieces; k++)
+        {
+            double d = along + ((joinAt - along) * k / pieces);
+            double left = 1 - Smooth((d - MergeFrom) / MergeOver);
+            Position lane = track.At(d);
+            drive._curve[k] = new Position(
+                lane.X + ((from.X - start.X) * left), lane.Y + ((from.Y - start.Y) * left), lane.Z + ((from.Z - start.Z) * left));
+        }
+
+        drive.Measure();
+        return drive;
+    }
+
     public static AgentDrive PullOut(
         IReadOnlyList<Leg> legs, LaneTrack track, Position from, (double X, double Y) facing, double joinAt, double time)
     {
@@ -98,7 +130,6 @@ internal sealed class AgentDrive
         var p1 = new Position(from.X + (facing.X * handle), from.Y + (facing.Y * handle), from.Z);
         var p2 = new Position(end.X - (tx * handle), end.Y - (ty * handle), end.Z);
         drive._curve = new Position[CurvePieces + 1];
-        drive._curveLengths = new double[CurvePieces + 1];
         for (int k = 0; k <= CurvePieces; k++)
         {
             double u = (double)k / CurvePieces, v = 1 - u;
@@ -107,19 +138,25 @@ internal sealed class AgentDrive
                 (a * from.X) + (b * p1.X) + (c * p2.X) + (d * end.X),
                 (a * from.Y) + (b * p1.Y) + (c * p2.Y) + (d * end.Y),
                 from.Z + ((end.Z - from.Z) * u));
-            if (k > 0)
-            {
-                double dx = drive._curve[k].X - drive._curve[k - 1].X, dy = drive._curve[k].Y - drive._curve[k - 1].Y;
-                drive._curveLengths[k] = drive._curveLengths[k - 1] + Math.Sqrt((dx * dx) + (dy * dy));
-            }
         }
 
+        drive.Measure();
         return drive;
     }
 
+    private void Measure()
+    {
+        _curveLengths = new double[_curve.Length];
+        for (int k = 1; k < _curve.Length; k++)
+        {
+            double dx = _curve[k].X - _curve[k - 1].X, dy = _curve[k].Y - _curve[k - 1].Y;
+            _curveLengths[k] = _curveLengths[k - 1] + Math.Sqrt((dx * dx) + (dy * dy));
+        }
+    }
+
     /// <summary>
-    /// Brakes from where it is, <paramref name="along"/> the track, to stop at <paramref name="park"/>, which
-    /// is beside the track at <paramref name="stopAlong"/>.
+    /// Drives on from where it is, <paramref name="along"/> the track at the speed it has, to stop at
+    /// <paramref name="park"/>, which is beside the track at <paramref name="stopAlong"/>.
     /// </summary>
     public static AgentDrive PullOver(
         IReadOnlyList<Leg> legs, LaneTrack track, Position from, double along, double stopAlong, double speed,
@@ -132,7 +169,6 @@ internal sealed class AgentDrive
             Distance = along,
             _startedAt = along,
             Speed = speed,
-            _fastest = Math.Max(speed, ParkingSpeed),
             Stop = stop,
             Park = park,
             Facing = facing,
@@ -153,10 +189,13 @@ internal sealed class AgentDrive
         if (Stop is { } stop)
         {
             double left = Math.Max(0, stop - Distance);
-            double wanted = Math.Min(Math.Clamp(Math.Sqrt(2 * Braking * left), CreepSpeed, _fastest), Following(room));
-            Speed = wanted >= Speed
-                ? Math.Min(wanted, Speed + (PickUp * seconds / 2))
-                : Math.Max(wanted, Speed - (HardestBraking * seconds));
+            // On at the speed it turns off the road at, braking to that if need be, and to a stand in its spot.
+            double rolling = Speed > TurnOffSpeed
+                ? Math.Max(TurnOffSpeed, Speed - (Braking * seconds))
+                : Math.Min(TurnOffSpeed, Speed + (PickUp * seconds));
+            double stopping = Math.Max(CreepSpeed, Math.Sqrt(2 * ParkingBraking * left));
+            double wanted = Math.Min(Math.Min(rolling, stopping), Following(room));
+            Speed = Math.Max(wanted, Speed - (HardestBraking * seconds));
             double reached = Math.Min(stop, Distance + Math.Min(Speed * seconds, room));
             Speed = seconds > 0 ? Math.Min(Speed, (reached - Distance) / seconds) : Speed;
             Distance = reached;

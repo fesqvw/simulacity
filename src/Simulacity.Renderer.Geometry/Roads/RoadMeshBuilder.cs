@@ -14,7 +14,9 @@ public sealed record RoadMeshes(MeshData Surface, MeshData Structures);
 public static class RoadMeshBuilder
 {
     private const double LineWidth = 0.15;
-    private const double EdgeLineOffset = RoadDimensions.LaneWidth - 0.1;
+    private const double EdgeLineInset = RoadDimensions.ShoulderWidth + 0.1;
+    private const double ArrowGap = 2.5;
+    private const double ArrowLength = 5;
     private const double DashLength = 3;
     private const double DashSpacing = 6;
     private const double SolidApproach = 14;
@@ -78,27 +80,32 @@ public static class RoadMeshBuilder
             PolylinePath path = layout.Paths[segment.Id];
             if (level == RoadLevelKind.Tunnel)
             {
-                TunnelTrace(path, from, to);
+                TunnelTrace(segment, path, from, to);
                 return;
             }
 
             IReadOnlyList<Position> centre = new PolylinePath(path.Slice(from, to)).Resample(surface.CellSize / 4);
-            Strip(centre, -RoadDimensions.HalfWidth, RoadDimensions.HalfWidth, RoadDimensions.SurfaceLift, RoadColours.Asphalt);
-            Strip(centre, RoadDimensions.HalfWidth, RoadDimensions.OuterHalfWidth, RoadDimensions.KerbLift, RoadColours.Kerb);
-            Strip(centre, -RoadDimensions.OuterHalfWidth, -RoadDimensions.HalfWidth, RoadDimensions.KerbLift, RoadColours.Kerb);
+            // Traffic keeps to the right, so the lanes left of the points are the backward ones.
+            double leftWidth = RoadDimensions.HalfWidthFor(segment.LanesBackward);
+            double rightWidth = RoadDimensions.HalfWidthFor(segment.LanesForward);
+            double leftOuter = leftWidth + RoadDimensions.KerbWidth, rightOuter = rightWidth + RoadDimensions.KerbWidth;
+            Strip(centre, -rightWidth, leftWidth, RoadDimensions.SurfaceLift, RoadColours.Asphalt);
+            Strip(centre, leftWidth, leftOuter, RoadDimensions.KerbLift, RoadColours.Kerb);
+            Strip(centre, -rightOuter, -rightWidth, RoadDimensions.KerbLift, RoadColours.Kerb);
             Markings(segment, path, centre, from, to);
+            Arrows(segment, path, from, to);
 
-            IReadOnlyList<Position> left = Ribbons.Offset(centre, RoadDimensions.OuterHalfWidth);
-            IReadOnlyList<Position> right = Ribbons.Offset(centre, -RoadDimensions.OuterHalfWidth);
+            IReadOnlyList<Position> left = Ribbons.Offset(centre, leftOuter);
+            IReadOnlyList<Position> right = Ribbons.Offset(centre, -rightOuter);
             IReadOnlyList<Position> leftReversed = [.. left.Reverse()];
             if (level == RoadLevelKind.Bridge)
             {
                 DeckSide(right);
                 DeckSide(leftReversed);
                 Underside(right, left);
-                Railing(Ribbons.Offset(centre, RoadDimensions.HalfWidth + 0.25));
-                Railing(Ribbons.Offset(centre, -RoadDimensions.HalfWidth - 0.25));
-                Piers(path, from, to);
+                Railing(Ribbons.Offset(centre, leftWidth + 0.25));
+                Railing(Ribbons.Offset(centre, -rightWidth - 0.25));
+                Piers(segment, path, from, to);
             }
             else
             {
@@ -125,7 +132,8 @@ public static class RoadMeshBuilder
 
                 // The kerb's ends meet those of the roads'.
                 RoadArm first = junction.Arms[i], next = junction.Arms[(i + 1) % arms];
-                Position start = Mouth(first, RoadDimensions.OuterHalfWidth), end = Mouth(next, -RoadDimensions.OuterHalfWidth);
+                Position start = Mouth(first, first.LeftWidth + RoadDimensions.KerbWidth);
+                Position end = Mouth(next, -next.RightWidth - RoadDimensions.KerbWidth);
                 if (arms > 1)
                 {
                     outer[0] = start;
@@ -141,7 +149,7 @@ public static class RoadMeshBuilder
 
                 if (arms > 1)
                 {
-                    Line(Ribbons.Offset(edge, RoadDimensions.HalfWidth - EdgeLineOffset), 0);
+                    Line(Ribbons.Offset(edge, EdgeLineInset), 0);
                 }
 
                 if (junction.Level == RoadLevelKind.Bridge)
@@ -157,7 +165,7 @@ public static class RoadMeshBuilder
 
             if (arms == 2)
             {
-                CentreAcross(junction);
+                LinesAcross(junction);
             }
 
             if (junction.Level == RoadLevelKind.Bridge)
@@ -169,7 +177,8 @@ public static class RoadMeshBuilder
                         RoadColours.Concrete);
                 }
 
-                Pier(junction.Position, junction.Arms[0].Heading, null);
+                RoadArm arm = junction.Arms[0];
+                Pier(junction.Position, arm.Heading, null, arm.LanesIn, arm.LanesOut);
             }
 
             System.Numerics.Vector3 Under(Position p) => frame.ToView(p with { Z = p.Z - RoadDimensions.DeckThickness });
@@ -180,34 +189,38 @@ public static class RoadMeshBuilder
             Position at = portal.Position with { Z = Draping.HeightAt(surface, portal.Position) };
             double h = portal.Heading, ux = Math.Cos(h), uy = Math.Sin(h), nx = -uy, ny = ux;
             const double depth = 3, pillar = 1, lintel = 1.2, sunk = 1.5;
-            double side = RoadDimensions.OuterHalfWidth + (pillar / 2);
+            double leftSide = RoadDimensions.OuterHalfWidthFor(portal.LanesLeft) + (pillar / 2);
+            double rightSide = RoadDimensions.OuterHalfWidthFor(portal.LanesRight) + (pillar / 2);
+            double leftWidth = RoadDimensions.HalfWidthFor(portal.LanesLeft);
+            double rightWidth = RoadDimensions.HalfWidthFor(portal.LanesRight);
+            double middle = (leftSide - rightSide) / 2;
             Position Place(double along, double across, double up) =>
                 new(at.X + (ux * along) + (nx * across), at.Y + (uy * along) + (ny * across), at.Z + up);
 
-            foreach (double across in new[] { -side, side })
+            foreach (double across in new[] { -rightSide, leftSide })
             {
                 Solids.AddBox(
                     Structures, frame, Place(depth / 2, across, -sunk), h, depth, pillar,
                     RoadDimensions.PortalClearance + lintel + sunk, RoadColours.Concrete);
             }
 
-            double inside = side * 2 - pillar;
+            double inside = leftSide + rightSide - pillar;
             Solids.AddBox(
-                Structures, frame, Place(depth / 2, 0, RoadDimensions.PortalClearance), h, depth, inside, lintel,
+                Structures, frame, Place(depth / 2, middle, RoadDimensions.PortalClearance), h, depth, inside, lintel,
                 RoadColours.Concrete);
 
             // The asphalt carries on into the mouth, over any ground that rises into it.
             Draping.AddQuad(
-                Surface, frame, surface, Place(-0.4, -RoadDimensions.HalfWidth, 0), Place(1.15, -RoadDimensions.HalfWidth, 0),
-                Place(1.15, RoadDimensions.HalfWidth, 0), Place(-0.4, RoadDimensions.HalfWidth, 0), RoadDimensions.SurfaceLift,
+                Surface, frame, surface, Place(-0.4, -rightWidth, 0), Place(1.15, -rightWidth, 0),
+                Place(1.15, leftWidth, 0), Place(-0.4, leftWidth, 0), RoadDimensions.SurfaceLift,
                 RoadColours.Asphalt);
 
             // The dark of the tunnel, a little way in, and the back that closes the block.
             Solids.AddBox(
-                Structures, frame, Place(1.2, 0, -sunk), h, 0.1, inside, RoadDimensions.PortalClearance + sunk,
+                Structures, frame, Place(1.2, middle, -sunk), h, 0.1, inside, RoadDimensions.PortalClearance + sunk,
                 RoadColours.TunnelMouth);
             Solids.AddBox(
-                Structures, frame, Place(depth - 0.15, 0, -sunk), h, 0.3, inside, RoadDimensions.PortalClearance + sunk,
+                Structures, frame, Place(depth - 0.15, middle, -sunk), h, 0.3, inside, RoadDimensions.PortalClearance + sunk,
                 RoadColours.Concrete);
         }
 
@@ -229,35 +242,146 @@ public static class RoadMeshBuilder
         private void Markings(
             RoadSegmentSnapshot segment, PolylinePath path, IReadOnlyList<Position> centre, double from, double to)
         {
-            Line(centre, EdgeLineOffset);
-            Line(centre, -EdgeLineOffset);
+            int forward = Math.Max(segment.LanesForward, 1), backward = Math.Max(segment.LanesBackward, 1);
+            Line(centre, (backward * RoadDimensions.LaneWidth) - 0.1);
+            Line(centre, -((forward * RoadDimensions.LaneWidth) - 0.1));
 
-            // The centre line is solid on the way up to a junction, and broken elsewhere.
+            // Lines are solid on the way up to a junction, and broken elsewhere.
             double low = layout.Setback(segment.Id, true), high = path.Length - layout.Setback(segment.Id, false);
-            double solidStart = _degree.GetValueOrDefault((segment.Id, true)) > 2 ? low + SolidApproach : low;
-            double solidEnd = _degree.GetValueOrDefault((segment.Id, false)) > 2 ? high - SolidApproach : high;
-            Dash(low, solidStart);
-            Dash(solidEnd > solidStart ? solidEnd : solidStart, high);
-            for (double at = Math.Ceiling(solidStart / DashSpacing) * DashSpacing; at < solidEnd; at += DashSpacing)
+            bool junctionAtStart = _degree.GetValueOrDefault((segment.Id, true)) > 2;
+            bool junctionAtEnd = _degree.GetValueOrDefault((segment.Id, false)) > 2;
+            double solidStart = junctionAtStart ? low + SolidApproach : low;
+            double solidEnd = junctionAtEnd ? high - SolidApproach : high;
+
+            if (forward == 1 && backward == 1)
             {
-                Dash(at, Math.Min(at + DashLength, solidEnd));
+                Broken(0, solidStart, solidEnd);
+                return;
             }
 
-            void Dash(double a, double b)
+            // With several lanes the two directions are parted by a double line.
+            Solid(-0.15, low, high);
+            Solid(0.15, low, high);
+            for (int lane = 1; lane < forward; lane++)
+            {
+                Broken(-lane * RoadDimensions.LaneWidth, low, solidEnd);
+            }
+
+            for (int lane = 1; lane < backward; lane++)
+            {
+                Broken(lane * RoadDimensions.LaneWidth, solidStart, high);
+            }
+
+            // Dashed between two distances, and solid from there to the junctions.
+            void Broken(double offset, double dashedFrom, double dashedTo)
+            {
+                Solid(offset, low, dashedFrom);
+                Solid(offset, dashedTo > dashedFrom ? dashedTo : dashedFrom, high);
+                for (double at = Math.Ceiling(dashedFrom / DashSpacing) * DashSpacing; at < dashedTo; at += DashSpacing)
+                {
+                    Solid(offset, at, Math.Min(at + DashLength, dashedTo));
+                }
+            }
+
+            void Solid(double offset, double a, double b)
             {
                 a = Math.Max(a, from);
                 b = Math.Min(b, to);
                 if (b - a > 0.05)
                 {
-                    Line(path.Slice(a, b), 0);
+                    Line(path.Slice(a, b), offset);
                 }
             }
         }
 
-        // A bend or a change of segment: the centre line carries on across it.
-        private void CentreAcross(RoadJunction junction)
+        // The turn arrows in each lane of an approach to a junction, where there is more than one to choose from.
+        private void Arrows(RoadSegmentSnapshot segment, PolylinePath path, double from, double to)
+        {
+            Approach(false, segment.LanesForward, segment.ArrowsForward);
+            Approach(true, segment.LanesBackward, segment.ArrowsBackward);
+
+            void Approach(bool atStart, int lanes, IReadOnlyList<TurnArrowsSnapshot> arrows)
+            {
+                if (lanes < 2 || _degree.GetValueOrDefault((segment.Id, atStart)) <= 2)
+                {
+                    return;
+                }
+
+                // Distances along the way the traffic goes.
+                PolylinePath way = atStart ? new PolylinePath([.. path.Points.Reverse()]) : path;
+                double stop = path.Length - Math.Max(layout.Setback(segment.Id, atStart), RoadDimensions.StopDistance);
+                double tail = stop - ArrowGap - ArrowLength;
+                double alongSegment = atStart ? path.Length - tail - ArrowLength : tail;
+                if (alongSegment < from || alongSegment + ArrowLength > to)
+                {
+                    return;
+                }
+
+                for (int lane = 0; lane < Math.Min(lanes, arrows.Count); lane++)
+                {
+                    Arrow(way, tail, RoadDimensions.LaneCentre(lane), arrows[lane]);
+                }
+            }
+        }
+
+        // One painted arrow: a stem, with a branch and head for each way it allows.
+        private void Arrow(PolylinePath way, double tail, double right, TurnArrowsSnapshot arrows)
+        {
+            if (arrows == TurnArrowsSnapshot.None)
+            {
+                return;
+            }
+
+            // u is along the way the traffic goes, v to its left.
+            Position At(double u, double v)
+            {
+                PathSample sample = way.At(tail + u);
+                double across = v - right;
+                return new Position(
+                    sample.Position.X - (Math.Sin(sample.Heading) * across),
+                    sample.Position.Y + (Math.Cos(sample.Heading) * across),
+                    sample.Position.Z);
+            }
+
+            void Quad(double u1, double v1, double u2, double v2, double u3, double v3, double u4, double v4) =>
+                Draping.AddQuad(
+                    Surface, frame, surface, At(u1, v1), At(u2, v2), At(u3, v3), At(u4, v4),
+                    RoadDimensions.MarkingLift, RoadColours.Marking);
+
+            void Head(double u1, double v1, double u2, double v2, double u3, double v3) =>
+                Draping.AddTriangle(
+                    Surface, frame, surface, At(u1, v1), At(u2, v2), At(u3, v3), RoadDimensions.MarkingLift,
+                    RoadColours.Marking);
+
+            bool through = arrows.HasFlag(TurnArrowsSnapshot.Through);
+            Quad(0, -0.15, through ? 3.6 : 2.8, -0.15, through ? 3.6 : 2.8, 0.15, 0, 0.15);
+            if (through)
+            {
+                Head(3.6, -0.5, ArrowLength, 0, 3.6, 0.5);
+            }
+
+            foreach ((TurnArrowsSnapshot arrow, int side) in new[]
+            {
+                (TurnArrowsSnapshot.Left, 1), (TurnArrowsSnapshot.Right, -1),
+            })
+            {
+                if (arrows.HasFlag(arrow))
+                {
+                    Quad(1.8, side * 0.15, 2.5, side * 0.75, 2.8, side * 0.75, 2.8, side * 0.15);
+                    Head(2.05, side * 0.75, 2.65, side * 1.35, 3.25, side * 0.75);
+                }
+            }
+        }
+
+        // A bend or a change of segment: the centre line, and the lines of the lanes that carry on, go across it.
+        private void LinesAcross(RoadJunction junction)
         {
             RoadArm a = junction.Arms[0], b = junction.Arms[1];
+            if (a.Setback + b.Setback <= 0.05)
+            {
+                return;
+            }
+
             Position from = a.Outward.At(a.Setback).Position, to = b.Outward.At(b.Setback).Position;
             Position[] curve = [.. Enumerable.Range(0, 9).Select(k =>
             {
@@ -265,9 +389,24 @@ public static class RoadMeshBuilder
                 return PolylinePath.Lerp(
                     PolylinePath.Lerp(from, junction.Position, s), PolylinePath.Lerp(junction.Position, to, s), s);
             })];
-            if (a.Setback + b.Setback > 0.05)
+
+            // The curve runs from a to b, so traffic into a's lanes comes along it backwards, on its right.
+            if (a.LanesIn == 1 && a.LanesOut == 1 && b.LanesIn == 1 && b.LanesOut == 1)
             {
                 Line(curve, 0);
+                return;
+            }
+
+            Line(curve, -0.15);
+            Line(curve, 0.15);
+            for (int lane = 1; lane < Math.Min(a.LanesIn, b.LanesOut); lane++)
+            {
+                Line(curve, -lane * RoadDimensions.LaneWidth);
+            }
+
+            for (int lane = 1; lane < Math.Min(a.LanesOut, b.LanesIn); lane++)
+            {
+                Line(curve, lane * RoadDimensions.LaneWidth);
             }
         }
 
@@ -321,20 +460,24 @@ public static class RoadMeshBuilder
             }
         }
 
-        private void Piers(PolylinePath path, double from, double to)
+        private void Piers(RoadSegmentSnapshot segment, PolylinePath path, double from, double to)
         {
             int count = (int)Math.Ceiling((to - from) / PierSpacing) - 1;
             for (int i = 1; i <= count; i++)
             {
                 double at = from + ((to - from) * i / (count + 1));
                 PathSample sample = path.At(at);
-                Pier(sample.Position, sample.Heading, (path, at));
+                Pier(sample.Position, sample.Heading, (path, at), segment.LanesBackward, segment.LanesForward);
             }
         }
 
         // A pier under the deck, moved along the road if it would stand on another road, or left out.
-        private void Pier(Position deck, double heading, (PolylinePath Path, double At)? along)
+        private void Pier(
+            Position deck, double heading, (PolylinePath Path, double At)? along, int lanesLeft, int lanesRight)
         {
+            double leftOuter = RoadDimensions.OuterHalfWidthFor(lanesLeft);
+            double rightOuter = RoadDimensions.OuterHalfWidthFor(lanesRight);
+            double wider = (leftOuter + rightOuter) / 2;
             foreach (double shift in new[] { 0.0, -5, 5, -9, 9 })
             {
                 if (along is { } road)
@@ -354,28 +497,41 @@ public static class RoadMeshBuilder
                     return;
                 }
 
-                if (IsOverRoad(deck))
+                // The middle of the deck, which is off the middle line if one side has more lanes.
+                double aside = (leftOuter - rightOuter) / 2;
+                Position middle = deck with
+                {
+                    X = deck.X - (Math.Sin(heading) * aside),
+                    Y = deck.Y + (Math.Cos(heading) * aside),
+                };
+                if (IsOverRoad(middle, wider - RoadDimensions.OuterHalfWidth))
                 {
                     continue;
                 }
 
                 const double cap = 0.6;
                 Solids.AddBox(
-                    Structures, frame, deck with { Z = ground - 0.5 }, heading, 1.2, 3.5, under - cap - ground + 0.5,
+                    Structures, frame, middle with { Z = ground - 0.5 }, heading, 1.2, 3.5, under - cap - ground + 0.5,
                     RoadColours.Pier);
                 Solids.AddBox(
-                    Structures, frame, deck with { Z = under - cap }, heading, 1.6, RoadDimensions.OuterHalfWidth * 2 - 0.6, cap,
+                    Structures, frame, middle with { Z = under - cap }, heading, 1.6, (wider * 2) - 0.6, cap,
                     RoadColours.Pier);
                 return;
             }
         }
 
         // Whether any road passes below this point of a deck, close enough for a pier to be in its way.
-        private bool IsOverRoad(Position deck)
+        private bool IsOverRoad(Position deck, double extra)
         {
-            const double reach = RoadDimensions.OuterHalfWidth + 2.2;
-            foreach (PolylinePath path in layout.Paths.Values)
+            foreach (RoadSegmentSnapshot segment in layout.Segments)
             {
+                if (!layout.Paths.TryGetValue(segment.Id, out PolylinePath? path))
+                {
+                    continue;
+                }
+
+                double reach = RoadDimensions.OuterHalfWidthFor(Math.Max(segment.LanesForward, segment.LanesBackward))
+                    + 2.2 + extra;
                 IReadOnlyList<Position> points = path.Points;
                 for (int i = 1; i < points.Count; i++)
                 {
@@ -395,13 +551,15 @@ public static class RoadMeshBuilder
         }
 
         // Dashes on the ground (or water) above a tunnel, so its course can be seen.
-        private void TunnelTrace(PolylinePath path, double from, double to)
+        private void TunnelTrace(RoadSegmentSnapshot segment, PolylinePath path, double from, double to)
         {
+            double leftWidth = RoadDimensions.HalfWidthFor(segment.LanesBackward);
+            double rightWidth = RoadDimensions.HalfWidthFor(segment.LanesForward);
             double sunk = surface.Lowest - 100;
             for (double at = from + 6; at + 4 < to - 3; at += 9)
             {
                 Position[] dash = [.. path.Slice(at, at + 4).Select(p => p with { Z = sunk })];
-                foreach (double offset in new[] { -RoadDimensions.HalfWidth, RoadDimensions.HalfWidth })
+                foreach (double offset in new[] { -rightWidth, leftWidth })
                 {
                     Strip(dash, offset - 0.4, offset + 0.4, RoadDimensions.SurfaceLift / 2, RoadColours.TunnelTrace, Structures);
                 }
