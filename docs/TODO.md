@@ -41,13 +41,14 @@
 - [ ] Walking and public transport, in stages ([plan](research/public-transport.md), 0049-0051):
   - [x] 1a: footpaths and pavements
   - [x] 1b: people walk on pavements, drawn beside the road
-  - [ ] 1c: crossings where vehicles give way
-  - [ ] 1d: commuters walk short trips
+  - [x] 1c: crossings where vehicles give way
+  - [x] 1d: commuters walk short trips
   - [ ] 2a: vehicles of different lengths
   - [ ] 2b: bus stops and lines
   - [ ] 2c: passengers walk, wait, ride and change
   - [ ] 2d: commuters choose car, walk or bus
   - [ ] 3: trams, then trains and subway
+- [ ] With many people crossing, vehicles finish 25-40% fewer trips on the test grids; some crossings have waiting vehicles standing on them; pedestrian lamps can be hidden behind signal gantries (0052)
 - [x] Routing and agents in Core: shortest-path routes, agents moving along routes, fixed 1 s tick ([0017](decisions/0017-routing-and-agents.md))
 - [x] Show agents: in the snapshot, with `agent`, `agents`, `send`, `step` and `run` commands, drawn by the renderer ([0019](decisions/0019-agents-in-snapshot-and-commands.md))
 - [x] Commuters: residents are assigned to jobs and travel between home and work on a daily schedule, with a `commuters` command, on in the starting map ([0020](decisions/0020-commuters.md))

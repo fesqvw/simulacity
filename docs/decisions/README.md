@@ -66,3 +66,4 @@ Don't edit an accepted decision to change it. Write a new record and set the old
 | [0049](0049-walking.md) | Walking: pavements, footpaths and crossings where vehicles give way | Accepted |
 | [0050](0050-public-transport.md) | Public transport: lines, stops, timed departures and passengers who choose | Accepted |
 | [0051](0051-rail.md) | Trams, trains and the subway: tracks are segments of the road network | Accepted |
+| [0052](0052-stop-lines-behind-crossings.md) | Stop lines move back behind crossings only where every road has room | Accepted |
