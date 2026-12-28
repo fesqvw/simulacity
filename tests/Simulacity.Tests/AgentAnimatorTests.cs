@@ -225,6 +225,43 @@ public class AgentAnimatorTests() : InterpreterTest(50, 40, (_, _) => Task.Compl
     }
 
     [Fact]
+    public async Task One_first_out_of_a_dead_end_row_is_not_held_by_those_pulling_out_ahead_of_it()
+    {
+        // Four set off from one dead end at once on a slow road. They wait in a row beside it with the first to
+        // go at the back, so the others must stay in their spots until those in front have come by.
+        await RunAllAsync(
+            "road 100,200 300,200 limit=10",
+            "agent vehicle 100,200", "send a1 300,200", "agent vehicle 100,200", "send a2 300,200",
+            "agent vehicle 100,200", "send a3 300,200", "agent vehicle 100,200", "send a4 300,200");
+        _publisher.Published.Clear();
+        await _interpreter.PublishAsync();
+        await RunAllAsync("run 40 1");
+        List<SimulationSnapshot> snapshots = _publisher.Published;
+        Dictionary<int, List<Drawn>> drawn = Play(snapshots);
+
+        foreach (SimulationSnapshot snapshot in snapshots.Where(s => s.Tick >= 8))
+        {
+            double simulated = snapshot.Agents.Single(a => a.Id == 1).Position.X;
+            double front = drawn[1].MinBy(d => Math.Abs(d.Time - snapshot.Tick))!.Pose.Front.X;
+            Assert.InRange(front - simulated, -1.5, 1.5);
+        }
+
+        foreach (var moment in drawn.Values.SelectMany(frames => frames).GroupBy(d => d.Frame))
+        {
+            AgentPose[] cars = [.. moment.Select(d => d.Pose)];
+            for (int i = 0; i < cars.Length; i++)
+            {
+                for (int j = i + 1; j < cars.Length; j++)
+                {
+                    bool overlap = Math.Abs(cars[i].Front.X - cars[j].Front.X) < 4.4
+                        && Math.Abs(cars[i].Front.Y - cars[j].Front.Y) < 1.75;
+                    Assert.False(overlap, $"a{cars[i].Id} and a{cars[j].Id} overlap in frame {moment.Key}");
+                }
+            }
+        }
+    }
+
+    [Fact]
     public async Task A_turn_is_drawn_from_where_it_starts()
     {
         List<SimulationSnapshot> snapshots = await RunCrossroadsAsync();
