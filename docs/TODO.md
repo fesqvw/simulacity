@@ -109,9 +109,10 @@ Notes: [research/godot.md](research/godot.md). Decision: [0033](decisions/0033-g
 - [x] Keep every vehicle drawn, including those waiting to pull out
 - [x] Stop arrived cars rolling on into their parking spots
 - [x] Park and queue beside the road at a dead end, not past it
-- [ ] Godot sometimes hangs on quit after a replay; cause not confirmed, the record script now kills it
+- [x] Stop Godot hanging on quit after a replay with few frames drawn (software Vulkan): it now draws 30 frames first; why the engine deadlocks is unknown
 - [x] Tunnels get cuttings and arched portals, and distant vehicles get dots
-- [ ] The drawn portal is deeper than where the data's tunnel begins (about 5 m down, not 1 m)
+- [x] The tunnel portal stands where the data's tunnel begins, with a mound over the shallow stretch
+- [ ] Starter map recording: vehicle a7 is drawn up to 7.3 m off along the road at t=9, on the slow lane north of the interchange (not investigated)
 - [x] Follow the simulation's braking in the 3D renderer instead of faking it (0036)
 - [ ] Chunk terrain and building meshes for city-sized maps; lit windows at night
 - [ ] Try it with a real GPU, mouse and keyboard, and on Windows and macOS
