@@ -202,6 +202,17 @@ Differences from the plan above, and what 1c builds on:
 
 `Agent.Length` (default `AgentOptions.VehicleLength`). Replace `spacing` where it means "behind that one" with `leader.Length + MinimumGap` (about 28 uses in `Traffic.cs`, 6 in `Lanes`, 5 in `Access`, 2 in `Rings`); "room to stand clear" uses the follower's own length; a junction is let go at `JunctionRadius + Length − 4.5` past the node; a ring counts a vehicle as `ceil((Length + gap) / 6.5)`; `AccessClearance` for a stop uses the bus length. `AgentKind.Bus`. **Test:** with all lengths 4.5 m, seeded traces are identical.
 
+#### As built (2a)
+
+- `Agent.Length` is set from `AgentOptions.BusLength` (12) or `VehicleLength` (4.5), and `AgentKind.Bus` has a top speed of 80 km/h. `Agent.IsVehicle` is what tests for "a road vehicle".
+- Car traffic is unchanged: a hash of every agent's place at every tick, over seven seeded grids and both maps, was the same before and after.
+- The plan's edits were not enough. A long vehicle's back is still in a lane its front has left, so such lanes are remembered (`Agent.Trail`, an `Overhang` each) and followers keep clear of them.
+- Stopping behind a vehicle that joins from another arm uses the longest one coming to that junction, and each joiner's own length for where to stop. Cars alone are as before.
+- A ring counts `ceil((Length + gap) / 6.5)` units, but an empty ring takes a vehicle of any length, or a bus could never enter a small one.
+- Fixed on the way: a rounding error could move a vehicle yet to set off by 2e-15 m, after which it was taken to be in the junction it starts at, and drove through others there.
+- The bus variants of the driving fuzz tests excuse a hard stop in the step a route is planned again (a speed limit changed behind a standing vehicle). Untouched car-only code does this too, at seeds past those tested.
+- A snapshot gives `AgentSnapshot.Length` for buses only. A bus is `b` in the console and an orange bus in 3D.
+
 ### Data model
 
 ```csharp

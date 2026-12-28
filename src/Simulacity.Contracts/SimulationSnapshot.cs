@@ -332,8 +332,11 @@ public enum AgentSnapshotKind
     /// <summary>A person on foot.</summary>
     Person,
 
-    /// <summary>A road vehicle.</summary>
+    /// <summary>A road vehicle: a car.</summary>
     Vehicle,
+
+    /// <summary>A bus (decision 0050).</summary>
+    Bus,
 }
 
 /// <summary>What an agent is doing.</summary>
@@ -357,6 +360,12 @@ public enum AgentSnapshotState
 /// <param name="State">What it is doing.</param>
 public sealed record AgentSnapshot(int Id, AgentSnapshotKind Kind, Position Position, double Heading, AgentSnapshotState State)
 {
+    /// <summary>
+    /// How long it is in metres, where it isn't a car: its <see cref="Position"/> is its front. 0 for a car, which is
+    /// <see cref="SimulationSnapshot.VehicleLength"/> long, and for a person.
+    /// </summary>
+    public double Length { get; init; }
+
     /// <summary>How fast it actually travelled in the last tick, in metres per second. Zero when it isn't travelling.</summary>
     public double CurrentSpeed { get; init; }
 

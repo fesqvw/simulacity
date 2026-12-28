@@ -55,12 +55,14 @@ public partial class AgentLayer : RenderLayer
         }
         """;
 
+    private static readonly Color BusColour = new(0.93f, 0.42f, 0.08f);
     private static readonly Color LampOff = new(0.32f, 0.03f, 0.03f);
     private static readonly Color LampOn = new(1.0f, 0.12f, 0.08f);
 
     private readonly AgentAnimator _animator = new();
     private MultiMesh _paint = null!, _trim = null!, _lamps = null!, _bodies = null!, _heads = null!;
-    private MultiMesh _carDots = null!, _personDots = null!;
+    private MultiMesh _busPaint = null!, _busTrim = null!, _busLamps = null!;
+    private MultiMesh _carDots = null!, _personDots = null!, _busDots = null!;
     private float _vehicleScale = 1;
 
     /// <summary>What was drawn in the last frame, for recording.</summary>
@@ -81,10 +83,14 @@ public partial class AgentLayer : RenderLayer
         _lamps = Add("CarLamps", AgentModels.CarLamps(), lamps, colours: true);
         _bodies = Add("People", AgentModels.PersonBody(), paint, colours: true);
         _heads = Add("Heads", AgentModels.PersonHead(), trim, colours: false);
+        _busPaint = Add("Buses", AgentModels.BusPaint(), paint, colours: true);
+        _busTrim = Add("BusTrim", AgentModels.BusTrim(), trim, colours: false);
+        _busLamps = Add("BusLamps", AgentModels.BusLamps(), lamps, colours: true);
 
         var shader = new Shader { Code = MarkerShader };
         _carDots = AddDots("CarDots", shader, 8, new Color(0.04f, 0.04f, 0.06f));
         _personDots = AddDots("PeopleDots", shader, 6, new Color(1, 1, 1));
+        _busDots = AddDots("BusDots", shader, 12, new Color(1, 1, 1));
     }
 
     public override void Apply(SnapshotUpdate update)
@@ -105,14 +111,16 @@ public partial class AgentLayer : RenderLayer
         DrawnTime = _animator.TimeAt(now);
 
         int vehicles = Drawn.Count(pose => pose.Kind == AgentSnapshotKind.Vehicle);
+        int buses = Drawn.Count(pose => pose.Kind == AgentSnapshotKind.Bus);
         Grow(vehicles, _paint, _trim, _lamps, _carDots);
-        Grow(Drawn.Count - vehicles, _bodies, _heads, _personDots);
+        Grow(buses, _busPaint, _busTrim, _busLamps, _busDots);
+        Grow(Drawn.Count - vehicles - buses, _bodies, _heads, _personDots);
 
         // Pixels a metre at one metre from the camera.
         Camera3D camera = Context.Camera;
         Vector3 eye = camera.GlobalPosition;
         float focal = GetViewport().GetVisibleRect().Size.Y * 0.5f / MathF.Tan(Mathf.DegToRad(camera.Fov) / 2);
-        int car = 0, person = 0;
+        int car = 0, person = 0, bus = 0;
         foreach (AgentPose pose in Drawn)
         {
             Transform3D transform = Place(update.Frame, pose);
@@ -132,6 +140,20 @@ public partial class AgentLayer : RenderLayer
                 _paint.SetInstanceColor(car, CarColours[pose.Id % CarColours.Length]);
                 _lamps.SetInstanceColor(car, pose.Braking ? LampOn : LampOff);
                 car++;
+            }
+            else if (pose.Kind == AgentSnapshotKind.Bus)
+            {
+                float length = (float)pose.Length;
+                Vector3 middle = transform.Origin - (transform.Basis.X * length / 2);
+                _busDots.SetInstanceTransform(bus, new Transform3D(Basis.Identity, middle + Vector3.Up));
+                _busDots.SetInstanceColor(bus, BusColour);
+                transform = transform.ScaledLocal(new Vector3(length / AgentModels.BusLength, 1 + (0.4f * far), 1 + (0.25f * far)));
+                _busPaint.SetInstanceTransform(bus, transform);
+                _busTrim.SetInstanceTransform(bus, transform);
+                _busLamps.SetInstanceTransform(bus, transform);
+                _busPaint.SetInstanceColor(bus, BusColour);
+                _busLamps.SetInstanceColor(bus, pose.Braking ? LampOn : LampOff);
+                bus++;
             }
             else
             {

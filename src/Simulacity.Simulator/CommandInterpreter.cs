@@ -106,7 +106,7 @@ public sealed partial class CommandInterpreter(
                                        on a land cell
           remove-building <building>   remove a building
           buildings                    list the buildings
-          agent <person|vehicle> <node>
+          agent <person|vehicle|bus> <node>
                                        put an agent on a road node: n1, or a point x,y[,z]
           remove-agent <agent>         take an agent off the map (not a commuter's)
           agents                       list the agents, what they are doing and where
@@ -1247,7 +1247,7 @@ public sealed partial class CommandInterpreter(
 
     private Outcome AddAgent(string[] arguments)
     {
-        const string usage = "Usage: agent <person|vehicle> <node>, where the node is such as n1, or a point x,y[,z] where a node is.";
+        const string usage = "Usage: agent <person|vehicle|bus> <node>, where the node is such as n1, or a point x,y[,z] where a node is.";
         if (arguments.Length != 2
             || !TryParseName(arguments[0], out AgentKind kind))
         {

@@ -38,7 +38,16 @@ public class DrivingFuzzTests(ITestOutputHelper output)
     public void The_same_holds_at_high_speeds(int pitch, int lanes, int hardStopsAllowed) =>
         Run(pitch, lanes, hardStopsAllowed, fast: true);
 
-    private void Run(int pitch, int lanes, int hardStopsAllowed, bool fast)
+    // With one vehicle in five a bus, 12 m long (decision 0050).
+    [Theory]
+    [InlineData(70, 1)]
+    [InlineData(25, 1)]
+    [InlineData(70, 3)]
+    [InlineData(25, 3)]
+    public void The_same_holds_with_buses_among_the_cars(int pitch, int lanes) =>
+        Run(pitch, lanes, hardStopsAllowed: 0, fast: false, buses: true);
+
+    private void Run(int pitch, int lanes, int hardStopsAllowed, bool fast, bool buses = false)
     {
         long moves = 0;
         var hardStops = new List<string>();
@@ -62,7 +71,8 @@ public class DrivingFuzzTests(ITestOutputHelper output)
             for (int i = 0; i < 80; i++)
             {
                 double? speed = fast ? null : 2 + (random.NextDouble() * 25);
-                Agent agent = technique.AddAgent(world, AgentKind.Vehicle, nodes[random.Next(nodes.Length)], speed);
+                AgentKind kind = buses && i % 5 == 0 ? AgentKind.Bus : AgentKind.Vehicle;
+                Agent agent = technique.AddAgent(world, kind, nodes[random.Next(nodes.Length)], speed);
                 technique.Send(world, agent, nodes[random.Next(nodes.Length)]);
                 trips += agent.State == AgentState.Travelling ? 1 : 0;
                 vehicles.Add(agent);
@@ -81,12 +91,12 @@ public class DrivingFuzzTests(ITestOutputHelper output)
                 }
 
                 var before = vehicles.Where(v => v.State == AgentState.Travelling)
-                    .Select(v => (Agent: v, v.Velocity, v.DistanceOnStep, Step: v.Route!.Steps[v.StepIndex], v.Lane)).ToList();
+                    .Select(v => (Agent: v, v.Velocity, v.DistanceOnStep, Step: v.Route!.Steps[v.StepIndex], v.Lane, v.Route)).ToList();
                 double time = tick * dt;
                 technique.Step(world, dt);
                 spacing.Observe(vehicles, world.Roads);
 
-                foreach (var (agent, velocity, distance, step, laneBefore) in before)
+                foreach (var (agent, velocity, distance, step, laneBefore, routeBefore) in before)
                 {
                     bool travelling = agent.State == AgentState.Travelling;
                     if (agent.GaveUp)
@@ -104,7 +114,11 @@ public class DrivingFuzzTests(ITestOutputHelper output)
                     {
                         // One that has arrived has left the road, at the little speed CorneringTests checks it has braked to.
                         moves++;
-                        if (velocity - agent.Velocity > (Braking * dt) + 1e-6)
+
+                        // One whose way changed with a limit can find itself right behind a standing vehicle, the
+                        // exception the technique allows for. With cars alone these seeds happen not to.
+                        bool rerouted = buses && tick % 97 == 50 && agent.Route != routeBefore;
+                        if (!rerouted && velocity - agent.Velocity > (Braking * dt) + 1e-6)
                         {
                             hardStops.Add($"seed {seed} tick {tick}: {agent.Id} went from {velocity:F2} to {agent.Velocity:F2} m/s");
                         }
@@ -120,7 +134,7 @@ public class DrivingFuzzTests(ITestOutputHelper output)
                     // Junctions too close to stop between are taken together, on the first one's light.
                     Junction? behind = junctions[step.From];
                     double past = behind?.StopDistance(new JunctionArm(step.Segment, AtStart: step.Forward), Radius) ?? 0;
-                    bool together = behind is not null && step.Length < entry + past;
+                    bool together = behind is not null && step.Length < entry + past + (agent.Length - AgentOptions.DefaultVehicleLength);
                     if (!crossed || together || junction is null || world.Roads.SignalAt(step.To) is not { } signal)
                     {
                         continue;

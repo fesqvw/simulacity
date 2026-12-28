@@ -711,12 +711,14 @@ public class VehicleQueueTests
     {
         private Dictionary<(int Leader, int Follower), double> _previous = [];
         private HashSet<int> _travelling = [];
+        private Dictionary<int, (RouteStep Step, int Lane, double Past)> _tails = [];
+        private Dictionary<int, (RouteStep Step, int Lane, double Distance)> _was = [];
 
         public void Observe(IEnumerable<Agent> agents, RoadNetwork roads)
         {
             List<Agent> travelling =
             [
-                .. agents.Where(agent => agent.Kind == AgentKind.Vehicle && agent.State == AgentState.Travelling && TrafficChecks.IsOnTheRoad(roads, agent)),
+                .. agents.Where(agent => agent.IsVehicle && agent.State == AgentState.Travelling && TrafficChecks.IsOnTheRoad(roads, agent)),
             ];
             var current = new Dictionary<(int, int), double>();
             foreach (var lane in travelling.GroupBy(agent =>
@@ -734,6 +736,7 @@ public class VehicleQueueTests
                         double gap = leader.DistanceOnStep - follower.DistanceOnStep;
                         var key = (leader.Id.Value, follower.Id.Value);
                         current[key] = gap;
+                        double spacing = SpacingBehind(leader);
                         if (gap >= spacing - Epsilon)
                         {
                             continue;
@@ -746,8 +749,48 @@ public class VehicleQueueTests
                 }
             }
 
+            // Behind a long vehicle whose front has gone on to another road, its back is kept clear of too.
+            var tails = new Dictionary<int, (RouteStep Step, int Lane, double Past)>();
+            foreach (Agent bus in travelling.Where(agent => agent.Kind == AgentKind.Bus))
+            {
+                RouteStep now = bus.Route!.Steps[bus.StepIndex];
+                (RouteStep Step, int Lane, double Past)? tail = null;
+                if (_was.TryGetValue(bus.Id.Value, out var was) && was.Step.Segment != now.Segment && bus.Velocity > 0)
+                {
+                    tail = (was.Step, was.Lane, bus.DistanceOnStep);
+                }
+                else if (_tails.TryGetValue(bus.Id.Value, out var kept))
+                {
+                    tail = (kept.Step, kept.Lane, kept.Past + (bus.DistanceOnStep - was.Distance));
+                }
+
+                if (tail is not { } left || left.Past >= SpacingBehind(bus))
+                {
+                    continue;
+                }
+
+                tails[bus.Id.Value] = left;
+                foreach (Agent follower in travelling.Where(agent => agent != bus && agent.Velocity > 0 && agent.Lane == left.Lane
+                    && agent.Route!.Steps[agent.StepIndex] is var step && step.Segment == left.Step.Segment && step.Forward == left.Step.Forward))
+                {
+                    double gap = left.Step.Length - follower.DistanceOnStep + left.Past;
+                    var key = (-bus.Id.Value, follower.Id.Value);
+                    current[key] = gap;
+                    Assert.True(
+                        gap >= SpacingBehind(bus) - Epsilon || !_travelling.Contains(follower.Id.Value)
+                        || (_previous.TryGetValue(key, out double before) ? gap >= before - Epsilon : gap >= bus.Length - Epsilon),
+                        $"{follower.Id} is {gap:F3} m behind the front of {bus.Id}, which has turned off.");
+                }
+            }
+
+            _tails = tails;
+            _was = travelling.ToDictionary(
+                agent => agent.Id.Value, agent => (agent.Route!.Steps[agent.StepIndex], agent.Lane, agent.DistanceOnStep));
             _previous = current;
             _travelling = [.. travelling.Select(agent => agent.Id.Value)];
         }
+
+        private double SpacingBehind(Agent leader) =>
+            leader.Kind == AgentKind.Bus ? leader.Length + AgentOptions.DefaultMinimumGap : spacing;
     }
 }

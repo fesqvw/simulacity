@@ -51,6 +51,7 @@ public static class SnapshotBuilder
             {
                 AgentKind.Person => AgentSnapshotKind.Person,
                 AgentKind.Vehicle => AgentSnapshotKind.Vehicle,
+                AgentKind.Bus => AgentSnapshotKind.Bus,
                 AgentKind other => throw new InvalidOperationException($"Agent kind {other} has no snapshot equivalent."),
             },
             ToPosition(agent.Position),
@@ -64,6 +65,7 @@ public static class SnapshotBuilder
             })
         {
             // The core keeps the speed of the tick an agent arrived in. The snapshot only speaks of agents on the move.
+            Length = agent.Kind == AgentKind.Bus ? agent.Length : 0,
             CurrentSpeed = agent.State == AgentState.Travelling ? agent.CurrentSpeed : 0,
             IsBlocked = agent.State == AgentState.Travelling && agent.IsBlocked,
             OnRoad = agent.State == AgentState.Travelling && agent.Route is { } route && agent.StepIndex < route.Steps.Count

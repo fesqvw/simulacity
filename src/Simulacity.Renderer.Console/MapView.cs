@@ -162,6 +162,9 @@ public static class MapView
     /// <summary>The character for a vehicle that a vehicle ahead is holding back (decision 0029).</summary>
     public const char HeldUpVehicle = 'q';
 
+    /// <summary>The character for a bus (decision 0050).</summary>
+    public const char Bus = 'b';
+
     /// <summary>The character for anything off the map.</summary>
     public const char OffMap = ' ';
 
@@ -198,6 +201,7 @@ public static class MapView
     private const int PersonLayer = 10;
     private const int VehicleLayer = 11;
     private const int HeldUpLayer = 12;
+    private const int BusLayer = 13;
 
     /// <summary>
     /// Draws the whole map, scaled to fit in at most <paramref name="maxColumns"/> by
@@ -279,6 +283,7 @@ public static class MapView
             {
                 { Kind: AgentSnapshotKind.Vehicle, IsBlocked: true } => (HeldUpVehicle, HeldUpLayer),
                 { Kind: AgentSnapshotKind.Vehicle } => (Vehicle, VehicleLayer),
+                { Kind: AgentSnapshotKind.Bus } => (Bus, BusLayer),
                 _ => (Person, PersonLayer),
             };
             canvas.Plot(agent.Position.X, agent.Position.Y, symbol, layer);

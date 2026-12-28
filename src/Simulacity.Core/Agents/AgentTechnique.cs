@@ -13,7 +13,7 @@ namespace Simulacity.Core.Agents;
 /// added in memory, so the same agents and world always give the same result.
 /// <para>
 /// <b>Vehicles queue (decision 0021).</b> A vehicle never gets closer than
-/// <see cref="AgentOptions.MinimumSpacing"/> to the vehicle ahead of it on its route. Vehicles are indexed by lane (of a
+/// that one's length and <see cref="AgentOptions.MinimumGap"/> to the vehicle ahead of it on its route. Vehicles are indexed by lane (of a
 /// segment, in a direction of travel), rebuilt from the agents' state at the start of every step, so
 /// the work is proportional to the number of vehicles. A vehicle looks ahead along its route into the
 /// lanes it is about to enter, and moves only after the vehicle it finds there has moved (decision
@@ -100,7 +100,7 @@ public sealed partial class AgentTechnique : ISimulationTechnique
             throw new ArgumentException($"There is no node {at}.", nameof(at));
         }
 
-        var agent = new Agent(new AgentId(_nextId), kind, speed, world.Roads.GetNode(at));
+        var agent = new Agent(new AgentId(_nextId), kind, speed, world.Roads.GetNode(at)) { Length = LengthOf(kind) };
         _nextId++;
         _agents.Add(agent);
         if (kind == AgentKind.Person)
@@ -110,6 +110,18 @@ public sealed partial class AgentTechnique : ISimulationTechnique
 
         return agent;
     }
+
+    /// <summary>How long an agent of a kind is, in metres.</summary>
+    public double LengthOf(AgentKind kind) => kind switch
+    {
+        AgentKind.Vehicle => Options.VehicleLength,
+        AgentKind.Bus => Options.BusLength,
+        _ => 0,
+    };
+
+    // The most room that any vehicle now about needs behind it.
+    private double LongestSpacing() =>
+        _agents.Aggregate(Options.MinimumSpacing, (most, agent) => Math.Max(most, agent.Length + Options.MinimumGap));
 
     /// <summary>
     /// Takes an agent out of the simulation, wherever it is. Its ID is never used again.
@@ -303,7 +315,7 @@ public sealed partial class AgentTechnique : ISimulationTechnique
         if (!agent.EndsShort(agent.StepIndex) && Onward(roads, agent, now) is { } onward)
         {
             // Turning back, it could find one standing just round the turn and too near to stop behind.
-            double room = Math.Max(0, now.Length - agent.DistanceOnStep - Options.MinimumSpacing);
+            double room = Math.Max(0, now.Length - agent.DistanceOnStep - LongestSpacing());
             if (TurnsBack(roads, now, onward)
                 && Driving.BrakingDistance(agent.Velocity, Options.Deceleration, deltaSeconds) > room + Epsilon)
             {
@@ -411,7 +423,7 @@ public sealed partial class AgentTechnique : ISimulationTechnique
 
             IReadOnlyList<RouteStep> steps = other.Route!.Steps;
             double start = -other.DistanceOnStep;
-            double stop = Options.MinimumSpacing + Driving.StoppingDistance(other.Velocity, Options.Deceleration, 1);
+            double stop = agent.Length + Options.MinimumGap + Driving.StoppingDistance(other.Velocity, Options.Deceleration, 1);
             for (int i = other.StepIndex; i < steps.Count && start < stop; i++)
             {
                 if (i > other.StepIndex && steps[i].Segment == back.Segment && steps[i].Forward == back.Forward)
@@ -565,7 +577,7 @@ public sealed partial class AgentTechnique : ISimulationTechnique
     /// its top speed (decision 0044); people on foot ignore limits (decision 0022).
     /// </summary>
     private static double DesiredSpeed(RoadNetwork roads, Agent agent, RouteStep step) =>
-        agent.Kind == AgentKind.Vehicle && agent.Speed > 0 && roads.ContainsSegment(step.Segment)
+        agent.IsVehicle && agent.Speed > 0 && roads.ContainsSegment(step.Segment)
             ? roads.SpeedLimitOf(step.Segment) is { } limit ? Math.Min(agent.TopSpeed, limit) : Math.Min(agent.TopSpeed, agent.Speed)
             : agent.Speed;
 
@@ -577,7 +589,7 @@ public sealed partial class AgentTechnique : ISimulationTechnique
         Router.FindRoute(roads, from, to, CostFor(agent));
 
     private static RouteCost CostFor(Agent agent) =>
-        agent.Kind == AgentKind.Vehicle && agent.Speed > 0 && agent.TopSpeed > 0
+        agent.IsVehicle && agent.Speed > 0 && agent.TopSpeed > 0
             ? RouteCost.TravelTime(agent.TopSpeed, agent.Speed)
             : RouteCost.Length;
 
@@ -762,16 +774,17 @@ public sealed partial class AgentTechnique : ISimulationTechnique
         agent.IsPullingOut = false;
         agent.PlannedSpeedLimits = roads.SpeedLimitVersion;
         agent.Holds.Clear();
+        agent.Trail.Clear();
         agent.JunctionWaitSeconds = 0;
         agent.Velocity = 0;
-        agent.IsOffRoad = agent.Kind == AgentKind.Vehicle; // Until a step puts it on the road.
+        agent.IsOffRoad = agent.IsVehicle; // Until a step puts it on the road.
         agent.GaveUp = false;
         agent.WaitingSeconds = 0;
         agent.RouteCutShort = false;
         agent.StepIndex = 0;
         agent.DistanceOnStep = start ?? 0;
         agent.Lane = 0;
-        agent.ChoosesLane = agent.Kind == AgentKind.Vehicle;
+        agent.ChoosesLane = agent.IsVehicle;
         if (route.Steps.Count == 0)
         {
             Stop(roads, agent, AgentState.Arrived, route.Start);
@@ -786,7 +799,7 @@ public sealed partial class AgentTechnique : ISimulationTechnique
             return;
         }
 
-        agent.IsPullingOut = start is not null && agent.Kind == AgentKind.Vehicle;
+        agent.IsPullingOut = start is not null && agent.IsVehicle;
         Place(roads, agent);
     }
 
@@ -809,6 +822,7 @@ public sealed partial class AgentTechnique : ISimulationTechnique
         agent.KerbSeconds = 0;
         agent.RouteCutShort = false;
         agent.Holds.Clear();
+        agent.Trail.Clear();
         agent.JunctionWaitSeconds = 0;
         agent.WaitingSeconds = 0;
         agent.Velocity = 0;

@@ -18,7 +18,7 @@ public sealed partial class AgentTechnique
             throw new ArgumentException($"There is no road {at.Segment}.", nameof(at));
         }
 
-        var agent = new Agent(new AgentId(_nextId), kind, speed, at, world.Roads);
+        var agent = new Agent(new AgentId(_nextId), kind, speed, at, world.Roads) { Length = LengthOf(kind) };
         _nextId++;
         _agents.Add(agent);
         if (kind == AgentKind.Person)
@@ -188,7 +188,7 @@ public sealed partial class AgentTechnique
 
         // Points that vehicles have waited too long to pull out at, by lane: those that can still stop leave room,
         // whether or not the lane is moving just now (decision 0046).
-        private readonly Dictionary<LaneKey, List<double>> _claimedAt = [];
+        private readonly Dictionary<LaneKey, List<(double At, double Spacing)>> _claimedAt = [];
 
         /// <summary>
         /// Lets those waiting beside a road pull out on to it, where there is room and nobody would have to brake
@@ -217,7 +217,7 @@ public sealed partial class AgentTechnique
                 bool full = false;
                 foreach (Ring ring in rings.Of(step))
                 {
-                    full |= GoesRound(agent.Route.Steps, agent.StepIndex, ring) && _round.GetValueOrDefault(ring) >= ring.Capacity;
+                    full |= GoesRound(agent.Route.Steps, agent.StepIndex, ring) && IsFull(ring, agent);
                 }
 
                 // Turning across the road, it gives way to what is coming the other way (decision 0046).
@@ -258,7 +258,7 @@ public sealed partial class AgentTechnique
                     {
                         if (next.IsPullingOut && next.Route!.Steps[next.StepIndex].Segment == step.Segment
                             && next.Route.Steps[next.StepIndex].Forward == step.Forward
-                            && Math.Abs(next.DistanceOnStep - agent.DistanceOnStep) < spacing)
+                            && Math.Abs(next.DistanceOnStep - agent.DistanceOnStep) < SpacingBehind(agent))
                         {
                             next.JunctionWaitSeconds = 0;
                         }
@@ -268,7 +268,7 @@ public sealed partial class AgentTechnique
                     {
                         if (GoesRound(agent.Route.Steps, agent.StepIndex, ring))
                         {
-                            _round[ring] = _round.GetValueOrDefault(ring) + 1;
+                            _round[ring] = _round.GetValueOrDefault(ring) + RingUnits(agent);
                         }
                     }
 
@@ -287,7 +287,7 @@ public sealed partial class AgentTechnique
                 agent.WaitingSeconds = oncoming || IsMovingBy(agent, step, driving) ? 0 : agent.WaitingSeconds + deltaSeconds;
                 if (claim is { } wantedKey && agent.JunctionWaitSeconds >= options.JunctionPatienceSeconds)
                 {
-                    ListAt(_claimedAt, wantedKey).Add(agent.DistanceOnStep);
+                    ListAt(_claimedAt, wantedKey).Add((agent.DistanceOnStep, SpacingBehind(agent)));
                 }
             }
         }
@@ -324,7 +324,8 @@ public sealed partial class AgentTechnique
         // Whether any vehicle on the road about where one stands was moving.
         private bool IsMovingBy(Agent agent, RouteStep step, List<Agent> driving) => driving.Exists(other =>
             other.Velocity > 0 && WayKey.Of(other.Route!.Steps[other.StepIndex]) == WayKey.Of(step)
-            && other.DistanceOnStep > agent.DistanceOnStep - (2 * spacing) && other.DistanceOnStep < agent.DistanceOnStep + spacing);
+            && other.DistanceOnStep > agent.DistanceOnStep - (2 * SpacingBehind(agent))
+            && other.DistanceOnStep < agent.DistanceOnStep + SpacingBehind(other));
 
         // Whether there is room in a lane ahead of where a vehicle stands, and whether those behind can stop for it.
         private (bool Ahead, bool Behind) Clear(Agent agent, LaneKey key, List<Agent> driving)
@@ -340,7 +341,7 @@ public sealed partial class AgentTechnique
                     if (WayKey.Of(steps[i]) == key.Way && LaneOn(other, i) == key.Lane)
                     {
                         double gap = start + at;
-                        if (gap <= 0 && -gap < spacing)
+                        if (gap <= 0 && -gap < SpacingBehind(other))
                         {
                             ahead = false;
                         }
@@ -357,6 +358,19 @@ public sealed partial class AgentTechnique
                 }
             }
 
+            // And the back of a long one whose front has gone on from here.
+            foreach (Agent other in driving)
+            {
+                foreach (Overhang tail in other.Trail)
+                {
+                    if (WayKey.Of(tail.Step) == key.Way && tail.Lane == key.Lane
+                        && tail.Step.Length + tail.Past - at is >= 0 and var clear && clear < SpacingBehind(other))
+                    {
+                        ahead = false;
+                    }
+                }
+            }
+
             return (ahead, behind);
         }
 
@@ -366,15 +380,15 @@ public sealed partial class AgentTechnique
             Agent agent = vehicle.Agent;
             IReadOnlyList<RouteStep> steps = agent.Route!.Steps;
             double start = -agent.DistanceOnStep;
-            double far = spacing + StoppingDistance(travel / deltaSeconds);
+            double far = _longest + StoppingDistance(travel / deltaSeconds);
             for (int i = agent.StepIndex; i < steps.Count && start < far; i++)
             {
-                if (_claimedAt.TryGetValue(KeyOn(agent, i), out List<double>? points))
+                if (_claimedAt.TryGetValue(KeyOn(agent, i), out List<(double At, double Spacing)>? points))
                 {
                     double nearest = double.PositiveInfinity;
-                    foreach (double at in points)
+                    foreach ((double at, double room) in points)
                     {
-                        double stop = start + at - spacing;
+                        double stop = start + at - room;
                         if (stop >= -Epsilon && BrakingDistance(agent.Velocity) <= stop + Epsilon)
                         {
                             nearest = Math.Min(nearest, stop);

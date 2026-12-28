@@ -31,7 +31,7 @@ public sealed partial class AgentTechnique
         ArgumentNullException.ThrowIfNull(roads);
         ArgumentNullException.ThrowIfNull(agent);
 
-        if (agent is not { Kind: AgentKind.Vehicle, State: AgentState.Travelling, Route: { } route }
+        if (agent is not { IsVehicle: true, State: AgentState.Travelling, Route: { } route }
             || agent.StepIndex + 1 >= route.Steps.Count
             || route.FirstInvalidStep(roads, agent.StepIndex) >= 0)
         {
@@ -440,7 +440,7 @@ public sealed partial class AgentTechnique
                         if (before && other != agent && other.State == AgentState.Travelling
                             && !SharesLane(agent, other))
                         {
-                            double room = Math.Max(0, offset - theirs - spacing);
+                            double room = Math.Max(0, offset - theirs - SpacingBehind(other));
                             double follow = FollowingSpeed(agent, room, other) * deltaSeconds;
                             travel = Math.Min(travel, Math.Max(follow, slowest));
                         }
@@ -527,7 +527,7 @@ public sealed partial class AgentTechnique
 
             IReadOnlyList<RouteStep> steps = agent.Route!.Steps;
             double braking = BrakingDistance(agent.Velocity);
-            double needed = radius + Math.Max(spacing, braking);
+            double needed = radius + Math.Max(SpacingBehind(agent), braking);
             double distance = -agent.DistanceOnStep;
             // A junction past there can't begin too near: it takes less than half of the road into it.
             for (int i = agent.StepIndex; i < steps.Count && distance < needed; i++)
@@ -572,7 +572,7 @@ public sealed partial class AgentTechnique
             }
 
             double speed = Math.Max(agent.Velocity, Math.Min(limit, quickest));
-            return spacing + StoppingDistance(speed) + (speed * options.TimeHeadway);
+            return _longest + StoppingDistance(speed) + (speed * options.TimeHeadway);
         }
 
         /// <summary>
@@ -584,7 +584,7 @@ public sealed partial class AgentTechnique
 
         private bool CanFollow(Agent follower, double distance, Agent leader)
         {
-            double room = distance - spacing;
+            double room = distance - SpacingBehind(leader);
             return room >= -Epsilon
                 && FollowingSpeed(follower, Math.Max(0, room), leader) >= ComfortableSpeed(follower) - Epsilon;
         }
@@ -622,6 +622,19 @@ public sealed partial class AgentTechnique
             if (leader is not null && !CanFollow(agent, leader.DistanceOnStep - along, leader))
             {
                 return false;
+            }
+
+            // The back of a long one that has gone on may still be across the end of the lane.
+            if (leader is null && _overhangs.TryGetValue(key, out List<(Agent Agent, Overhang Tail)>? over))
+            {
+                foreach ((Agent other, Overhang tail) in over)
+                {
+                    double distance = steps[agent.StepIndex].Length - along + tail.Past;
+                    if (other != agent && tail.Past < SpacingBehind(other) && !CanFollow(agent, distance, other))
+                    {
+                        return false;
+                    }
+                }
             }
 
             // Those about to come on to it from the road before.
@@ -719,7 +732,7 @@ public sealed partial class AgentTechnique
                 return null;
             }
 
-            double far = Reaches(agent) + (2 * spacing);
+            double far = Reaches(agent) + (2 * options.MinimumSpacing);
             (double distance, int count) = Ahead(agent, agent.Lane, far);
             if (distance >= far)
             {
@@ -737,7 +750,7 @@ public sealed partial class AgentTechnique
                 }
 
                 (double there, int ahead) = Ahead(agent, lane, far);
-                bool better = (there >= distance + (2 * spacing) && ahead <= count) || (ahead + 1 < count && there >= distance);
+                bool better = (there >= distance + (2 * options.MinimumSpacing) && ahead <= count) || (ahead + 1 < count && there >= distance);
                 if (better && there > room && IsSafe(agent, lane))
                 {
                     (best, room) = (lane, there);
