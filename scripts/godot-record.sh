@@ -80,7 +80,8 @@ xvfb-run -a -s "-screen 0 1920x1080x24" "$GODOT" --path "$project" "${driver[@]}
     --resolution 960x540 -- --replay "$folder/capture.jsonl" --record "$folder" --fps "$fps" --from "$from" \
     "${replay[@]}" "$@" > "$work/replay.log" 2>&1 &
 replayer=$!
-# Godot now and then hangs on quitting. Once everything is written it has 30 s to go, and then is stopped.
+# Godot has hung on quitting (ReplayRecorder.Finish avoids the known cause). Once everything is written it has
+# 30 s to go, and then is stopped.
 left=30
 while kill -0 "$replayer" 2>/dev/null; do
     sleep 1
