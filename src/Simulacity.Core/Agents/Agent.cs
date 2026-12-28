@@ -1,6 +1,7 @@
 using Simulacity.Core.Geometry;
 using Simulacity.Core.Roads;
 using Simulacity.Core.Routing;
+using Simulacity.Core.Walking;
 
 namespace Simulacity.Core.Agents;
 
@@ -163,11 +164,26 @@ public sealed class Agent
             : Math.Clamp(on.Forward ? Goal!.Value.Offset : on.Length - Goal!.Value.Offset, 0, on.Length);
     }
 
-    /// <summary>The route being followed. <see langword="null"/> when not travelling.</summary>
+    /// <summary>The route a vehicle is following. <see langword="null"/> when not travelling, and for people.</summary>
     public Route? Route { get; internal set; }
 
+    /// <summary>The way a person is walking (decision 0049). <see langword="null"/> when not travelling, and for vehicles.</summary>
+    public WalkRoute? Walk { get; internal set; }
+
+    /// <summary>The index in <see cref="Walk"/> of the step being walked.</summary>
+    public int WalkStep { get; internal set; }
+
+    /// <summary>How far along that step a person is, in metres, in the direction it is walking.</summary>
+    public double DistanceOnWalk { get; internal set; }
+
+    /// <summary>The roads' version the walk was found with.</summary>
+    internal long WalkVersion { get; set; }
+
+    /// <summary>Whether a person stands where it walked to or was put beside a road, rather than at its node as a whole.</summary>
+    internal bool IsPlacedOnWalk { get; set; }
+
     /// <summary>The node the agent is heading for. <see langword="null"/> when not travelling, or if it is heading for a <see cref="Goal"/>.</summary>
-    public NodeId? Destination => State == AgentState.Travelling && Goal is null ? Route?.End : null;
+    public NodeId? Destination => State == AgentState.Travelling && Goal is null ? Route?.End ?? Walk?.Destination : null;
 
     /// <summary>
     /// Set when the road ahead was removed and there was no other way to the destination, so the
@@ -241,9 +257,10 @@ public sealed class Agent
     /// <summary>How far along the current step the agent is, in metres, in its direction of travel.</summary>
     public double DistanceOnStep { get; internal set; }
 
-    /// <summary>How far along its whole route the agent is, in metres. Zero when not travelling.</summary>
-    public double Progress => State == AgentState.Travelling && Route is { } route
-        ? route.Steps.Take(StepIndex).Sum(step => step.Length) + DistanceOnStep
+    /// <summary>How far along its whole route or walk the agent is, in metres. Zero when not travelling.</summary>
+    public double Progress => State != AgentState.Travelling ? 0
+        : Route is { } route ? route.Steps.Take(StepIndex).Sum(step => step.Length) + DistanceOnStep
+        : Walk is { } walk ? walk.Steps.Take(WalkStep).Sum(step => step.Length) + DistanceOnWalk
         : 0;
 
     /// <summary>

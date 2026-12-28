@@ -46,7 +46,9 @@ public class AgentTests
 
         Assert.Equal(AgentState.Idle, agent.State);
         Assert.Equal(_b, agent.Node);
-        Assert.Equal(new Point3(10, 0, 0), agent.Position);
+        // On the pavement, at the inside corner of the two roads there (decision 0049).
+        Assert.Equal(4.8, agent.Position.X, 9);
+        Assert.Equal(5.2, agent.Position.Y, 9);
         Assert.Null(agent.Route);
         Assert.Null(agent.Destination);
         Assert.Equal(AgentKind.Person, agent.Kind);
@@ -239,10 +241,11 @@ public class AgentTests
     {
         Agent idle = _simulation.AddAgent(AgentKind.Person, _a);
         Agent still = Send(_a, _d, 0);
+        Point3 stood = idle.Position;
 
         _simulation.Step();
 
-        Assert.Equal(new Point3(0, 0, 0), idle.Position);
+        Assert.Equal(stood, idle.Position);
         Assert.Equal(new Point3(0, 0, 0), still.Position);
         Assert.Equal(AgentState.Travelling, still.State);
     }
@@ -301,7 +304,8 @@ public class AgentTests
         _simulation.Step();
         _simulation.Step();
 
-        Assert.Equal(new Point3(4, 0, 0), walker.Position);
+        Assert.Equal(4, walker.Progress, 9);
+        Assert.Equal(new Point3(4, 5.2, 0), walker.Position);
         Assert.Equal(new Point3(10, 6, 0), car.Position);
     }
 

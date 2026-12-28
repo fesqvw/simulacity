@@ -6,6 +6,7 @@ using Simulacity.Core.Geometry;
 using Simulacity.Core.Land;
 using Simulacity.Core.Roads;
 using Simulacity.Core.Routing;
+using Simulacity.Core.Walking;
 
 namespace Simulacity.Simulator;
 
@@ -68,7 +69,53 @@ public static class SnapshotBuilder
             OnRoad = agent.State == AgentState.Travelling && agent.Route is { } route && agent.StepIndex < route.Steps.Count
                 ? ToLocation(agent, route, simulation.Technique is AgentTechnique technique ? technique.NextLane(simulation.World.Roads, agent) : 0)
                 : null,
+            OnWalk = agent.State == AgentState.Travelling && agent.Walk is { } walk ? ToWalk(agent, walk) : null,
         };
+
+    // How much of a walker's way is sent, in metres.
+    private const double WalkAhead = 15;
+
+    private static WalkLocationSnapshot ToWalk(Agent agent, WalkRoute walk)
+    {
+        var ahead = new List<Position> { ToPosition(agent.Position) };
+        double left = WalkAhead;
+        double from = agent.DistanceOnWalk;
+        for (int i = agent.WalkStep; i < walk.Steps.Count && left > 1e-6; i++, from = 0)
+        {
+            // The corners of the step's line beyond where the walker is, then as far as there is left to send.
+            WalkStep step = walk.Steps[i];
+            double to = Math.Min(step.Length, from + left);
+            double along = 0;
+            IReadOnlyList<Point3> path = step.Edge.Path;
+            bool forward = step.To >= step.From;
+            for (int k = 1; k < path.Count; k++)
+            {
+                int corner = forward ? k - 1 : path.Count - k;
+                int next = forward ? k : path.Count - k - 1;
+                double offset = along + path[corner].DistanceTo(path[next]);
+                along = offset;
+                double walked = offset - (forward ? step.From : step.Edge.Length - step.From);
+                if (walked > from + 1e-6 && walked < to - 1e-6)
+                {
+                    Add(path[next]);
+                }
+            }
+
+            Add(step.SampleAt(to).Position);
+            left -= Math.Max(0, to - from);
+        }
+
+        return new WalkLocationSnapshot { Ahead = ahead };
+
+        void Add(Point3 point)
+        {
+            Position position = ToPosition(point);
+            if (position != ahead[^1])
+            {
+                ahead.Add(position);
+            }
+        }
+    }
 
     private static RoadLocationSnapshot ToLocation(Agent agent, Route route, int nextLane)
     {

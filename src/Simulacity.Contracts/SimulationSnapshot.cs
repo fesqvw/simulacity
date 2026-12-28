@@ -338,6 +338,35 @@ public sealed record AgentSnapshot(int Id, AgentSnapshotKind Kind, Position Posi
     /// between snapshots instead of cutting corners. Null when it isn't travelling (decision 0033).
     /// </summary>
     public RoadLocationSnapshot? OnRoad { get; init; }
+
+    /// <summary>
+    /// The way ahead of a person who is walking, so a renderer can move it along pavements between snapshots. Null
+    /// for vehicles, for people who aren't travelling, or if the sender predates walking (decision 0049).
+    /// </summary>
+    public WalkLocationSnapshot? OnWalk { get; init; }
+}
+
+/// <summary>Where a person is walking (decision 0049).</summary>
+public sealed record WalkLocationSnapshot
+{
+    private readonly IReadOnlyList<Position> _ahead = [];
+
+    /// <summary>The next stretch of its way, at most 15 m, as a line starting where it is.</summary>
+    public IReadOnlyList<Position> Ahead
+    {
+        get => _ahead;
+        init => _ahead = value ?? [];
+    }
+
+    /// <summary>Whether it is waiting to cross a road.</summary>
+    public bool IsWaiting { get; init; }
+
+    /// <inheritdoc/>
+    public bool Equals(WalkLocationSnapshot? other) =>
+        other is not null && IsWaiting == other.IsWaiting && Ahead.SequenceEqual(other.Ahead);
+
+    /// <inheritdoc/>
+    public override int GetHashCode() => HashCode.Combine(IsWaiting, Ahead.Count, Ahead.Count > 0 ? Ahead[0] : default);
 }
 
 /// <summary>A place on a road segment, and which way along it (decision 0033).</summary>

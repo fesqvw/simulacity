@@ -44,7 +44,11 @@ public class VehicleQueueTests
 
     private void Place(Agent agent, double at)
     {
-        agent.DistanceOnStep = at;
+        if (agent.Kind == AgentKind.Vehicle)
+        {
+            agent.DistanceOnStep = at;
+        }
+
         Step(1, 0);
     }
 
@@ -307,35 +311,32 @@ public class VehicleQueueTests
     [Fact]
     public void People_do_not_block_vehicles_or_each_other()
     {
+        // People are on the pavement (decision 0049), so how far they got is along their walk, not the road.
         Agent walker = Vehicle(0, 3, speed: 1.4, kind: AgentKind.Person);
         Agent other = Vehicle(0, 3, speed: 1.4, kind: AgentKind.Person);
         Agent car = Vehicle(0, 3, speed: 14);
-        Agent sameSpot = Vehicle(0, 3, speed: 0, at: 5, kind: AgentKind.Person);
 
         Step(5);
 
         Assert.Equal(70, X(car), 6);
         Assert.False(car.IsBlocked);
-        Assert.Equal(7, X(walker), 6);
-        Assert.Equal(7, X(other), 6);
+        Assert.Equal(7, walker.Progress, 6);
+        Assert.Equal(walker.Position, other.Position);
         Assert.False(walker.IsBlocked);
         Assert.Equal(1.4, walker.CurrentSpeed, 6);
-        Assert.Equal(5, X(sameSpot), 6);
     }
 
     [Fact]
-    public void A_stopped_vehicle_does_not_block_people_and_a_person_standing_in_the_road_does_not_block_a_vehicle()
+    public void A_stopped_vehicle_does_not_block_people_and_people_do_not_block_a_vehicle()
     {
         Agent still = Vehicle(0, 3, speed: 0, at: 30);
         Agent walker = Vehicle(0, 3, speed: 1.4, kind: AgentKind.Person);
         Agent car = Vehicle(0, 3, speed: 14, at: 20);
-        Agent person = Vehicle(0, 3, speed: 0, at: 28, kind: AgentKind.Person);
 
-        Step(10);
+        Step(30);
 
-        Assert.Equal(14, walker.DistanceOnStep, 6);
+        Assert.Equal(42, walker.Progress, 6);
         Assert.Equal(30 - Spacing, car.DistanceOnStep, 6);
-        Assert.Equal(28, person.DistanceOnStep);
         Assert.NotNull(still);
     }
 

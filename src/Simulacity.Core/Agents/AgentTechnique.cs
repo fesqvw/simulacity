@@ -36,7 +36,7 @@ namespace Simulacity.Core.Agents;
 /// out where the roads are wide, decision 0040), and only if nothing crossing its path holds it, its signal (if any) is green, and it can get clear on the
 /// other side. Where several want it in the same step the one with priority goes first. Elsewhere, where
 /// lanes merge, the vehicle nearer the node goes first.
-/// People ignore all of this and walk through everything.
+/// People take no part in any of this: they walk on pavements and footpaths (decision 0049).
 /// </para>
 /// <para>
 /// <b>Lanes (decision 0039).</b> A vehicle gets into a lane for its next turn, changes lanes where that is safe to
@@ -103,6 +103,11 @@ public sealed partial class AgentTechnique : ISimulationTechnique
         var agent = new Agent(new AgentId(_nextId), kind, speed, world.Roads.GetNode(at));
         _nextId++;
         _agents.Add(agent);
+        if (kind == AgentKind.Person)
+        {
+            StandOnWalk(world.Roads, agent);
+        }
+
         return agent;
     }
 
@@ -133,6 +138,11 @@ public sealed partial class AgentTechnique : ISimulationTechnique
         ArgumentNullException.ThrowIfNull(agent);
 
         RoadNetwork roads = world.Roads;
+        if (agent.Kind == AgentKind.Person)
+        {
+            return SendWalking(roads, agent, destination, point: null);
+        }
+
         if (agent.State == AgentState.Travelling && agent.Route is not null && !agent.Route.Steps[agent.StepIndex].IsValidIn(roads))
         {
             StayOnPiece(roads, agent);
@@ -239,21 +249,19 @@ public sealed partial class AgentTechnique : ISimulationTechnique
                 continue;
             }
 
+            if (agent.Kind == AgentKind.Person)
+            {
+                StepWalker(roads, agent, deltaSeconds);
+                continue;
+            }
+
             if (!Revalidate(roads, agent) || agent.State != AgentState.Travelling)
             {
                 continue;
             }
 
-            if (agent.Kind == AgentKind.Vehicle)
-            {
-                ReplanForSpeedLimits(roads, agent, deltaSeconds);
-                vehicles.Add(agent);
-            }
-            else
-            {
-                (double distance, bool arrives) = Reach(roads, agent, deltaSeconds);
-                Walk(roads, agent, arrives ? double.PositiveInfinity : distance, deltaSeconds);
-            }
+            ReplanForSpeedLimits(roads, agent, deltaSeconds);
+            vehicles.Add(agent);
         }
 
         MoveVehicles(roads, vehicles, deltaSeconds);
@@ -784,6 +792,9 @@ public sealed partial class AgentTechnique : ISimulationTechnique
         agent.IsPullingOut = false;
         agent.State = state;
         agent.Route = null;
+        agent.Walk = null;
+        agent.WalkStep = 0;
+        agent.DistanceOnWalk = 0;
         agent.RouteCutShort = false;
         agent.Holds.Clear();
         agent.JunctionWaitSeconds = 0;

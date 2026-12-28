@@ -110,6 +110,7 @@ public class AgentSpeedLimitTests
         simulation.SendAgent(person, b.Id);
 
         Assert.Equal(2, vehicle.Route!.Steps.Count);
-        Assert.Single(person.Route!.Steps);
+        // Some way under the 200 m round by the other road.
+        Assert.True(person.Walk!.TotalLength < 145, $"{person.Walk.TotalLength} m");
     }
 }

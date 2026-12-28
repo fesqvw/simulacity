@@ -302,7 +302,7 @@ public sealed class CommuterSystem
                 commuter.TroubleSince = null;
                 break;
 
-            case AgentState.Arrived when IsAt(agent, commuter.Target):
+            case AgentState.Arrived when IsAt(_world.Roads, agent, commuter.Target):
                 _agents.RemoveAgent(agent);
                 commuter.Agent = null;
                 commuter.TroubleSince = null;
@@ -384,8 +384,9 @@ public sealed class CommuterSystem
         _world.Buildings.Contains(building) ? _world.AccessPointOf(building, Options.AccessDistance) : null;
 
     // Beside the road at the place it was sent to, give or take the height change where a road was split.
-    private static bool IsAt(Agent agent, Point3 target) =>
-        agent.At is not null && agent.Position.DistanceTo(target) <= 1;
+    // A person stands on the pavement there, so it is the place on the road that is compared.
+    private static bool IsAt(RoadNetwork roads, Agent agent, Point3 target) =>
+        agent.At is { } at && roads.ContainsSegment(at.Segment) && at.PositionIn(roads).DistanceTo(target) <= 1;
 
     private static double Fraction(double value) => value - Math.Floor(value);
 }

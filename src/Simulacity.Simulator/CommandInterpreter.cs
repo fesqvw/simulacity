@@ -1302,12 +1302,16 @@ public sealed partial class CommandInterpreter(
 
         if (!Simulation.SendAgent(agent, destination))
         {
-            return Fail($"There is no road route for {id} to {destination}.");
+            return Fail(agent.Kind == AgentKind.Person
+                ? $"There is no way on foot for {id} to {destination}."
+                : $"There is no road route for {id} to {destination}.");
         }
 
         return Ok(
             agent.State == AgentState.Travelling
-                ? $"Sent {KindName(agent)} {id} to node {destination}, {Format(agent.Route!.TotalLength)} m by road."
+                ? agent.Kind == AgentKind.Person
+                    ? $"Sent person {id} to node {destination}, {Format(agent.Walk!.TotalLength)} m on foot."
+                    : $"Sent {KindName(agent)} {id} to node {destination}, {Format(agent.Route!.TotalLength)} m by road."
                 : $"Agent {id} is already at node {destination}.",
             changed: true);
     }
@@ -1333,7 +1337,7 @@ public sealed partial class CommandInterpreter(
     private static string DescribeActivity(Agent agent) => agent.State switch
     {
         AgentState.Travelling =>
-            $"travelling to node {agent.Destination}, {Format(agent.Progress)} of {Format(agent.Route!.TotalLength)} m, now at {FormatPoint(agent.Position)}",
+            $"travelling to node {agent.Destination}, {Format(agent.Progress)} of {Format(agent.Route?.TotalLength ?? agent.Walk!.TotalLength)} m, now at {FormatPoint(agent.Position)}",
         AgentState.Arrived when agent.Node is { } node => $"arrived at node {node}",
         _ when agent.Node is { } node => $"idle at node {node}",
         _ => $"idle off the roads at {FormatPoint(agent.Position)}",

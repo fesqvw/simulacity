@@ -210,3 +210,9 @@ road 700,650 870,650 pavements=none
 footpath 700,560 870,560
 footpath 700,560 700,500
 footpath 830,460 830,560 830,480,5 830,520,5
+# People walk on the pavements and footpaths, never down the middle of a road, and cross where roads meet or where a
+# footpath meets a road. These two set off across the area: watch them with 'run'.
+agent person 700,500
+send a12 870,560
+agent person 780,440
+send a13 780,600
