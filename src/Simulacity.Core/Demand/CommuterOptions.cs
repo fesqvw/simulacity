@@ -26,10 +26,10 @@ public sealed record CommuterOptions
     public double MaxCommuteDistance { get; init; } = 2000;
 
     /// <summary>
-    /// How commuters may travel: on foot, by car or both (the default), choosing for each trip the quicker (see
-    /// <see cref="ModeChoice"/>). Buses can't be chosen yet.
+    /// How commuters may travel: on foot, by car and by bus (all of them by default), choosing for each the
+    /// cheapest (see <see cref="ModeChoice"/>). The bus also needs <see cref="TravelModes.Foot"/>, to get to it.
     /// </summary>
-    public TravelModes Modes { get; init; } = TravelModes.Foot | TravelModes.Car;
+    public TravelModes Modes { get; init; } = TravelModes.Foot | TravelModes.Car | TravelModes.Bus;
 
     /// <summary>What a car trip costs on top of the driving, in seconds: walking to the car, parking and the like.</summary>
     public double CarOverheadSeconds { get; init; } = 200;
@@ -37,8 +37,11 @@ public sealed record CommuterOptions
     /// <summary>The longest walk anyone with a car takes, in metres. Without one they walk however far it is.</summary>
     public double MaxWalkDistance { get; init; } = 1200;
 
-    /// <summary>The share of commuters that have a car, from 0 to 1. Which ones comes from their IDs.</summary>
-    public double CarOwnership { get; init; } = 1;
+    /// <summary>
+    /// The share of commuters that have a car, from 0 to 1. Which ones comes from their IDs. Where
+    /// <see cref="Modes"/> has no other way than the car, all of them have one.
+    /// </summary>
+    public double CarOwnership { get; init; } = 0.7;
 
     /// <summary>The speed cars drive at on roads with no limit, in metres per second, or <see langword="null"/> for 50 km/h.</summary>
     public double? AgentSpeed { get; init; }
@@ -94,9 +97,10 @@ public sealed record CommuterOptions
             throw new ArgumentOutOfRangeException(nameof(CarOwnership), CarOwnership, "It is a share, from 0 to 1.");
         }
 
-        if (Modes == TravelModes.None || (Modes & ~(TravelModes.Foot | TravelModes.Car)) != 0)
+        if ((Modes & (TravelModes.Foot | TravelModes.Car)) == 0
+            || (Modes & ~(TravelModes.Foot | TravelModes.Car | TravelModes.Bus)) != 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(Modes), Modes, "Commuters walk, drive or both.");
+            throw new ArgumentOutOfRangeException(nameof(Modes), Modes, "Commuters walk or drive, or both, and may take the bus.");
         }
 
         if (AgentSpeed is { } speed && (!double.IsFinite(speed) || speed <= 0))

@@ -74,7 +74,8 @@ public sealed class Commuter
     public Agent? Agent { get; internal set; }
 
     /// <summary>
-    /// How it travels: <see cref="TravelModes.Foot"/> or <see cref="TravelModes.Car"/>, or none if there is no way.
+    /// How it travels: <see cref="TravelModes.Foot"/>, <see cref="TravelModes.Car"/> or
+    /// <see cref="TravelModes.Bus"/>, or none if there is no way.
     /// It is chosen while it is at home, and kept until it is back.
     /// </summary>
     public TravelModes Mode { get; internal set; }

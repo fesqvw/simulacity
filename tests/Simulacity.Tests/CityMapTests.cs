@@ -129,14 +129,58 @@ public class CityMapTests
             mostStanding = Math.Max(mostStanding, now);
         }
 
-        Assert.True(mostStanding >= 30, $"Only {mostStanding} vehicles ever stood at once.");
+        // Three in ten have no car, and walk or take the bus, so fewer queue than if all drove.
+        Assert.True(mostStanding >= 20, $"Only {mostStanding} vehicles ever stood at once.");
         Assert.True(longest < AgentOptions.DefaultGiveUpAfterSeconds, $"A vehicle stood for {longest} s.");
         Assert.DoesNotContain(seen, agent => agent.GaveUp);
         Assert.All(placed, agent => Assert.Equal(AgentState.Arrived, agent.State));
 
         CommuterStatistics commuters = simulation.Commuters!.Statistics;
         Assert.Equal(0, commuters.AtHome);
-        Assert.True(commuters.AtWork >= commuters.Commuters * 0.9, $"{commuters.AtWork} of {commuters.Commuters} got to work.");
+
+        // Walking and waiting take longer than driving, so only the drivers are all but there by now.
+        Commuter[] drivers = [.. simulation.Commuters.Commuters.Where(commuter => commuter.Mode == TravelModes.Car)];
+        int arrived = drivers.Count(commuter => commuter.Leg == CommuterLeg.AtWork);
+        Assert.True(arrived >= drivers.Length * 0.9, $"{arrived} of {drivers.Length} drivers got to work.");
+    }
+
+    [Fact]
+    public async Task Residents_walk_drive_and_ride_and_the_buses_carry_them_both_ways()
+    {
+        await LoadAsync();
+        Simulation simulation = _interpreter.Simulation;
+        var waiting = new Dictionary<Agent, int>();
+        var riders = new HashSet<Agent>();
+        int longest = 0;
+
+        for (int tick = 0; tick < 7200; tick++)
+        {
+            simulation.Step();
+            foreach (Agent agent in simulation.Agents)
+            {
+                if (agent.WaitingAt is not null)
+                {
+                    longest = Math.Max(longest, waiting[agent] = waiting.GetValueOrDefault(agent) + 1);
+                }
+                else
+                {
+                    waiting.Remove(agent);
+                }
+
+                if (agent.RidingIn is not null)
+                {
+                    riders.Add(agent);
+                }
+            }
+        }
+
+        CommuterStatistics commuters = simulation.Commuters!.Statistics;
+        Assert.True(commuters is { Walk: > 10, Drive: > 80, Ride: > 10 }, commuters.ToString());
+        Assert.True(riders.Count >= commuters.Ride, $"{riders.Count} rides");
+        Assert.All(World.Transit.Lines, line => Assert.True(simulation.Transit!.CarriedOn(line.Id) > 100));
+        Assert.True(longest < 900, $"Someone waited {longest} s.");
+        Assert.Empty(simulation.Transit!.Passengers);
+        Assert.Equal(commuters.Commuters, commuters.AtHome);
     }
 
     // How often vehicles come to a stop on High Street going east, and how long a trip takes on average, over the

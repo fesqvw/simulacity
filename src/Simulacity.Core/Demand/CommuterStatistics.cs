@@ -35,4 +35,7 @@ public sealed record CommuterStatistics(
 
     /// <summary>How many commuter groups go by car.</summary>
     public int Drive { get; init; }
+
+    /// <summary>How many commuter groups go by bus.</summary>
+    public int Ride { get; init; }
 }

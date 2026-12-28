@@ -130,11 +130,12 @@ public class StarterMapTests
     public async Task Every_agent_in_the_starting_map_gets_where_it_was_sent_given_time()
     {
         await LoadAsync();
-        NodeId[] destinations = [.. _interpreter.Simulation.Agents.Select(agent => agent.Destination!.Value)];
+        Agent[] agents = [.. _interpreter.Simulation.Agents];
+        NodeId[] destinations = [.. agents.Select(agent => agent.Destination!.Value)];
 
-        await _interpreter.ExecuteAsync("step 600");
+        // Those who take the bus wait for it. Commuters and buses keep coming and aren't looked at.
+        await _interpreter.ExecuteAsync("step 900");
 
-        Agent[] agents = [.. _interpreter.Simulation.Agents.Where(agent => agent.Line is null)]; // Buses keep coming.
         Assert.All(agents, agent => Assert.Equal(AgentState.Arrived, agent.State));
         Assert.Equal(destinations, agents.Select(agent => agent.Node!.Value));
     }

@@ -4,6 +4,7 @@ using Simulacity.Core.Buildings;
 using Simulacity.Core.Geometry;
 using Simulacity.Core.Roads;
 using Simulacity.Core.Routing;
+using Simulacity.Core.Transit;
 
 namespace Simulacity.Core.Demand;
 
@@ -46,11 +47,12 @@ public sealed class CommuterSystem
 
     private readonly World _world;
     private readonly AgentTechnique _agents;
+    private readonly TransitSystem? _transit;
     private readonly List<Commuter> _commuters = [];
     private readonly HashSet<CommuterId> _gone = [];
     private int _nextId = 1;
     private long _plannedDay;
-    private long _plannedVersion;
+    private (long World, long Transit) _plannedVersion;
 
     /// <summary>Creates the system and works out the first plan. It starts at <see cref="CommuterOptions.StartHour"/> on day 0.</summary>
     /// <param name="world">The city.</param>
@@ -58,7 +60,13 @@ public sealed class CommuterSystem
     /// <param name="options">The settings, or the defaults.</param>
     /// <exception cref="ArgumentOutOfRangeException">The options are out of range.</exception>
     public CommuterSystem(World world, AgentTechnique agents, CommuterOptions? options = null)
+        : this(world, agents, options, transit: null)
     {
+    }
+
+    internal CommuterSystem(World world, AgentTechnique agents, CommuterOptions? options, TransitSystem? transit)
+    {
+        _transit = transit;
         _world = world ?? throw new ArgumentNullException(nameof(world));
         _agents = agents ?? throw new ArgumentNullException(nameof(agents));
         Options = options ?? new CommuterOptions();
@@ -106,6 +114,7 @@ public sealed class CommuterSystem
     {
         Walk = _commuters.Count(commuter => commuter.Mode == TravelModes.Foot),
         Drive = _commuters.Count(commuter => commuter.Mode == TravelModes.Car),
+        Ride = _commuters.Count(commuter => commuter.Mode == TravelModes.Bus),
     };
 
     /// <summary>
@@ -124,11 +133,11 @@ public sealed class CommuterSystem
     private void Reconcile()
     {
         _plannedDay = Day;
-        _plannedVersion = _world.Version;
+        _plannedVersion = (_world.Version, _world.TransitVersion);
 
         var wanted = new SortedDictionary<(int Home, int Work, int Chunk), int>();
         var flows = Assignment.Flows.ToDictionary(flow => (flow.Home.Value, flow.Work.Value));
-        var driving = new Dictionary<(int, int), double>();
+        var costs = new Dictionary<(int, int), (double Drive, double Bus)>();
         foreach (CommuteFlow flow in Assignment.Flows)
         {
             int chunk = 0;
@@ -156,7 +165,7 @@ public sealed class CommuterSystem
         // Those at home think again how to go; one that is away stays with how it went.
         foreach (Commuter commuter in _commuters.Where(commuter => commuter is { Leg: CommuterLeg.AtHome, Agent: null, Retired: false }))
         {
-            commuter.Mode = ModeFor(commuter.Id, (commuter.Home.Value, commuter.Work.Value), flows, driving);
+            commuter.Mode = ModeFor(commuter.Id, (commuter.Home.Value, commuter.Work.Value), flows, costs);
         }
 
         foreach (((int home, int work, int chunk), int residents) in wanted)
@@ -172,23 +181,37 @@ public sealed class CommuterSystem
                 (Options.MorningDepartureHour * Options.HourSeconds) + (Fraction(id.Value * 0.6180339887498949) * spread),
                 (Options.EveningDepartureHour * Options.HourSeconds) + (Fraction(id.Value * 0.7548776662466927) * spread))
             {
-                Mode = ModeFor(id, (home, work), flows, driving),
+                Mode = ModeFor(id, (home, work), flows, costs),
             });
         }
     }
 
     private TravelModes ModeFor(
         CommuterId id, (int Home, int Work) pair, Dictionary<(int, int), CommuteFlow> flows,
-        Dictionary<(int, int), double> driving)
+        Dictionary<(int, int), (double Drive, double Bus)> costs)
     {
         CommuteFlow flow = flows[pair];
-        if (!driving.TryGetValue(pair, out double seconds))
+        if (!costs.TryGetValue(pair, out (double Drive, double Bus) cost))
         {
-            driving[pair] = seconds = DriveSeconds(flow, Assignment.WaysOf(flow).Drive);
+            costs[pair] = cost = (DriveSeconds(flow, Assignment.WaysOf(flow).Drive), BusSeconds(flow));
         }
 
-        bool hasCar = Fraction(id.Value * Math.Sqrt(2)) < Options.CarOwnership;
-        return ModeChoice.Choose(seconds, Assignment.WaysOf(flow).Walk, hasCar, Options);
+        bool hasCar = (Options.Modes & ~TravelModes.Car) == 0 || Fraction(id.Value * Math.Sqrt(2)) < Options.CarOwnership;
+        return ModeChoice.Choose(cost.Drive, Assignment.WaysOf(flow).Walk, hasCar, Options, cost.Bus);
+    }
+
+    // What the way to work by bus costs; infinity unless there is one there and one back.
+    private double BusSeconds(CommuteFlow flow)
+    {
+        if ((Options.Modes & TravelModes.Bus) == 0 || (Options.Modes & TravelModes.Foot) == 0 || _transit is null
+            || AccessPoint(flow.Home, TravelModes.Foot) is not { } home || AccessPoint(flow.Work, TravelModes.Foot) is not { } work
+            || _transit.Planner.Between(home, work, Agent.DefaultPersonSpeed) is not { } there
+            || _transit.Planner.Between(work, home, Agent.DefaultPersonSpeed) is null)
+        {
+            return double.PositiveInfinity;
+        }
+
+        return there.Cost;
     }
 
     // The free-flow time of the drive: the quickest route's, scaled to the distance between the two points.
@@ -220,7 +243,7 @@ public sealed class CommuterSystem
         }
 
         ClockSeconds += deltaSeconds;
-        if (Day != _plannedDay || _world.Version != _plannedVersion)
+        if (Day != _plannedDay || (_world.Version, _world.TransitVersion) != _plannedVersion)
         {
             Replan();
         }
@@ -320,10 +343,10 @@ public sealed class CommuterSystem
 
         // If the way it usually goes has been cut, one that can walks, and one that walked drives.
         TravelModes mode = commuter.Mode;
-        if (!TryStart(mode, from, to, commuter.Id, out Agent? agent, out RoadPoint target))
+        if (!TryStart(mode, from, to, commuter, out Agent? agent, out RoadPoint target))
         {
-            mode = mode == TravelModes.Car ? TravelModes.Foot : TravelModes.Car;
-            if ((Options.Modes & mode) == 0 || !TryStart(mode, from, to, commuter.Id, out agent, out target))
+            mode = mode == TravelModes.Foot ? TravelModes.Car : TravelModes.Foot;
+            if ((Options.Modes & mode) == 0 || !TryStart(mode, from, to, commuter, out agent, out target))
             {
                 return false;
             }
@@ -346,20 +369,24 @@ public sealed class CommuterSystem
     }
 
     private bool TryStart(
-        TravelModes mode, BuildingId from, BuildingId to, CommuterId id, [NotNullWhen(true)] out Agent? agent,
+        TravelModes mode, BuildingId from, BuildingId to, Commuter commuter, [NotNullWhen(true)] out Agent? agent,
         out RoadPoint target)
     {
         agent = null;
         target = default;
-        if (AccessPoint(from, mode) is not { } origin || AccessPoint(to, mode) is not { } goal)
+        bool onFoot = mode != TravelModes.Car;
+        TravelModes access = onFoot ? TravelModes.Foot : TravelModes.Car;
+        if (AccessPoint(from, access) is not { } origin || AccessPoint(to, access) is not { } goal)
         {
             return false;
         }
 
-        bool onFoot = mode == TravelModes.Foot;
         Agent added = _agents.AddAgent(
-            _world, onFoot ? AgentKind.Person : AgentKind.Vehicle, origin, onFoot ? WalkingSpeed(id) : Options.AgentSpeed);
-        if (!_agents.Send(_world, added, goal))
+            _world, onFoot ? AgentKind.Person : AgentKind.Vehicle, origin,
+            onFoot ? WalkingSpeed(commuter.Id) : Options.AgentSpeed);
+        added.Size = commuter.Residents;
+        if (!(mode == TravelModes.Bus && _transit is { } transit
+            ? transit.Send(added, null, goal) : _agents.Send(_world, added, goal)))
         {
             _agents.RemoveAgent(added);
             return false;
@@ -450,7 +477,9 @@ public sealed class CommuterSystem
     private bool SendTo(Commuter commuter, Agent agent, BuildingId building)
     {
         TravelModes mode = agent.Kind == AgentKind.Person ? TravelModes.Foot : TravelModes.Car;
-        if (AccessPoint(building, mode) is not { } point || !_agents.Send(_world, agent, point))
+        if (AccessPoint(building, mode) is not { } point
+            || !(commuter.Mode == TravelModes.Bus && agent.Kind == AgentKind.Person && _transit is { } transit
+                ? transit.Send(agent, null, point) : _agents.Send(_world, agent, point)))
         {
             return false;
         }

@@ -323,6 +323,14 @@ Buses run empty. Where this differs from the plan above:
 - A snapshot leaves riders out (the bus's `Load` counts them) and sends at most 8 of those waiting at a stop, each in its own place along the pavement, with `StopSnapshot.Waiting` and `LineSnapshot.Waiting`, `Carried` and `LeftBehind`.
 - A waiting stop has a digit after its `H` in the console and a label in 3D.
 
+### As built (2d)
+
+- `CommuterOptions.Modes` includes `Bus` by default and `CarOwnership` is 0.7. Where the car is the only way allowed, everyone has one.
+- The bus is taken only where there is a journey there and one back; its cost is that of the way there, at 1.4 m/s. Walking alone is still compared unweighted, at distance / 1.4.
+- A commuter's agent carries its group's size, and the mode is thought about again when stops or lines change.
+- A commuter's way by bus may still be a walk when it sets off, if the lines have changed or walking is then as cheap.
+- The city map's lines run every 200 s rather than 300. On it, over the first morning, about 109 of 156 groups drive, 23 walk and 24 take the bus.
+
 ## Stage 3a: trams
 
 - `RoadKind.Tramway`, `RoadSegment.HasTram` for street track; `TravelModes.Tram`. Commands: `tramway <from> <to> […]`, `road … tram`, `tram <segment> on|off`, `stop … mode=tram`, `line tram …`.

@@ -135,8 +135,9 @@ send a6 1590,520
 
 ## Commuters (decision 0020)
 # Residents go from the homes to the jobs in the shops and factories, and back, once a day. A day is two hours of
-# simulated time and starts at 06:45, so the first commuters leave after 75 steps. Each walks or drives, whichever
-# is quicker. Their agents exist only while they travel. 'commuters' says how many walk and drive.
+# simulated time and starts at 06:45, so the first commuters leave after 75 steps. Each walks, drives or takes
+# the bus, whichever is best for it; three in ten have no car. Their agents exist only while they travel. 'commuters'
+# says how many walk, drive and ride.
 commuters on
 
 ## Speed limits (decision 0022)
