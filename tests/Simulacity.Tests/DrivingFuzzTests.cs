@@ -21,21 +21,20 @@ public class DrivingFuzzTests(ITestOutputHelper output)
 
     [Theory]
     [InlineData(70, 1, 0)]
-    [InlineData(25, 1, 5)] // The tight grid of decision 0034, where junctions on top of each other still stop a few dead.
-    [InlineData(70, 2, 3)] // Vehicles going round a jam make U-turns where there is no junction, merging just in front of others.
-    [InlineData(70, 3, 1)] // One vehicle makes a U-turn where there is no junction, just in front of another.
-    [InlineData(25, 3, 5)]
+    [InlineData(25, 1, 0)] // The tight grid of decision 0034.
+    [InlineData(70, 2, 0)]
+    [InlineData(70, 3, 0)]
+    [InlineData(25, 3, 0)]
     public void Braking_is_bounded_reds_are_kept_and_every_trip_ends(int pitch, int lanes, int hardStopsAllowed) =>
         Run(pitch, lanes, hardStopsAllowed, fast: false);
 
-    // Vehicles that can do 130 km/h on limits up to that, over links from a few metres to 150 m (decision 0044).
+    // Vehicles that can do 130 km/h on limits up to that, over links from a few metres to 150 m (decisions 0044 and
+    // 0047).
     [Theory]
-    // The hard stops are the known ones at any speed: a vehicle making a U-turn where there is no junction, which
-    // takes it at 3 m/s just in front of another, and a route changed just short of a node.
-    [InlineData(150, 1, 1)]
-    [InlineData(25, 1, 6)]
+    [InlineData(150, 1, 0)]
+    [InlineData(25, 1, 0)]
     [InlineData(150, 3, 0)]
-    [InlineData(25, 3, 6)]
+    [InlineData(25, 3, 0)]
     public void The_same_holds_at_high_speeds(int pitch, int lanes, int hardStopsAllowed) =>
         Run(pitch, lanes, hardStopsAllowed, fast: true);
 

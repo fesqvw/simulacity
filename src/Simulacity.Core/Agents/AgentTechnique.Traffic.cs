@@ -387,6 +387,14 @@ public sealed partial class AgentTechnique
                 }
             }
 
+            if (_turnedInto.Count > 0)
+            {
+                foreach (Vehicle vehicle in vehicles)
+                {
+                    ApproachTurnedInto(vehicle, farthest);
+                }
+            }
+
             foreach (List<(double Distance, Vehicle Vehicle)> list in _approaching.Values)
             {
                 list.Sort(static (a, b) =>

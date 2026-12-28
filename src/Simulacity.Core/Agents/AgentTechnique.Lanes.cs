@@ -361,6 +361,9 @@ public sealed partial class AgentTechnique
         // way into it, with how far each is from its start.
         private readonly Dictionary<LaneKey, List<(double Distance, Agent Agent)>> _narrowing = [];
 
+        // The lanes among those that some vehicle turns back into, which is where one going straight on meets it.
+        private readonly HashSet<LaneKey> _turnedInto = [];
+
         /// <summary>
         /// Lists a vehicle where lanes may run together ahead of it: where it comes, with no junction, from a road
         /// with more than one lane, or turns back the way it came (decision 0046).
@@ -375,6 +378,32 @@ public sealed partial class AgentTechnique
             {
                 if ((LanesOn(steps[i - 1]) > 1 || steps[i - 1].Segment == steps[i].Segment)
                     && plans.JunctionAt(steps[i].From) is null)
+                {
+                    ListAt(_narrowing, KeyOn(agent, i)).Add((offset, agent));
+                    if (steps[i - 1].Segment == steps[i].Segment)
+                    {
+                        _turnedInto.Add(KeyOn(agent, i));
+                    }
+                }
+
+                offset += steps[i].Length;
+            }
+        }
+
+        /// <summary>
+        /// Lists a vehicle going straight on into a lane that another turns back into, so that the two see each other
+        /// whichever of them is nearer (decision 0047). Called once all have been through <see cref="ApproachNarrowing"/>.
+        /// </summary>
+        private void ApproachTurnedInto(Vehicle vehicle, double farthest)
+        {
+            Agent agent = vehicle.Agent;
+            IReadOnlyList<RouteStep> steps = agent.Route!.Steps;
+            double offset = steps[agent.StepIndex].Length - agent.DistanceOnStep;
+            for (int i = agent.StepIndex + 1; i < steps.Count && offset < farthest; i++)
+            {
+                // Those from more lanes than one, and those turning back, are listed already.
+                if (LanesOn(steps[i - 1]) <= 1 && steps[i - 1].Segment != steps[i].Segment
+                    && _turnedInto.Contains(KeyOn(agent, i)) && plans.JunctionAt(steps[i].From) is null)
                 {
                     ListAt(_narrowing, KeyOn(agent, i)).Add((offset, agent));
                 }
