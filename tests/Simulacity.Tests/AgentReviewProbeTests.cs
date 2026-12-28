@@ -134,9 +134,9 @@ public class AgentReviewProbeTests(ITestOutputHelper output)
         NodeId n = world.Roads.AddNode(new Point3(100, 500, 0)).Id;
         NodeId c = world.Roads.AddNode(new Point3(100, 400, 0)).Id;
         NodeId e = world.Roads.AddNode(new Point3(300, 400, 0)).Id;
-        world.AddRoad(w, c);
-        world.AddRoad(n, c);
-        world.AddRoad(c, e);
+        world.AddRoad(w, c, pavements: Pavements.None);
+        world.AddRoad(n, c, pavements: Pavements.None);
+        world.AddRoad(c, e, pavements: Pavements.None);
         var technique = Instant.Technique();
         Agent slow = Drive(technique, world, w, e, 0.5, at: 98.5);   // 1.5 m before the node, crawling.
         Agent fast = Drive(technique, world, n, e, 12.5, at: 90);    // 10 m before the node.

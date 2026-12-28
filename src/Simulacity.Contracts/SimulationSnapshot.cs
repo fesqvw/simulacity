@@ -123,11 +123,41 @@ public sealed record RoadsSnapshot(IReadOnlyList<RoadNodeSnapshot> Nodes, IReadO
 /// <summary>A road node: an intersection or a dead end.</summary>
 public sealed record RoadNodeSnapshot(int Id, Position Position)
 {
+    /// <summary>The places people cross the roads here, or <see langword="null"/> if there are none (decision 0049).</summary>
+    public IReadOnlyList<CrossingSnapshot>? Crossings { get; init; }
+
     /// <summary>
     /// The lights of the traffic signals here, one for each road end that meets the node, or null if there are
     /// no signals (decision 0031).
     /// </summary>
     public IReadOnlyList<SignalArmSnapshot>? Signals { get; init; }
+}
+
+/// <summary>How a place where people cross a road is run (decision 0049).</summary>
+public enum CrossingKindSnapshot
+{
+    /// <summary>
+    /// No lights: people step on when every approaching vehicle can stop, and vehicles stop for them. So it is at
+    /// marked zebras and at junctions without signals alike.
+    /// </summary>
+    Zebra,
+
+    /// <summary>People have a walk light: at a signalled junction, or a push-button crossing.</summary>
+    Signalled,
+}
+
+/// <summary>A place where people cross a road at a node (decision 0049).</summary>
+/// <param name="Segment">The road crossed.</param>
+/// <param name="AtStart">Whether the node is the road's start node.</param>
+/// <param name="Kind">How it is run.</param>
+/// <param name="Distance">
+/// How far from the node, along the road, the middle of the crossing is, in metres. 0 where one crossing stands for
+/// both roads of a node.
+/// </param>
+public sealed record CrossingSnapshot(int Segment, bool AtStart, CrossingKindSnapshot Kind, double Distance)
+{
+    /// <summary>Whether a signalled crossing's walk light shows.</summary>
+    public bool Walk { get; init; }
 }
 
 /// <summary>The light for traffic coming into a signalled junction from one road.</summary>

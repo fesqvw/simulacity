@@ -10,17 +10,11 @@ namespace Simulacity.Core.Walking;
 /// </summary>
 public sealed class WalkNetwork
 {
-    /// <summary>How far the middle of a pavement is beyond the outer edge of the lanes, in metres.</summary>
-    private const double PavementBeyondLanes = 1.95;
-
     /// <summary>The farthest a corner is put from its road node.</summary>
     private const double MaxCorner = 40;
 
     // Roads this near to carrying straight on, or to lying on each other, have no corner to work out.
     private const double Parallel = 0.15;
-
-    // The least a crossing is from its node.
-    private const double LeastCrossing = 2;
 
     private const double BearingDistance = 5;
     private const double BucketSize = 50;
@@ -153,7 +147,7 @@ public sealed class WalkNetwork
         return network;
     }
 
-    private static double Offset(int lanes) => (lanes * RoadSegment.LaneWidth) + PavementBeyondLanes;
+    private static double Offset(int lanes) => Crossings.PavementOffset(lanes);
 
     private sealed record Arm(
         RoadSegment Segment, bool AtStart, IReadOnlyList<Point3> Outward, double Length, double Bearing, double Left, double Right);
@@ -245,8 +239,8 @@ public sealed class WalkNetwork
 
         if (m == 2)
         {
-            // Two roads that carry on into each other are crossed only where a footpath meets them.
-            if (paths.Count > 0)
+            // Two roads that carry on into each other are crossed only where a footpath meets them or one is marked.
+            if (Crossings.BetweenJunctions(roads, node.Id))
             {
                 AddEdge(corners[1], corners[0], WalkEdgeKind.Crossing, [corners[1].Position, corners[0].Position],
                     arms[0].Segment.Id, WalkSide.Centre, node.Id);
@@ -255,11 +249,11 @@ public sealed class WalkNetwork
             return;
         }
 
+        IReadOnlyDictionary<JunctionArm, double> places = Crossings.AtJunction(roads, node.Id);
         for (int i = 0; i < m; i++)
         {
             Arm arm = arms[i];
-            double at = Math.Max(LeastCrossing, Math.Max(arms[(i + m - 1) % m].Left, arms[(i + 1) % m].Right));
-            at = Math.Min(at, arm.Length / 2);
+            double at = places[new JunctionArm(arm.Segment.Id, arm.AtStart)];
             PolylineSample on = Polyline.SampleAt(arm.Outward, at);
             WalkNode from = corners[(i + m - 1) % m], to = corners[i];
             AddEdge(from, to, WalkEdgeKind.Crossing,

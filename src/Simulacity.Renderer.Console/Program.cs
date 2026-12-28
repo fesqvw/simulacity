@@ -226,7 +226,10 @@ internal sealed class Screen
         string footpaths = _snapshot.Roads.Segments.Any(segment => segment.Kind == RoadKindSnapshot.Footpath)
             ? MapView.FootpathLegend
             : string.Empty;
-        lines.Add(new Line((_showSpeedLimits ? MapView.SpeedLimitLegend : MapView.Legend) + footpaths + signals));
+        CrossingSnapshot[] marked = [.. _snapshot.Roads.Nodes.SelectMany(node => node.Crossings ?? [])];
+        string crossings = (marked.Any(crossing => crossing.Kind == CrossingKindSnapshot.Zebra) ? MapView.CrossingLegend : string.Empty)
+            + (marked.Any(crossing => crossing.Kind == CrossingKindSnapshot.Signalled) ? MapView.WalkLightLegend : string.Empty);
+        lines.Add(new Line((_showSpeedLimits ? MapView.SpeedLimitLegend : MapView.Legend) + footpaths + signals + crossings));
         lines.Add(new Line(buildingsText, colour ? buildingsColoured : null));
         lines.Add(new Line(agentsText, colour ? agentsColoured : null));
         lines.Add(_showHeights ? new Line(legendText, colour ? legendColoured : null) : new Line("Height: hidden (press H)"));

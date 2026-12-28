@@ -216,3 +216,7 @@ agent person 700,500
 send a12 870,560
 agent person 780,440
 send a13 780,600
+# Vehicles stop for people at a crossing. Junctions have one over every road, and 'crossing' marks more: a zebra,
+# or with 'signals' a push-button light. The first splits the east–west road, the second the north–south one.
+crossing 735,500
+crossing 780,530 signals

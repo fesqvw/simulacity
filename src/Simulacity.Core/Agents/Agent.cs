@@ -176,6 +176,15 @@ public sealed class Agent
     /// <summary>How far along that step a person is, in metres, in the direction it is walking.</summary>
     public double DistanceOnWalk { get; internal set; }
 
+    /// <summary>Whether a person is waiting at the kerb to cross a road (decision 0049).</summary>
+    public bool IsAtKerb { get; internal set; }
+
+    /// <summary>How long a person has waited at the kerb, in seconds; 0 once it steps on.</summary>
+    internal double KerbSeconds { get; set; }
+
+    /// <summary>Whether a person is out on the crossing its step goes over.</summary>
+    internal bool IsOnCrossing { get; set; }
+
     /// <summary>The roads' version the walk was found with.</summary>
     internal long WalkVersion { get; set; }
 

@@ -25,7 +25,7 @@ public static class SnapshotBuilder
         ArgumentNullException.ThrowIfNull(simulation);
 
         World world = simulation.World;
-        return new SimulationSnapshot(simulation.Tick, From(simulation.World.Land), From(simulation.World, simulation.ElapsedSeconds, JunctionRadiusOf(simulation)))
+        return new SimulationSnapshot(simulation.Tick, From(simulation.World.Land), From(simulation.World, simulation.ElapsedSeconds, JunctionRadiusOf(simulation), simulation.Technique as AgentTechnique))
         {
             Buildings = [.. simulation.World.Buildings.All.OrderBy(building => building.Id.Value).Select(ToBuilding)],
             Agents = [.. simulation.Agents.OrderBy(agent => agent.Id.Value).Select(agent => ToAgent(simulation, agent))],
@@ -105,7 +105,7 @@ public static class SnapshotBuilder
             left -= Math.Max(0, to - from);
         }
 
-        return new WalkLocationSnapshot { Ahead = ahead };
+        return new WalkLocationSnapshot { Ahead = ahead, IsWaiting = agent.IsAtKerb };
 
         void Add(Point3 point)
         {
@@ -180,7 +180,7 @@ public static class SnapshotBuilder
         return new LandSnapshot(land.Width, land.Height, land.CellSize, cells, elevations);
     }
 
-    private static RoadsSnapshot From(World world, double seconds, double radius)
+    private static RoadsSnapshot From(World world, double seconds, double radius, AgentTechnique? technique)
     {
         RoadNetwork roads = world.Roads;
         var junctions = roads.Nodes.ToDictionary(node => node.Id, node => Junction.At(roads, node.Id));
@@ -190,7 +190,8 @@ public static class SnapshotBuilder
                 .OrderBy(node => node.Id.Value)
                 .Select(node => new RoadNodeSnapshot(node.Id.Value, ToPosition(node.Position))
                 {
-                    Signals = SignalsAt(roads, node.Id, junctions[node.Id], seconds),
+                    Signals = SignalsAt(roads, node.Id, junctions[node.Id], seconds) ?? ButtonSignalsAt(roads, node.Id, technique),
+                    Crossings = CrossingsAt(roads, node.Id, seconds, technique),
                 }),
         ];
 
@@ -208,8 +209,10 @@ public static class SnapshotBuilder
                     Kind = segment.Kind == RoadKind.Footpath ? RoadKindSnapshot.Footpath : RoadKindSnapshot.Road,
                     Pavements = ToPavements(segment.Pavements),
                     SpeedLimit = segment.SpeedLimit,
-                    StopAtStart = StopAt(junctions[segment.Start], segment.Id, atStart: true, radius),
-                    StopAtEnd = StopAt(junctions[segment.End], segment.Id, atStart: false, radius),
+                    StopAtStart = IsButton(roads, segment, segment.Start)
+                        ? Crossings.StopBefore : StopAt(junctions[segment.Start], segment.Id, atStart: true, radius),
+                    StopAtEnd = IsButton(roads, segment, segment.End)
+                        ? Crossings.StopBefore : StopAt(junctions[segment.End], segment.Id, atStart: false, radius),
                     LanesForward = segment.LanesForward,
                     LanesBackward = segment.LanesBackward,
                     ArrowsForward = ArrowsAt(roads, junctions, segment, atStart: false),
@@ -228,6 +231,54 @@ public static class SnapshotBuilder
                 LaneGreens = [.. Enumerable.Range(0, junction.LanesInto(arm)).Select(lane => junction.IsGreen(arm, lane, signal, seconds))],
             })]
             : null;
+
+    private static CrossingSnapshot[]? CrossingsAt(RoadNetwork roads, NodeId node, double seconds, AgentTechnique? technique)
+    {
+        if (technique?.CrossingsAt(roads, node, seconds) is not { Count: > 0 } crossings)
+        {
+            return null;
+        }
+
+        return
+        [
+            .. crossings.Select(crossing => new CrossingSnapshot(
+                crossing.Arm.Segment.Value,
+                crossing.Arm.AtStart,
+                crossing.HasLight ? CrossingKindSnapshot.Signalled : CrossingKindSnapshot.Zebra,
+                crossing.Distance)
+            {
+                Walk = crossing.Walk,
+            }),
+        ];
+    }
+
+    private static bool IsButton(RoadNetwork roads, RoadSegment segment, NodeId node) =>
+        segment.Kind == RoadKind.Road && roads.CrossingAt(node) is { Kind: CrossingKind.Signalled }
+        && Crossings.BetweenJunctions(roads, node);
+
+    // The lights vehicles see at a push-button crossing.
+    private static SignalArmSnapshot[]? ButtonSignalsAt(RoadNetwork roads, NodeId node, AgentTechnique? technique)
+    {
+        if (technique is null || roads.CrossingAt(node) is not { Kind: CrossingKind.Signalled }
+            || !Crossings.BetweenJunctions(roads, node))
+        {
+            return null;
+        }
+
+        bool green = technique.PushStageAt(node) == PushStage.Vehicles;
+        return
+        [
+            .. roads.SegmentsAt(node).Where(id => roads.GetSegment(id).Kind == RoadKind.Road).Distinct().OrderBy(id => id.Value).Select(id =>
+            {
+                RoadSegment segment = roads.GetSegment(id);
+                bool atStart = segment.Start == node;
+                return new SignalArmSnapshot(id.Value, atStart, green)
+                {
+                    LaneGreens = [.. Enumerable.Repeat(green, atStart ? segment.LanesBackward : segment.LanesForward)],
+                };
+            }),
+        ];
+    }
 
     private static TurnArrowsSnapshot[] ArrowsAt(
         RoadNetwork roads, Dictionary<NodeId, Junction?> junctions, RoadSegment segment, bool atStart)

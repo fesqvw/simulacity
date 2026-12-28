@@ -161,7 +161,46 @@ public sealed class Junction
 
         bool wide = lanes.Values.Any(arm => arm.In > 1 || arm.Out > 1);
         return new Junction(
-            roads, node, arms, links, lanes, wide ? roads.SetbacksAt(node, () => Setbacks(roads, node, arms, lanes)) : NoSetbacks);
+            roads, node, arms, links, lanes, roads.SetbacksAt(node, () => ClearCrossings(
+                roads, node, wide ? Setbacks(roads, node, arms, lanes) : NoSetbacks)));
+    }
+
+    // Moves stop lines back behind the crossings (decision 0049), where every road of the junction is long enough
+    // to take it and still keep its room to queue on. Where one isn't, none move: in a tight cluster of junctions a
+    // longer box jams it, and moving some lines and not others does too.
+    private static Dictionary<JunctionArm, double> ClearCrossings(
+        RoadNetwork roads, NodeId node, Dictionary<JunctionArm, double> setbacks)
+    {
+        if (!Crossings.HasFootway(roads, node))
+        {
+            return setbacks;
+        }
+
+        var result = new Dictionary<JunctionArm, double>(setbacks);
+        foreach ((JunctionArm arm, double at) in Crossings.AtJunction(roads, node))
+        {
+            double needed = at + Crossings.StopBefore;
+            if (needed > MostSetback(roads, arm))
+            {
+                return setbacks;
+            }
+
+            result[arm] = Math.Max(result.GetValueOrDefault(arm), needed);
+        }
+
+        return result;
+    }
+
+    // Never past the middle of a road, which the junction at its other end may need. And on a road to another
+    // junction, only as far as still leaves it room to queue on: with less, grids of short blocks jam.
+    private static double MostSetback(RoadNetwork roads, JunctionArm arm)
+    {
+        RoadSegment segment = roads.GetSegment(arm.Segment);
+        double length = roads.LengthOf(arm.Segment);
+        double most = length * MaxSetbackShare;
+        return roads.RoadsAt(arm.AtStart ? segment.End : segment.Start).Count >= MinArms
+            ? Math.Min(most, Math.Max(0, length - QueueRoom))
+            : most;
     }
 
     /// <summary>
@@ -391,19 +430,9 @@ public sealed class Junction
             result[theirs.Arm] = Math.Max(result[theirs.Arm], Math.Min(Meet(b, a), limit) + rounding);
         }
 
-        // Never past the middle of a road, which the junction at its other end may need. And on a road to another
-        // junction, only as far as still leaves it room to queue on: with less, grids of short blocks jam.
         foreach ((JunctionArm arm, _, _, _) in round)
         {
-            RoadSegment segment = roads.GetSegment(arm.Segment);
-            double length = roads.LengthOf(arm.Segment);
-            double most = Math.Min(limitOfAll, length * MaxSetbackShare);
-            if (roads.RoadsAt(arm.AtStart ? segment.End : segment.Start).Count >= MinArms)
-            {
-                most = Math.Min(most, Math.Max(0, length - QueueRoom));
-            }
-
-            result[arm] = Math.Min(result[arm], most);
+            result[arm] = Math.Min(result[arm], Math.Min(limitOfAll, MostSetback(roads, arm)));
         }
 
         return result;
@@ -741,6 +770,44 @@ public sealed class Junction
         }
 
         return arrows;
+    }
+
+    /// <summary>
+    /// Whether people may start to cross an arm under its signals, at a time: during the stage for going straight on
+    /// of a phase other than the arm's own (decision 0049). <see langword="null"/> where the signals give people no
+    /// light, with only one phase or on a short link that is never red, so that it is crossed as a zebra is.
+    /// </summary>
+    /// <param name="arm">The arm crossed.</param>
+    /// <param name="signal">The junction's signals.</param>
+    /// <param name="seconds">The time.</param>
+    /// <param name="into">How long the walk light has shown.</param>
+    /// <param name="left">How long it has left to show.</param>
+    public bool? IsWalk(JunctionArm arm, TrafficSignal signal, double seconds, out double into, out double left)
+    {
+        ArgumentNullException.ThrowIfNull(signal);
+
+        into = left = 0;
+        int i = IndexOf(arm);
+        if (i < 0 || PhaseCount < 2 || _links.Contains(arm))
+        {
+            return null;
+        }
+
+        double cycle = CycleSeconds(signal);
+        double now = (seconds - signal.OffsetSeconds) % cycle;
+        now = now < 0 ? now + cycle : now;
+        for (int phase = 0; phase < PhaseCount; phase++)
+        {
+            double from = StageStart(phase, left: false, signal);
+            if (phase != _phase[i] && now >= from && now < from + signal.GreenSeconds)
+            {
+                into = now - from;
+                left = from + signal.GreenSeconds - now;
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>How long ago the arm's phase last began, or -1 for an arm that isn't here or isn't in it now.</summary>

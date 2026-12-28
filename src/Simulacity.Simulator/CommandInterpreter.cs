@@ -42,7 +42,7 @@ public sealed partial class CommandInterpreter(
     /// <summary>Every command, leaving out the aliases <c>?</c> and <c>exit</c>. Only these are run, and each is in <see cref="HelpText"/>.</summary>
     public static IReadOnlyList<string> CommandNames { get; } =
     [
-        "step", "run", "status", "new", "load", "node", "road", "footpath", "pavements", "limit", "lanes", "turnlanes", "signals", "greenwave", "remove", "roads", "building", "remove-building",
+        "step", "run", "status", "new", "load", "node", "road", "footpath", "pavements", "crossing", "limit", "lanes", "turnlanes", "signals", "greenwave", "remove", "roads", "building", "remove-building",
         "buildings", "agent", "remove-agent", "agents", "send", "commuters", "land", "height", "hill", "help", "quit",
     ];
 
@@ -76,6 +76,9 @@ public sealed partial class CommandInterpreter(
           pavements <segment> <none|left|right|both>
                                        set which sides of a road have a pavement, seen from its
                                        start node
+          crossing <node>|<x,y> [zebra|signals|off]
+                                       mark a crossing where vehicles stop for people, with signals
+                                       a push-button light. A point on a road splits it there
           limit <segment> <km/h|none>  set, or with none clear, a road segment's speed limit for vehicles
           lanes <segment> <n> [<back>]
                                        set a road segment's lanes: n from its start to its end
@@ -247,6 +250,7 @@ public sealed partial class CommandInterpreter(
             "road" => AddRoad(arguments),
             "footpath" => AddRoad(arguments, RoadKind.Footpath),
             "pavements" => SetPavements(arguments),
+            "crossing" => SetCrossing(arguments),
             "limit" => SetLimit(arguments),
             "lanes" => SetLanes(arguments),
             "turnlanes" => SetTurnLanes(arguments),
@@ -1151,7 +1155,8 @@ public sealed partial class CommandInterpreter(
         foreach (RoadNode node in roads.Nodes.OrderBy(node => node.Id.Value))
         {
             string signals = roads.SignalAt(node.Id) is { } signal ? DescribeSignal(node.Id, signal) : string.Empty;
-            text.AppendLine().Append(CultureInfo.InvariantCulture, $"  {node.Id} at {FormatPoint(node.Position)}{signals}");
+            string crossing = roads.CrossingAt(node.Id) is { } marked ? $", {Describe(marked.Kind)}" : string.Empty;
+            text.AppendLine().Append(CultureInfo.InvariantCulture, $"  {node.Id} at {FormatPoint(node.Position)}{signals}{crossing}");
         }
 
         text.AppendLine().Append(CultureInfo.InvariantCulture, $"Roads ({roads.Segments.Count}):");

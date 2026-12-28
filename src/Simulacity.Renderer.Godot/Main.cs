@@ -32,6 +32,7 @@ public partial class Main : Node3D
         AddLayer(new SceneryLayer { Name = "Scenery" });
         AddLayer(new RoadLayer { Name = "Roads" });
         AddLayer(new JunctionLayer { Name = "Junctions" });
+        AddLayer(new CrossingLayer { Name = "Crossings" });
         AddLayer(new BuildingLayer { Name = "Buildings" });
         AddLayer(new AgentLayer { Name = "Agents" });
         AddLayer(new HudLayer { Name = "Hud" });

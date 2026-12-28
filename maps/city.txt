@@ -83,7 +83,7 @@ turnlanes 940,450 940,400 lt,r
 # gives them all the green and left times of the first. The left-turn stage is only given to a side with a vehicle
 # waiting to turn; otherwise the time goes to traffic going straight on (decision 0042).
 signals 220,400 20 left=15
-greenwave 220,400 360,400 500,400 800,400 940,400 1080,400 50
+greenwave 220,400 360,400 500,400 800,400 940,400 1080,400 45
 # The other streets cross on their own lights.
 signals 360,260 15
 signals 360,540 15

@@ -132,6 +132,11 @@ public sealed partial class AgentTechnique
         agent.WalkStep = 0;
         agent.DistanceOnWalk = 0;
         agent.IsPlacedOnWalk = true;
+
+        // One that carries on from part way over a crossing is on it already.
+        WalkStep first = route.Steps[0];
+        agent.IsOnCrossing = first.Edge.Kind == WalkEdgeKind.Crossing
+            && first.From > 1e-6 && first.From < first.Edge.Length - 1e-6;
         PlaceOnWalk(agent);
     }
 
@@ -146,7 +151,7 @@ public sealed partial class AgentTechnique
         }
     }
 
-    private void StepWalker(RoadNetwork roads, Agent agent, double deltaSeconds)
+    private void StepWalker(RoadNetwork roads, Agent agent, Unstoppable vehicles, double deltaSeconds)
     {
         // The roads have changed, so where it can walk may have: find the way again from where it is.
         if (agent.WalkVersion != roads.Version)
@@ -166,6 +171,21 @@ public sealed partial class AgentTechnique
         IReadOnlyList<WalkStep> steps = agent.Walk!.Steps;
         while (true)
         {
+            WalkStep on = steps[agent.WalkStep];
+            if (on.Edge.Kind == WalkEdgeKind.Crossing && !agent.IsOnCrossing && distance > 0)
+            {
+                if (!MayCross(roads, agent, on, vehicles))
+                {
+                    agent.IsAtKerb = true;
+                    agent.KerbSeconds += deltaSeconds;
+                    PlaceOnWalk(agent);
+                    break;
+                }
+
+                agent.IsOnCrossing = true;
+                agent.KerbSeconds = 0;
+            }
+
             double remaining = Math.Max(0, steps[agent.WalkStep].Length - agent.DistanceOnWalk);
             if (distance < remaining)
             {
@@ -187,6 +207,7 @@ public sealed partial class AgentTechnique
 
             agent.WalkStep++;
             agent.DistanceOnWalk = 0;
+            agent.IsOnCrossing = false;
         }
 
         agent.CurrentSpeed = deltaSeconds > 0 ? moved / deltaSeconds : 0;
