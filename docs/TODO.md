@@ -39,8 +39,8 @@
 - [ ] Tune building capacities once there is an economy (0018)
 - [x] Use the spatial index (0016) for the building-vs-road checks (0018)
 - [ ] Walking and public transport, in stages ([plan](research/public-transport.md), 0049-0051):
-  - [ ] 1a: footpaths and pavements
-  - [ ] 1b: people walk on pavements, drawn beside the road
+  - [x] 1a: footpaths and pavements
+  - [x] 1b: people walk on pavements, drawn beside the road
   - [ ] 1c: crossings where vehicles give way
   - [ ] 1d: commuters walk short trips
   - [ ] 2a: vehicles of different lengths
