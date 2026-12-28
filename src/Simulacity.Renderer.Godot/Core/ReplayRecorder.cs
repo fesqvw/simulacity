@@ -12,12 +12,15 @@ namespace Simulacity.Renderer.GodotView;
 /// </summary>
 public partial class ReplayRecorder : Node
 {
+    // Frames to have drawn before quitting; see Finish.
+    private const int FramesBeforeQuit = 30;
+
     private readonly SnapshotFeed _feed;
     private readonly AgentLayer _agents;
     private readonly Arguments _arguments;
     private readonly List<(double At, SimulationSnapshot Snapshot)> _snapshots;
     private readonly StreamWriter _log;
-    private int _frame, _next, _pictures;
+    private int _frame, _next, _pictures, _drawn;
     private double _time;
     private bool _drawing;
 
@@ -54,9 +57,8 @@ public partial class ReplayRecorder : Node
         if (_time > Math.Min(end, _arguments.To ?? end))
         {
             _log.Dispose();
-            GD.Print($"Recorded {_frame} frames, {_pictures} pictures, in {_arguments.Record}");
             SetProcess(false);
-            GetTree().Quit();
+            Finish();
             return;
         }
 
@@ -68,6 +70,7 @@ public partial class ReplayRecorder : Node
         }
 
         _drawing = _time >= _arguments.From && _arguments.Pictures;
+        _drawn += _drawing ? 1 : 0;
         RenderingServer.RenderLoopEnabled = _drawing;
         _frame++;
     }
@@ -103,5 +106,24 @@ public partial class ReplayRecorder : Node
             GetViewport().GetTexture().GetImage().SavePng(path);
             _pictures++;
         }
+    }
+
+    // Godot's Vulkan renderer can hang on quitting while it is still compiling in the background after
+    // starting, which a replay with few or no pictures is quick enough to do. Drawing some frames first lets
+    // that finish, and takes longer on a slower machine, as the compiling does.
+    private async void Finish()
+    {
+        if (_drawn < FramesBeforeQuit)
+        {
+            RenderingServer.RenderLoopEnabled = true;
+            for (; _drawn < FramesBeforeQuit; _drawn++)
+            {
+                await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            }
+        }
+
+        // scripts/godot-record.sh takes this line to mean that only quitting is left.
+        GD.Print($"Recorded {_frame} frames, {_pictures} pictures, in {_arguments.Record}");
+        GetTree().Quit();
     }
 }

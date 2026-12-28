@@ -14,13 +14,6 @@ public static class TunnelStructures
     private const double Parapet = 0.55;
     private const double Coping = 0.4;
 
-    /// <summary>How high above the floor at the portal the ground over the drawn tunnel is kept.</summary>
-    public static double RoofOf(TunnelCut cut)
-    {
-        ArgumentNullException.ThrowIfNull(cut);
-        return cut.Samples[cut.PortalIndex].Z + cut.Crown + 0.5;
-    }
-
     public static void Add(MeshData mesh, MapFrame frame, TerrainSurface surface, TunnelCut cut)
     {
         ArgumentNullException.ThrowIfNull(mesh);
@@ -75,7 +68,6 @@ public static class TunnelStructures
         MeshData mesh, MapFrame frame, TerrainSurface surface, TunnelCut cut, Position[] edge,
         (double X, double Y)[] left, int side)
     {
-        double roof = RoofOf(cut);
         for (int i = 1; i < edge.Length; i++)
         {
             bool covered = i > cut.PortalIndex;
@@ -85,11 +77,12 @@ public static class TunnelStructures
             if (covered)
             {
                 // What shows of the raised ground's side, where the hill doesn't hide it.
-                if (groundP < roof || groundQ < roof)
+                double roofP = cut.RoofAt(i - 1), roofQ = cut.RoofAt(i);
+                if (groundP < roofP || groundQ < roofQ)
                 {
                     Quad(
-                        mesh, frame, p with { Z = Math.Min(groundP, roof) }, q with { Z = Math.Min(groundQ, roof) },
-                        q with { Z = roof }, p with { Z = roof }, -inward, RoadColours.Concrete);
+                        mesh, frame, p with { Z = Math.Min(groundP, roofP) }, q with { Z = Math.Min(groundQ, roofQ) },
+                        q with { Z = roofQ }, p with { Z = roofP }, -inward, RoadColours.Concrete);
                 }
 
                 continue;
@@ -145,7 +138,7 @@ public static class TunnelStructures
         double highest = Enumerable.Range(0, 5)
             .Select(k => Place(0, outerRight + ((outerLeft - outerRight) * k / 4), 0))
             .Max(p => surface.GroundAt(p.X, p.Y));
-        double top = Math.Max(highest + 0.4, RoofOf(cut) + 0.5) - at.Z;
+        double top = Math.Max(highest + 0.4, cut.RoofAt(cut.PortalIndex) + 0.3) - at.Z;
 
         var back = new Vector3((float)-on.X, (float)-on.Y, 0);
         var up = new Vector3(0, 0, 1);
@@ -235,7 +228,7 @@ public static class TunnelStructures
             }
 
             // The end of the raised ground over the tube, where it shows.
-            double roof = RoofOf(cut);
+            double roof = cut.RoofAt(cut.Samples.Count - 1);
             Position last = cut.Samples[^1];
             Position a = Aside(last, left, cut.Left), b = Aside(last, left, -cut.Right);
             double groundA = surface.GroundAt(a.X, a.Y), groundB = surface.GroundAt(b.X, b.Y);

@@ -4,8 +4,9 @@ namespace Simulacity.Renderer.Geometry;
 
 /// <summary>
 /// The open cutting that leads a road down to a tunnel portal, and the first metres of the tunnel behind it.
-/// This is only how it is drawn: the simulation's tunnel begins where the road is a little under the ground,
-/// too shallow for a portal, so the ground is taken away from there to where one fits (decision 0012).
+/// The portal stands where the simulation's tunnel begins (decision 0012). That is only a little under the
+/// ground, too shallow for an arch, so the portal stands proud and the tunnel behind it is covered over until
+/// the road is deep enough for the ground to hide it.
 /// </summary>
 /// <param name="Segment">The road.</param>
 /// <param name="Samples">
@@ -26,9 +27,18 @@ public sealed record TunnelCut(
     /// <summary>The space between the edge of the road's kerb and the wall of the cutting.</summary>
     public const double Margin = 0.35;
 
+    /// <summary>The thickness of the cover over the arch.</summary>
+    public const double Cover = 0.5;
+
     private const double Slack = 0.02;
 
     private readonly PlanRect _bounds = Bounds(Samples, Math.Max(Left, Right) + 1);
+
+    /// <summary>
+    /// The height of the top of the cover at a sample behind the portal. Where the ground is lower than this,
+    /// it is drawn raised to it.
+    /// </summary>
+    public double RoofAt(int sample) => Samples[sample].Z + Crown + Cover;
 
     /// <summary>The floor under a point, or null if the point is outside what is cut.</summary>
     public double? FloorAt(double x, double y)
@@ -89,11 +99,11 @@ public sealed record TunnelCut(
 public static class TunnelCuts
 {
     private const double Step = 1.25;
-    private const double WantedDepth = 5.2;
-    private const double MostCrown = 4.6;
-    private const double LeastCrown = 3.0;
+    private const double Crown = 3.2;
     private const double MaxApproach = 90;
     private const double TubeLength = 10;
+    private const double LeastTube = 2;
+    private const double NodeReach = 20;
     private const double OpenEnd = 3;
 
     // Next to a junction the floor drops no faster than this, so the junction's surface meets it.
@@ -194,10 +204,24 @@ public static class TunnelCuts
             return top - depth;
         }
 
+        // The roads that meet this one at a node are not over the tunnel there.
+        bool Meets(RoadSegmentSnapshot other, double s) =>
+            (s < NodeReach && (other.Start == road.Segment.Start || other.End == road.Segment.Start))
+            || (path.Length - s < NodeReach && (other.Start == road.Segment.End || other.End == road.Segment.End));
+
         double Depth(double s)
         {
             Position p = path.At(s).Position;
             return ground.GroundAt(p.X, p.Y) - p.Z;
+        }
+
+        // The lower side of a slope is the last to cover the tunnel.
+        double LowestAcross(double s)
+        {
+            PathSample sample = path.At(s);
+            double nx = -Math.Sin(sample.Heading) * way, ny = Math.Cos(sample.Heading) * way;
+            return ((double[])[-halfRight, 0, halfLeft])
+                .Min(aside => ground.GroundAt(sample.Position.X + (nx * aside), sample.Position.Y + (ny * aside)));
         }
 
         bool Blocked(double s)
@@ -219,7 +243,7 @@ public static class TunnelCuts
             }
 
             double reach = Math.Max(halfLeft, halfRight) + 1;
-            return layout.Segments.Where(other => other.Id != id).Any(other => other.Stretches
+            return layout.Segments.Where(other => other.Id != id && !Meets(other, s)).Any(other => other.Stretches
                 .Where(t => t.Level != RoadLevelKind.Tunnel)
                 .Any(t => t.Points.Zip(t.Points.Skip(1)).Any(pair =>
                 {
@@ -231,8 +255,9 @@ public static class TunnelCuts
                 })));
         }
 
-        // How far the tunnel runs from here; a portal at each end takes half each.
-        double run = 0;
+        // How far the tunnel can be covered from here: up to the node it runs into, or half of the way to
+        // where it comes up again, which has a portal of its own.
+        double limit = 0;
         double start = 0;
         foreach (RoadStretchSnapshot stretch in road.Segment.Stretches)
         {
@@ -240,29 +265,41 @@ public static class TunnelCuts
             double probe = mouth + (way * 0.5);
             if (stretch.Level == RoadLevelKind.Tunnel && probe >= start && probe <= start + length)
             {
-                run = way > 0 ? start + length - mouth : mouth - start;
+                double other = way > 0 ? start + length : start;
+                bool intoNode = way > 0 ? other >= path.Length - 0.1 : other <= 0.1;
+                limit = Math.Min(Math.Abs(other - mouth) / (intoNode ? 1 : 2), MaxApproach);
             }
 
             start += length;
         }
 
-        double limit = Math.Clamp((run / 2) - 1, 0, MaxApproach);
-
-        // In from the mouth to where a portal fits, or else to the deepest place that can be reached.
-        double portalAt = mouth, deepest = Depth(mouth);
-        bool blocked = false;
-        for (double d = Step; d <= limit && deepest < WantedDepth; d += Step)
+        // The portal stands where the simulation's tunnel begins, but never on a junction.
+        if (arms.Contains(true))
         {
-            double s = mouth + (way * d);
-            if (Depth(s) > 0.3 && Blocked(s))
+            mouth = Math.Max(mouth, layout.Setback(id, true) + 0.5);
+        }
+
+        if (arms.Contains(false))
+        {
+            mouth = Math.Min(mouth, path.Length - layout.Setback(id, false) - 0.5);
+        }
+
+        // In from the portal to where the ground is high enough to hide the tunnel by itself, stopping short of
+        // anything on the ground that the cover would run into.
+        double covered = 0;
+        for (double d = Step; covered < limit; d += Step)
+        {
+            double next = Math.Min(d, limit);
+            double s = mouth + (way * next);
+            if (Blocked(s))
             {
-                blocked = true;
                 break;
             }
 
-            if (Depth(s) > deepest + 0.02)
+            covered = next;
+            if (covered >= TubeLength && LowestAcross(s) - Floor(s) >= Crown + TunnelCut.Cover)
             {
-                (portalAt, deepest) = (s, Depth(s));
+                break;
             }
         }
 
@@ -283,20 +320,17 @@ public static class TunnelCuts
         double out_ = Math.Clamp(first - (way * OpenEnd), 0, path.Length);
         first = Blocked(out_) ? first : out_;
 
-        double depth = portalAt == mouth ? Depth(mouth) : deepest;
-        double crown = Math.Clamp(depth - 0.6, LeastCrown, MostCrown);
-        double tube = blocked && deepest < WantedDepth ? 2 : TubeLength;
-        double last = Math.Clamp(portalAt + (way * tube), 0, path.Length);
+        double last = Math.Clamp(mouth + (way * Math.Max(covered, LeastTube)), 0, path.Length);
 
         var samples = new List<Position>();
         int portalIndex = 0;
-        Add(first, portalAt, false);
+        Add(first, mouth, false);
         portalIndex = samples.Count - 1;
-        Add(portalAt, last, true);
+        Add(mouth, last, true);
         return samples.Count < 2
             ? null
             : new TunnelCut(
-                id, samples, portalIndex, Math.Min(first, last), Math.Max(first, last), halfLeft, halfRight, crown, portal);
+                id, samples, portalIndex, Math.Min(first, last), Math.Max(first, last), halfLeft, halfRight, Crown, portal);
 
         void Add(double from, double to, bool skipFirst)
         {
