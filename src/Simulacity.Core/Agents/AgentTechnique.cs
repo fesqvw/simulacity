@@ -246,7 +246,7 @@ public sealed partial class AgentTechnique : ISimulationTechnique
 
             if (agent.Kind == AgentKind.Vehicle)
             {
-                ReplanForSpeedLimits(roads, agent);
+                ReplanForSpeedLimits(roads, agent, deltaSeconds);
                 vehicles.Add(agent);
             }
             else
@@ -263,32 +263,50 @@ public sealed partial class AgentTechnique : ISimulationTechnique
 
     /// <summary>
     /// A vehicle whose route was planned under other speed limits finishes its current segment and
-    /// takes the route that is now quickest from there (decision 0028).
+    /// takes the route that is now quickest from there (decision 0028). One that would turn back at that end,
+    /// too close and fast to do so safely, keeps its route and chooses again later (decision 0047).
     /// </summary>
-    private static void ReplanForSpeedLimits(RoadNetwork roads, Agent agent)
+    private void ReplanForSpeedLimits(RoadNetwork roads, Agent agent, double deltaSeconds)
     {
         if (agent.PlannedSpeedLimits == roads.SpeedLimitVersion || agent.Holds.Count > 0) // Not while in a junction.
         {
             return;
         }
 
-        agent.PlannedSpeedLimits = roads.SpeedLimitVersion;
         RouteStep now = agent.Route!.Steps[agent.StepIndex];
         if (agent.RouteCutShort)
         {
+            agent.PlannedSpeedLimits = roads.SpeedLimitVersion;
             return;
         }
 
         // Not on the road yet, it has nothing to finish (decision 0044).
         if (HasNotSetOff(agent))
         {
+            agent.PlannedSpeedLimits = roads.SpeedLimitVersion;
             ChooseAgain(roads, agent);
+            return;
         }
-        else if (!agent.EndsShort(agent.StepIndex) && Onward(roads, agent, now) is { } onward)
+
+        if (!agent.EndsShort(agent.StepIndex) && Onward(roads, agent, now) is { } onward)
         {
+            // Turning back, it could find one standing just round the turn and too near to stop behind.
+            double room = Math.Max(0, now.Length - agent.DistanceOnStep - Options.MinimumSpacing);
+            if (TurnsBack(roads, now, onward)
+                && Driving.BrakingDistance(agent.Velocity, Options.Deceleration, deltaSeconds) > room + Epsilon)
+            {
+                return;
+            }
+
             FollowFrom(roads, agent, now, onward);
         }
+
+        agent.PlannedSpeedLimits = roads.SpeedLimitVersion;
     }
+
+    // Whether going that way means turning back at the end of the current step, where there is no junction.
+    private static bool TurnsBack(RoadNetwork roads, RouteStep now, Route onward) =>
+        onward.Steps.Count > 0 && onward.Steps[0].Segment == now.Segment && Junction.At(roads, now.To) is null;
 
     /// <summary>
     /// Vehicles that have stood still for long look for a way round the segment ahead, and if that
@@ -366,7 +384,7 @@ public sealed partial class AgentTechnique : ISimulationTechnique
     // other way into the node that it could not stop (decision 0046).
     private bool TurnsBackInFront(RoadNetwork roads, Agent agent, RouteStep now, Route onward, List<Agent> vehicles)
     {
-        if (onward.Steps.Count == 0 || onward.Steps[0].Segment != now.Segment || Junction.At(roads, now.To) is not null)
+        if (!TurnsBack(roads, now, onward))
         {
             return false;
         }
