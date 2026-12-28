@@ -99,7 +99,7 @@ public sealed partial class CommandInterpreter
             Point3 at = stop.At.PositionIn(World.Roads);
             text.AppendLine().Append(
                 CultureInfo.InvariantCulture,
-                $"  {stop.Name} (bus): road {stop.At.Segment}, {Format(stop.At.Offset)} m along, at {FormatPoint(at)}, heading {Compass(stop)}");
+                $"  {stop.Name} (bus): road {stop.At.Segment}, {Format(stop.At.Offset)} m along, at {FormatPoint(at)}, heading {Compass(stop)}; {Simulation.Transit?.WaitingAt(stop.Id) ?? 0} waiting");
         }
 
         return text.ToString();
@@ -213,7 +213,7 @@ public sealed partial class CommandInterpreter
             int out_ = Simulation.Transit?.Vehicles.Count(agent => agent.Line == line.Id) ?? 0;
             text.AppendLine().Append(
                 CultureInfo.InvariantCulture,
-                $"  {line.Name} (bus): {DescribeLine(line)}; {out_} {(out_ == 1 ? "bus" : "buses")} out, {Simulation.Transit?.DeparturesOf(line.Id) ?? 0} sent");
+                $"  {line.Name} (bus): {DescribeLine(line)}; {out_} {(out_ == 1 ? "bus" : "buses")} out, {Simulation.Transit?.DeparturesOf(line.Id) ?? 0} sent; {Simulation.Transit?.WaitingFor(line.Id) ?? 0} waiting, {Simulation.Transit?.CarriedOn(line.Id) ?? 0} carried, {Simulation.Transit?.LeftBehindOn(line.Id) ?? 0} left behind");
         }
 
         return text.ToString();

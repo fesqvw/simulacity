@@ -26,7 +26,10 @@ public static class InfoLine
         string transit = snapshot.Transit is { Stops.Count: 0, Lines.Count: 0 }
             ? string.Empty
             : string.Create(
-                CultureInfo.InvariantCulture, $"Bus lines: {snapshot.Transit.Lines.Count}   Stops: {snapshot.Transit.Stops.Count}   ");
+                CultureInfo.InvariantCulture,
+                $"Waiting: {snapshot.Transit.Stops.Sum(stop => stop.Waiting)}   "
+                + $"Riding: {snapshot.Agents.Where(agent => agent.Kind == AgentSnapshotKind.Bus).Sum(agent => agent.Load)}   "
+                + $"Bus lines: {snapshot.Transit.Lines.Count}   Stops: {snapshot.Transit.Stops.Count}   ");
 
         // What changes comes first, because a narrow window cuts the end of the line off (decision 0029).
         return string.Create(

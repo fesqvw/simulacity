@@ -297,12 +297,14 @@ send a17 940,400
 commuters on
 
 # --- Buses (decision 0050)
-# Two bus lines cross the river: line 1 over the Mill bridge and line 2 by the High bridge. 'lines' lists them.
+# Two bus lines cross the river: line 1 over the Mill bridge and line 2 by the High bridge. 'lines' lists them, with
+# how many wait and how many they have carried. Some residents have no car, and take the bus where that is better
+# than walking: 'commuters' says how many.
 stop Gardens 160,257 both
 stop Mill 430,133 both
 stop East 870,133 both
 stop Market 1010,263 both
 stop Chapel 290,537 both
 stop Works 1010,397 both
-line bus 1 Gardens Mill East Market return every=300
-line bus 2 Chapel Works return every=300
+line bus 1 Gardens Mill East Market return every=200
+line bus 2 Chapel Works return every=200

@@ -23,7 +23,7 @@ public static class TransitKey
     {
         ArgumentNullException.ThrowIfNull(transit);
 
-        var text = new StringBuilder($"{MapView.Stop} bus stop   {MapView.Bus} bus   ");
+        var text = new StringBuilder($"{MapView.Stop} bus stop (digit: people waiting)   {MapView.Bus} bus   ");
         var coloured = new StringBuilder(text.ToString());
         text.Append(showRoutes ? "Routes:" : "Lines (T draws their routes):");
         coloured.Append(showRoutes ? "Routes:" : "Lines (T draws their routes):");
@@ -32,7 +32,8 @@ public static class TransitKey
         {
             LineSnapshot line = transit.Lines[i];
             string stops = string.Join("-", line.Stops[0].Select(id => names.GetValueOrDefault(id, "?")));
-            string rest = $" line {line.Name}: {stops}{(line.Suspended is null ? string.Empty : " (suspended)")}";
+            string rest = $" line {line.Name}: {stops}{(line.Suspended is null ? string.Empty : " (suspended)")}"
+                + $" ({line.Waiting} waiting, {line.Carried} carried, {line.LeftBehind} left behind)";
             (int background, int foreground) = Of(line.Colour);
             text.Append("  ").Append(RouteSymbol(i)).Append(rest);
             coloured.Append("  ").Append($"\u001b[48;5;{background};38;5;{foreground}m{RouteSymbol(i)}\u001b[0m").Append(rest);

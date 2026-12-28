@@ -57,12 +57,19 @@ public static class HudText
         int travelling = snapshot.Agents.Count(agent => agent.State == AgentSnapshotState.Travelling);
         int heldUp = snapshot.Agents.Count(agent => agent.IsBlocked);
         int stopped = snapshot.Agents.Count(agent => agent.IsBlocked && agent.CurrentSpeed < StoppedSpeed);
+        string[] transit = snapshot.Transit.Lines.Count == 0 ? [] :
+        [
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"Waiting for buses: {snapshot.Transit.Stops.Sum(stop => stop.Waiting)}   Riding: {snapshot.Agents.Where(agent => agent.Kind == AgentSnapshotKind.Bus).Sum(agent => agent.Load)}"),
+        ];
         return
         [
             string.Create(CultureInfo.InvariantCulture, $"Agents: {snapshot.Agents.Count} ({travelling} travelling)"),
             string.Create(CultureInfo.InvariantCulture, $"Vehicles: {vehicles}   People: {snapshot.Agents.Count - vehicles - buses}{(buses > 0 ? $"   Buses: {buses}" : string.Empty)}"),
             string.Create(CultureInfo.InvariantCulture, $"Held up: {heldUp} ({stopped} stopped)"),
             string.Create(CultureInfo.InvariantCulture, $"Buildings: {snapshot.Buildings.Count}"),
+            .. transit,
         ];
     }
 

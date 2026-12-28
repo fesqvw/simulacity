@@ -81,7 +81,7 @@ public sealed class Simulation
     public CommuterSystem EnableCommuters(CommuterOptions? options = null)
     {
         AgentTechnique agents = AgentTechniqueOrThrow();
-        var system = new CommuterSystem(World, agents, options);
+        var system = new CommuterSystem(World, agents, options, Transit);
         DisableCommuters();
         Commuters = system;
         return system;

@@ -36,6 +36,13 @@ public static class WalkRouter
         return Find(roads, network, At(network, from), Ends(to), null, to, destination: null);
     }
 
+    /// <summary>What an edge counts as on top of its length, in metres: something for a crossing.</summary>
+    internal static double Penalty(RoadNetwork roads, WalkEdge edge) =>
+        edge.Crossing is not { } node ? 0
+        : roads.SignalAt(node) is { } signal && Junction.At(roads, node) is { } junction
+            ? junction.CycleSeconds(signal) / 4 * Agents.Agent.DefaultPersonSpeed
+            : CrossingPenalty;
+
     // The walk nodes by which a search starts or ends, what getting between each and the place costs, and the step that does it.
     private static List<(int Node, double Cost, WalkStep? Step)> Ends(WalkPosition at) =>
     [
@@ -112,7 +119,7 @@ public static class WalkRouter
                     continue;
                 }
 
-                double candidate = distance[current] + edge.Length + Penalty(edge);
+                double candidate = distance[current] + edge.Length + Known(edge);
                 if (!distance.TryGetValue(next, out double known) || candidate < known - 1e-9
                     || (candidate < known + 1e-9 && arrival.TryGetValue(next, out var held)
                         && (current < held.Previous || (current == held.Previous && edge.Id < held.Edge.Id))))
@@ -170,7 +177,7 @@ public static class WalkRouter
         List<WalkStep> moving = [.. steps.Where(step => step.Length > 1e-6)];
         return new WalkRoute(moving.Count > 0 ? moving : [steps[^1]], destination);
 
-        double Penalty(WalkEdge edge)
+        double Known(WalkEdge edge)
         {
             if (edge.Crossing is not { } node)
             {
@@ -179,9 +186,7 @@ public static class WalkRouter
 
             if (!penalties.TryGetValue(node, out double penalty))
             {
-                penalties[node] = penalty = roads.SignalAt(node) is { } signal && Junction.At(roads, node) is { } junction
-                    ? junction.CycleSeconds(signal) / 4 * Agents.Agent.DefaultPersonSpeed
-                    : CrossingPenalty;
+                penalties[node] = penalty = Penalty(roads, edge);
             }
 
             return penalty;

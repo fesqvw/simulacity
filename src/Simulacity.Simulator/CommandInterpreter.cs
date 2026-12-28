@@ -519,6 +519,7 @@ public sealed partial class CommandInterpreter(
                 }
 
                 Simulation.DisableCommuters();
+                Simulation.Transit?.Tidy();
                 return Ok("Commuters are off.", changed: true);
             case "show":
                 return Ok(DescribeCommuters());
@@ -538,7 +539,7 @@ public sealed partial class CommandInterpreter(
         return $"Day {s.Day}, {Format(s.TimeOfDayHours)} h. Residents {s.Residents}: {s.Employed} employed, {s.Unemployed} unemployed " +
                $"({s.UnconnectedResidents} not on a road). Jobs {s.Jobs}, {s.Vacancies} vacant. " +
                $"{s.Commuters} commuter groups: {s.AtHome} at home, {s.AtWork} at work, {s.Travelling} travelling. " +
-               $"{s.Walk} walk and {s.Drive} drive.";
+               $"{s.Walk} walk, {s.Drive} drive and {s.Ride} take the bus.";
     }
 
     private Outcome AddRoad(string[] arguments, RoadKind kind = RoadKind.Road)
@@ -1305,6 +1306,7 @@ public sealed partial class CommandInterpreter(
         }
 
         ((AgentTechnique)Simulation.Technique).RemoveAgent(agent);
+        Simulation.Transit?.Tidy();
         return Ok($"Removed {KindName(agent)} agent {id}.", changed: true);
     }
 
@@ -1333,7 +1335,11 @@ public sealed partial class CommandInterpreter(
             return failure;
         }
 
-        if (!Simulation.SendAgent(agent, destination))
+        // People take a bus where that is quicker than walking.
+        bool sent = agent.Kind == AgentKind.Person && Simulation.Transit is { } transit
+            ? transit.Send(agent, destination, point: null)
+            : Simulation.SendAgent(agent, destination);
+        if (!sent)
         {
             return Fail(agent.Kind == AgentKind.Person
                 ? $"There is no way on foot for {id} to {destination}."
@@ -1343,7 +1349,9 @@ public sealed partial class CommandInterpreter(
         return Ok(
             agent.State == AgentState.Travelling
                 ? agent.Kind == AgentKind.Person
-                    ? $"Sent person {id} to node {destination}, {Format(agent.Walk!.TotalLength)} m on foot."
+                    ? Simulation.Transit?.Passengers.Contains(agent) == true
+                        ? $"Sent person {id} to node {destination} by bus."
+                        : $"Sent person {id} to node {destination}, {Format(agent.Walk!.TotalLength)} m on foot."
                     : $"Sent {KindName(agent)} {id} to node {destination}, {Format(agent.Route!.TotalLength)} m by road."
                 : $"Agent {id} is already at node {destination}.",
             changed: true);
@@ -1370,8 +1378,12 @@ public sealed partial class CommandInterpreter(
         return text.ToString();
     }
 
-    private static string DescribeActivity(Agent agent) => agent.State switch
+    private string DescribeActivity(Agent agent) => agent.State switch
     {
+        AgentState.Travelling when agent.RidingIn is { Line: { } on } bus =>
+            $"riding bus {bus.Id} of line {World.Transit.Find(on)?.Name} to node {agent.Destination}",
+        AgentState.Travelling when agent.WaitingAt is { } stop =>
+            $"waiting at {World.Transit.Find(stop)?.Name} for a bus to node {agent.Destination}",
         AgentState.Travelling =>
             $"travelling to node {agent.Destination}, {Format(agent.Progress)} of {Format(agent.Route?.TotalLength ?? agent.Walk!.TotalLength)} m, now at {FormatPoint(agent.Position)}",
         AgentState.Arrived when agent.Node is { } node => $"arrived at node {node}",

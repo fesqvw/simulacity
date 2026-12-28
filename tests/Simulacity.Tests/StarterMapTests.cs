@@ -130,11 +130,12 @@ public class StarterMapTests
     public async Task Every_agent_in_the_starting_map_gets_where_it_was_sent_given_time()
     {
         await LoadAsync();
-        NodeId[] destinations = [.. _interpreter.Simulation.Agents.Select(agent => agent.Destination!.Value)];
+        Agent[] agents = [.. _interpreter.Simulation.Agents];
+        NodeId[] destinations = [.. agents.Select(agent => agent.Destination!.Value)];
 
-        await _interpreter.ExecuteAsync("step 600");
+        // Those who take the bus wait for it. Commuters and buses keep coming and aren't looked at.
+        await _interpreter.ExecuteAsync("step 900");
 
-        Agent[] agents = [.. _interpreter.Simulation.Agents.Where(agent => agent.Line is null)]; // Buses keep coming.
         Assert.All(agents, agent => Assert.Equal(AgentState.Arrived, agent.State));
         Assert.Equal(destinations, agents.Select(agent => agent.Node!.Value));
     }
@@ -164,6 +165,25 @@ public class StarterMapTests
         Assert.All(["Homes", "Market", "Works", "Quay"], stop => Assert.Contains(("1", stop), ends));
         Assert.All(["West", "North", "Market"], stop => Assert.Contains(("2", stop), ends));
         Assert.DoesNotContain(buses, bus => bus.GaveUp);
+    }
+
+    [Fact]
+    public async Task People_in_the_starting_map_take_the_bus_and_get_there()
+    {
+        await LoadAsync();
+        Simulation simulation = _interpreter.Simulation;
+        Agent[] riders = [.. simulation.Transit!.Passengers];
+        var rode = new HashSet<Agent>();
+
+        for (int tick = 0; tick < 1500; tick++)
+        {
+            simulation.Step();
+            rode.UnionWith(riders.Where(rider => rider.RidingIn is not null));
+        }
+
+        Assert.Equal(2, riders.Length);
+        Assert.Equal(2, rode.Count);
+        Assert.All(riders, rider => Assert.Equal(AgentState.Arrived, rider.State));
     }
 
     [Fact]

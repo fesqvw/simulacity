@@ -105,7 +105,11 @@ public sealed record TransitSnapshot(IReadOnlyList<StopSnapshot> Stops, IReadOnl
 /// <param name="Name">Its name. A pair facing each other share one.</param>
 /// <param name="Position">Where it stands, beside the road.</param>
 /// <param name="Heading">The way the vehicles that stop there face, in radians anticlockwise from east.</param>
-public sealed record StopSnapshot(int Id, string Name, Position Position, double Heading);
+public sealed record StopSnapshot(int Id, string Name, Position Position, double Heading)
+{
+    /// <summary>How many people are waiting there. Only some of them are sent as agents.</summary>
+    public int Waiting { get; init; }
+}
 
 /// <summary>A bus line.</summary>
 /// <param name="Id">Its ID.</param>
@@ -118,6 +122,15 @@ public sealed record LineSnapshot(
 {
     /// <summary>Why no vehicles run on it, or null if they do.</summary>
     public string? Suspended { get; init; }
+
+    /// <summary>How many people are waiting for it.</summary>
+    public int Waiting { get; init; }
+
+    /// <summary>How many have boarded its vehicles.</summary>
+    public int Carried { get; init; }
+
+    /// <summary>How many times someone was left at a stop by a full vehicle.</summary>
+    public int LeftBehind { get; init; }
 }
 
 /// <summary>The city's calendar (decision 0029).</summary>

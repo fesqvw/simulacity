@@ -33,7 +33,8 @@ public class WalkingCommuterTests
     {
         var options = new CommuterOptions();
 
-        Assert.Equal((7200, 6.75, TravelModes.Foot | TravelModes.Car), (options.DayLengthSeconds, options.StartHour, options.Modes));
+        Assert.Equal((7200, 6.75, TravelModes.Foot | TravelModes.Car | TravelModes.Bus), (options.DayLengthSeconds, options.StartHour, options.Modes));
+        Assert.Equal(0.7, options.CarOwnership);
     }
 
     [Theory]

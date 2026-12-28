@@ -6,7 +6,7 @@ namespace Simulacity.Core.Transit;
 /// Runs the lines (decision 0050): sends vehicles off at intervals, holds them at stops and takes them away at the
 /// end. It owns the agents of its vehicles.
 /// </summary>
-public sealed class TransitSystem
+public sealed partial class TransitSystem
 {
     /// <summary>How long a vehicle waits at a stop, in seconds, with nobody getting on or off.</summary>
     public const double DwellSeconds = 5;
@@ -63,13 +63,17 @@ public sealed class TransitSystem
                 Remove(i);
             }
         }
+
+        Prune();
     }
 
     /// <summary>Advances the lines to a time, the last step having taken <paramref name="deltaSeconds"/>.</summary>
     internal void Update(double time, double deltaSeconds)
     {
         Tidy();
+        StepPassengers(time, deltaSeconds);
         Serve(time, deltaSeconds);
+        PlaceRiders();
         foreach (Line line in _world.Transit.Lines)
         {
             Dispatch(line, time);
@@ -86,6 +90,7 @@ public sealed class TransitSystem
             IReadOnlyList<StopId> pattern = line.Patterns[run.Pattern];
             if (agent.IsAtStop)
             {
+                Board(run, line, time);
                 run.Dwell -= deltaSeconds;
                 if (run.Dwell > 1e-9)
                 {
@@ -112,6 +117,7 @@ public sealed class TransitSystem
                     continue;
                 }
 
+                LeaveBehind(run, line, pattern[run.Stop]);
                 agent.IsAtStop = false;
                 run.Stop++;
                 _left[key] = time;
@@ -123,7 +129,11 @@ public sealed class TransitSystem
                     && Math.Abs(point.Offset - at.At.Offset) < AtStop)
                 {
                     agent.IsAtStop = true;
+                    run.LastStop = at.Id;
                     run.Dwell = DwellSeconds;
+                    run.Boarding = 0;
+                    Alight(run, at, time);
+                    Board(run, line, time);
                 }
                 else
                 {
@@ -159,15 +169,18 @@ public sealed class TransitSystem
 
             Stop first = _world.Transit.Find(line.Patterns[pattern][0])!;
             Agent agent = _technique.AddBus(_world, first.At, first.Forward, line);
-            _runs.Add(new Run(agent, line.Id, pattern) { Dwell = DwellSeconds });
+            _runs.Add(new Run(agent, line.Id, pattern) { Dwell = DwellSeconds, LastStop = first.Id });
             _departures[line.Id] = _departures.GetValueOrDefault(line.Id) + 1;
         }
     }
 
+    // Takes a vehicle away, first putting down whoever is aboard at the last stop it called at.
     private void Remove(int index)
     {
-        _technique.RemoveAgent(_runs[index].Agent);
+        Run run = _runs[index];
         _runs.RemoveAt(index);
+        PutDownAll(run);
+        _technique.RemoveAgent(run.Agent);
     }
 
     private sealed class Run(Agent agent, LineId line, int pattern)
@@ -182,5 +195,11 @@ public sealed class TransitSystem
         public int Stop { get; set; }
 
         public double Dwell { get; set; }
+
+        /// <summary>The last stop it called at.</summary>
+        public StopId LastStop { get; set; }
+
+        /// <summary>How long boarding has added to this wait, in seconds.</summary>
+        public double Boarding { get; set; }
     }
 }

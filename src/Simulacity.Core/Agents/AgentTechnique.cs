@@ -131,6 +131,7 @@ public sealed partial class AgentTechnique : ISimulationTechnique
     {
         ArgumentNullException.ThrowIfNull(agent);
 
+        agent.IsRemoved = true;
         return _agents.Remove(agent);
     }
 
@@ -265,7 +266,12 @@ public sealed partial class AgentTechnique : ISimulationTechnique
 
             if (agent.Kind == AgentKind.Person)
             {
-                walkers.Add(agent);
+                // One waiting for a bus or riding in one is moved by the running of the lines.
+                if (agent.Walk is not null)
+                {
+                    walkers.Add(agent);
+                }
+
                 continue;
             }
 

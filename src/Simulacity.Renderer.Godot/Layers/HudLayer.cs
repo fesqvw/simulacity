@@ -296,7 +296,8 @@ public partial class HudLayer : RenderLayer
             .. transit.Lines.Select(line => (
                 line.Colour,
                 $"{line.Name}: {string.Join(" - ", line.Stops[0].Select(id => names.GetValueOrDefault(id, "?")))}"
-                    + (line.Suspended is null ? string.Empty : " (suspended)"))),
+                    + (line.Suspended is null ? string.Empty : " (suspended)")
+                    + $"\n    {line.Waiting} waiting, {line.Carried} carried, {line.LeftBehind} left behind")),
         ];
         string shown = lines.Length == 0 ? string.Empty
             : $"{Context.Options.BusRoutes};{string.Join(';', lines)}";
