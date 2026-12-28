@@ -77,6 +77,7 @@ public sealed class Agent
         Speed = speed ?? DefaultSpeedOf(kind);
         _topSpeed = speed is null && kind == AgentKind.Vehicle ? DefaultVehicleTopSpeed : null;
         At = at;
+        PlaceOnLeft = at.OnLeft;
         Position = at.PositionIn(roads);
     }
 
@@ -143,6 +144,11 @@ public sealed class Agent
     /// (decision 0045). It is then in nobody's way.
     /// </summary>
     public bool IsPullingOut { get; internal set; }
+
+    /// <summary>
+    /// The <see cref="RoadPoint.OnLeft"/> of the place the agent stands at, or has yet to pull out from.
+    /// </summary>
+    internal bool? PlaceOnLeft { get; set; }
 
     /// <summary>Whether a step of the route is the last and the trip ends part way along it.</summary>
     public bool EndsShort(int step) =>

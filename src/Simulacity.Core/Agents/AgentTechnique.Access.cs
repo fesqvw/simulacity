@@ -165,13 +165,20 @@ public sealed partial class AgentTechnique
         double heading = agent.Heading;
         Stop(roads, agent, AgentState.Arrived, null, goal.PositionIn(roads));
         agent.At = goal;
+        agent.PlaceOnLeft = goal.OnLeft;
         agent.Heading = heading;
     }
 
     private sealed partial class Traffic
     {
-        // Points that vehicles have waited too long to pull out at: those that can still stop leave room.
-        private readonly Dictionary<LaneKey, double> _claimedAt = [];
+        // One crossing the road to pull out waits for oncoming vehicles that would be there within this many
+        // seconds. Those going no faster than the speed here, in metres per second, let it through.
+        private const double OncomingSeconds = 4;
+        private const double OncomingCrawl = 1;
+
+        // Points that vehicles have waited too long to pull out at, by lane: those that can still stop leave room,
+        // whether or not the lane is moving just now (decision 0046).
+        private readonly Dictionary<LaneKey, List<double>> _claimedAt = [];
 
         /// <summary>
         /// Lets those waiting beside a road pull out on to it, where there is room and nobody would have to brake
@@ -203,6 +210,8 @@ public sealed partial class AgentTechnique
                     full |= GoesRound(agent.Route.Steps, agent.StepIndex, ring) && _round.GetValueOrDefault(ring) >= ring.Capacity;
                 }
 
+                // Turning across the road, it gives way to what is coming the other way (decision 0046).
+                bool oncoming = agent.PlaceOnLeft == step.Forward && IsOncoming(agent, step, driving);
                 bool admitted = false;
                 LaneKey? claim = null;
                 // From the kerb inwards.
@@ -216,9 +225,11 @@ public sealed partial class AgentTechnique
                     agent.Lane = lane;
                     agent.Planned.Clear();
                     var key = new LaneKey(WayKey.Of(step), lane);
-                    (bool ahead, bool moving, bool behind) = Clear(agent, key, driving);
-                    admitted = ahead && behind;
-                    if (!behind && (ahead || moving))
+                    (bool ahead, bool behind) = Clear(agent, key, driving);
+                    admitted = ahead && behind && !oncoming;
+
+                    // Those behind aren't held up while it is only the other side of the road that keeps it.
+                    if (!(oncoming && ahead && behind))
                     {
                         claim ??= key;
                     }
@@ -229,7 +240,20 @@ public sealed partial class AgentTechnique
                     agent.IsPullingOut = false;
                     agent.ChoosesLane = false;
                     agent.JunctionWaitSeconds = 0;
+                    agent.WaitingSeconds = 0; // Its standing on the road starts now.
                     driving.Add(agent);
+
+                    // Those behind it at the same place start their patience again, so the road gets a turn between them.
+                    foreach (Agent next in waiting)
+                    {
+                        if (next.IsPullingOut && next.Route!.Steps[next.StepIndex].Segment == step.Segment
+                            && next.Route.Steps[next.StepIndex].Forward == step.Forward
+                            && Math.Abs(next.DistanceOnStep - agent.DistanceOnStep) < spacing)
+                        {
+                            next.JunctionWaitSeconds = 0;
+                        }
+                    }
+
                     foreach (Ring ring in rings.Of(step))
                     {
                         if (GoesRound(agent.Route.Steps, agent.StepIndex, ring))
@@ -247,20 +271,56 @@ public sealed partial class AgentTechnique
                 agent.IsOffRoad = true;
                 agent.IsBlocked = true;
                 agent.JunctionWaitSeconds += deltaSeconds;
-                agent.WaitingSeconds += deltaSeconds;
+
+                // Beside traffic that moves it is only waiting its turn; what may make it give up in the end is what
+                // stands in its way for good (decision 0046).
+                agent.WaitingSeconds = oncoming || IsMovingBy(agent, step, driving) ? 0 : agent.WaitingSeconds + deltaSeconds;
                 if (claim is { } wantedKey && agent.JunctionWaitSeconds >= options.JunctionPatienceSeconds)
                 {
-                    _claimedAt[wantedKey] = Math.Min(_claimedAt.GetValueOrDefault(wantedKey, double.MaxValue), agent.DistanceOnStep);
+                    ListAt(_claimedAt, wantedKey).Add(agent.DistanceOnStep);
                 }
             }
         }
 
-        // Whether there is room in a lane ahead of where a vehicle stands, whether what takes it up is on its way,
-        // and whether those behind can stop for it.
-        private (bool Ahead, bool Moving, bool Behind) Clear(Agent agent, LaneKey key, List<Agent> driving)
+        // Whether a vehicle coming the other way is about to pass where one stands.
+        private static bool IsOncoming(Agent agent, RouteStep step, List<Agent> driving)
+        {
+            double at = step.Length - agent.DistanceOnStep; // Where it stands, the other way.
+            foreach (Agent other in driving)
+            {
+                double reach = other.Velocity * OncomingSeconds;
+                IReadOnlyList<RouteStep> steps = other.Route!.Steps;
+                double start = -other.DistanceOnStep;
+                for (int i = other.StepIndex; i < steps.Count && start < reach && other.Velocity > OncomingCrawl; i++)
+                {
+                    if (steps[i].Segment == step.Segment && steps[i].Forward != step.Forward)
+                    {
+                        double distance = start + at;
+                        if (distance >= 0 && distance < reach)
+                        {
+                            return true;
+                        }
+
+                        break;
+                    }
+
+                    start += steps[i].Length;
+                }
+            }
+
+            return false;
+        }
+
+        // Whether any vehicle on the road about where one stands was moving.
+        private bool IsMovingBy(Agent agent, RouteStep step, List<Agent> driving) => driving.Exists(other =>
+            other.Velocity > 0 && WayKey.Of(other.Route!.Steps[other.StepIndex]) == WayKey.Of(step)
+            && other.DistanceOnStep > agent.DistanceOnStep - (2 * spacing) && other.DistanceOnStep < agent.DistanceOnStep + spacing);
+
+        // Whether there is room in a lane ahead of where a vehicle stands, and whether those behind can stop for it.
+        private (bool Ahead, bool Behind) Clear(Agent agent, LaneKey key, List<Agent> driving)
         {
             double at = agent.DistanceOnStep;
-            bool ahead = true, moving = true, behind = true;
+            bool ahead = true, behind = true;
             foreach (Agent other in driving)
             {
                 IReadOnlyList<RouteStep> steps = other.Route!.Steps;
@@ -273,7 +333,6 @@ public sealed partial class AgentTechnique
                         if (gap <= 0 && -gap < spacing)
                         {
                             ahead = false;
-                            moving &= other.Velocity > 0;
                         }
 
                         if (gap > 0)
@@ -288,7 +347,7 @@ public sealed partial class AgentTechnique
                 }
             }
 
-            return (ahead, !ahead && moving, behind);
+            return (ahead, behind);
         }
 
         /// <summary>Cuts a move short to leave room for a vehicle that has waited long to pull out ahead.</summary>
@@ -300,12 +359,21 @@ public sealed partial class AgentTechnique
             double far = spacing + StoppingDistance(travel / deltaSeconds);
             for (int i = agent.StepIndex; i < steps.Count && start < far; i++)
             {
-                if (_claimedAt.TryGetValue(KeyOn(agent, i), out double at))
+                if (_claimedAt.TryGetValue(KeyOn(agent, i), out List<double>? points))
                 {
-                    double stop = start + at - spacing;
-                    if (stop >= -Epsilon && BrakingDistance(agent.Velocity) <= stop + Epsilon)
+                    double nearest = double.PositiveInfinity;
+                    foreach (double at in points)
                     {
-                        return Math.Min(travel, MaxSpeed(stop) * deltaSeconds);
+                        double stop = start + at - spacing;
+                        if (stop >= -Epsilon && BrakingDistance(agent.Velocity) <= stop + Epsilon)
+                        {
+                            nearest = Math.Min(nearest, stop);
+                        }
+                    }
+
+                    if (nearest < double.PositiveInfinity)
+                    {
+                        return Math.Min(travel, MaxSpeed(nearest) * deltaSeconds);
                     }
                 }
 

@@ -99,6 +99,50 @@ public class AccessPointTests
     }
 
     [Fact]
+    public void Those_behind_leave_room_for_one_that_has_waited_long_even_if_the_queue_stands()
+    {
+        // One standing just past the driveway.
+        Agent standing = _agents.AddAgent(_world, AgentKind.Vehicle, new RoadPoint(_street, 208), speed: 0);
+        _agents.Send(_world, standing, _east);
+        _agents.Step(_world, 1);
+        Agent waiting = _agents.AddAgent(_world, AgentKind.Vehicle, new RoadPoint(_street, 205));
+        _agents.Send(_world, waiting, _east);
+        Agent behind = _agents.AddAgent(_world, AgentKind.Vehicle, _west);
+        _agents.Send(_world, behind, _east);
+
+        for (int tick = 0; tick < 60; tick++)
+        {
+            _agents.Step(_world, 1);
+        }
+
+        Assert.True(waiting.IsPullingOut);
+        Assert.Equal(205 - _agents.Options.MinimumSpacing, behind.Position.X, 1);
+    }
+
+    [Theory]
+    [InlineData(11, true)]
+    [InlineData(8, false)]
+    public void Crossing_the_road_to_pull_out_gives_way_to_oncoming_traffic(int row, bool waits)
+    {
+        // A building north of the street is across it for one setting off eastwards.
+        BuildingId home = _world.AddBuilding(BuildingType.Residential, 20, row).Id;
+        Agent oncoming = _agents.AddAgent(_world, AgentKind.Vehicle, _east);
+        _agents.Send(_world, oncoming, _west);
+        while (oncoming.Position.X > 240)
+        {
+            _agents.Step(_world, 1);
+        }
+
+        Agent agent = _agents.AddAgent(_world, AgentKind.Vehicle, _world.AccessPointOf(home, 100)!.Value);
+        _agents.Send(_world, agent, _east);
+        _agents.Step(_world, 1);
+
+        Assert.Equal(waits, agent.IsPullingOut);
+        Run(agent);
+        Assert.Equal(AgentState.Arrived, agent.State);
+    }
+
+    [Fact]
     public void A_road_split_at_the_destination_is_still_arrived_on()
     {
         Agent agent = _agents.AddAgent(_world, AgentKind.Vehicle, new RoadPoint(_street, 20));
