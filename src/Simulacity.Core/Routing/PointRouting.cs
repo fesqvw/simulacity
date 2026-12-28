@@ -7,8 +7,36 @@ namespace Simulacity.Core.Routing;
 internal static class PointRouting
 {
     /// <summary>The cheapest way from a node to a point, which its last step runs through.</summary>
-    public static Route? FromNode(RoadNetwork roads, NodeId from, RoadPoint to, RouteCost cost, SegmentId? avoid = null) =>
-        Best(roads, from, to, cost, avoid)?.Route;
+    public static Route? FromNode(
+        RoadNetwork roads, NodeId from, RoadPoint to, RouteCost cost, SegmentId? avoid = null, bool? toForward = null) =>
+        Best(roads, from, to, cost, avoid, toForward)?.Route;
+
+    /// <summary>
+    /// The cheapest way from one point to another that sets off one way along the first segment and arrives one way
+    /// along the second, as a bus does between stops (decision 0050).
+    /// </summary>
+    public static Route? Directed(
+        RoadNetwork roads, RoadPoint from, bool fromForward, RoadPoint to, bool toForward, RouteCost cost,
+        out double start, SegmentId? avoid = null)
+    {
+        start = 0;
+        if (!roads.ContainsSegment(from.Segment) || !roads.ContainsSegment(to.Segment))
+        {
+            return null;
+        }
+
+        (RouteStep first, double done) = StepAlong(roads, from, fromForward, cost);
+        (RouteStep last, double there) = StepAlong(roads, to, toForward, cost);
+        start = done;
+        if (from.Segment == to.Segment && fromForward == toForward && there >= done)
+        {
+            return new Route(first.From, [first]);
+        }
+
+        return Router.FindRoute(roads, first.To, last.From, cost, avoid) is { } path
+            ? new Route(first.From, [first, .. path.Steps, last])
+            : null;
+    }
 
     /// <summary>The cheapest way from a point to a node.</summary>
     public static Route? ToNode(
@@ -62,7 +90,7 @@ internal static class PointRouting
         foreach (bool forward in (ReadOnlySpan<bool>)[true, false])
         {
             (RouteStep step, double done) = StepAlong(roads, from, forward, cost);
-            if (Best(roads, step.To, to, cost, avoid) is { } onward)
+            if (Best(roads, step.To, to, cost, avoid, toForward: null) is { } onward)
             {
                 double total = Part(roads, from.Segment, step.Length - done, cost) + onward.Cost;
                 if (best is not { } known || total < known.Cost)
@@ -77,7 +105,7 @@ internal static class PointRouting
     }
 
     private static (Route Route, double Cost)? Best(
-        RoadNetwork roads, NodeId from, RoadPoint to, RouteCost cost, SegmentId? avoid)
+        RoadNetwork roads, NodeId from, RoadPoint to, RouteCost cost, SegmentId? avoid, bool? toForward = null)
     {
         if (!roads.ContainsSegment(to.Segment) || avoid == to.Segment)
         {
@@ -87,6 +115,11 @@ internal static class PointRouting
         (Route Route, double Cost)? best = null;
         foreach (bool forward in (ReadOnlySpan<bool>)[true, false])
         {
+            if (toForward is { } only && forward != only)
+            {
+                continue;
+            }
+
             (RouteStep step, double done) = StepAlong(roads, to, forward, cost);
             if (Router.FindRoute(roads, from, step.From, cost, avoid) is { } path)
             {

@@ -134,9 +134,36 @@ public class StarterMapTests
 
         await _interpreter.ExecuteAsync("step 600");
 
-        Agent[] agents = [.. _interpreter.Simulation.Agents];
+        Agent[] agents = [.. _interpreter.Simulation.Agents.Where(agent => agent.Line is null)]; // Buses keep coming.
         Assert.All(agents, agent => Assert.Equal(AgentState.Arrived, agent.State));
         Assert.Equal(destinations, agents.Select(agent => agent.Node!.Value));
+    }
+
+    [Fact]
+    public async Task The_buses_of_the_starting_map_go_the_whole_length_of_their_lines()
+    {
+        await LoadAsync();
+        Simulation simulation = _interpreter.Simulation;
+        var ends = new HashSet<(string Line, string Stop)>();
+        var buses = new HashSet<Agent>();
+
+        for (int tick = 0; tick < 900; tick++)
+        {
+            simulation.Step();
+            foreach (Agent bus in simulation.Transit!.Vehicles)
+            {
+                buses.Add(bus);
+                if (bus.IsAtStop)
+                {
+                    ends.Add((simulation.World.Transit.Find(bus.Line!.Value)!.Name, simulation.Transit.StopOf(bus)!.Name));
+                }
+            }
+        }
+
+        Assert.All(simulation.World.Transit.Lines, line => Assert.Null(simulation.World.Transit.Check(line).Suspended));
+        Assert.All(["Homes", "Market", "Works", "Quay"], stop => Assert.Contains(("1", stop), ends));
+        Assert.All(["West", "North", "Market"], stop => Assert.Contains(("2", stop), ends));
+        Assert.DoesNotContain(buses, bus => bus.GaveUp);
     }
 
     [Fact]

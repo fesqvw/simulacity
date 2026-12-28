@@ -20,6 +20,15 @@ public sealed class ViewOptions
         set => Set(ref _speedLimits, value);
     }
 
+    private bool _busRoutes;
+
+    /// <summary>Show the routes of the bus lines (T, decision 0050).</summary>
+    public bool BusRoutes
+    {
+        get => _busRoutes;
+        set => Set(ref _busRoutes, value);
+    }
+
     private bool _text = true;
 
     /// <summary>Show the panels of text over the picture (I).</summary>

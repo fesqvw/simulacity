@@ -407,7 +407,6 @@ public sealed partial class AgentTechnique
             var keys = new HashSet<CrossingKey>();
             Func<NodeId, NodeCrossings?> places = technique.CrossingPlacesFor(roads);
             var passages = new List<Passage>();
-            double length = technique.Options.VehicleLength;
             double braking = technique.Options.Deceleration;
             foreach (Agent agent in vehicles)
             {
@@ -418,7 +417,7 @@ public sealed partial class AgentTechnique
                 }
 
                 double needed = Driving.BrakingDistance(agent.Velocity, braking, deltaSeconds);
-                PassagesOf(agent, places, length, needed, passages);
+                PassagesOf(agent, places, agent.Length, needed, passages);
                 foreach (Passage passage in passages)
                 {
                     if (needed > passage.Ahead - Crossings.StopBefore + Epsilon)
@@ -483,7 +482,7 @@ public sealed partial class AgentTechnique
         {
             Agent agent = vehicle.Agent;
             double braking = BrakingDistance(agent.Velocity);
-            PassagesOf(agent, CrossingsOf, options.VehicleLength, StoppingDistance(travel / deltaSeconds) + 1, _passages);
+            PassagesOf(agent, CrossingsOf, agent.Length, StoppingDistance(travel / deltaSeconds) + 1, _passages);
             double limited = travel;
             CrossingKey? by = null;
             foreach (Passage passage in _passages)

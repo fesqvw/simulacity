@@ -23,7 +23,7 @@ public partial class Main : Node3D
 
         var camera = new CameraRig { Name = "Camera" };
         AddChild(camera);
-        _context = new RenderContext(camera, new ViewOptions { HeightColours = !_arguments.FlatColours, Text = !_arguments.HideText });
+        _context = new RenderContext(camera, new ViewOptions { HeightColours = !_arguments.FlatColours, Text = !_arguments.HideText, BusRoutes = _arguments.BusRoutes });
         _context.Options.Changed += () => EachLayer(layer => layer.OptionsChanged());
 
         // One layer per concern, drawn independently. Add new ones here.
@@ -34,6 +34,7 @@ public partial class Main : Node3D
         AddLayer(new JunctionLayer { Name = "Junctions" });
         AddLayer(new CrossingLayer { Name = "Crossings" });
         AddLayer(new BuildingLayer { Name = "Buildings" });
+        AddLayer(new TransitLayer { Name = "Transit" });
         AddLayer(new AgentLayer { Name = "Agents" });
         AddLayer(new HudLayer { Name = "Hud" });
 
@@ -92,6 +93,9 @@ public partial class Main : Node3D
                     break;
                 case Key.L:
                     _context.Options.SpeedLimits = !_context.Options.SpeedLimits;
+                    break;
+                case Key.T:
+                    _context.Options.BusRoutes = !_context.Options.BusRoutes;
                     break;
                 case Key.F when _context.Latest is { } update:
                     _context.Camera.Fit(update);

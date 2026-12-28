@@ -12,6 +12,9 @@ public static class AgentModels
     public const float VehicleLength = 4.5f;
     public const float VehicleWidth = 1.8f;
 
+    public const float BusLength = 12;
+    public const float BusWidth = 2.4f;
+
     private static readonly Vector4 White = new(1, 1, 1, 1);
     private static readonly Vector4 Glass = new(0.16f, 0.21f, 0.27f, 1);
     private static readonly Vector4 Rubber = new(0.07f, 0.07f, 0.08f, 1);
@@ -60,6 +63,51 @@ public static class AgentModels
 
         // A high lamp too, so braking shows from above.
         Box(mesh, new(-3.42f, 1.43f, -0.3f), new(-3.3f, 1.49f, 0.3f), White);
+        return mesh;
+    }
+
+    /// <summary>The painted panels of a bus: its skirt, the posts between its windows and its roof.</summary>
+    public static MeshData BusPaint()
+    {
+        var mesh = new MeshData();
+        float half = BusWidth / 2;
+        Box(mesh, new(-BusLength, 0.4f, -half), new(0, 1.35f, half), White);
+        for (float x = -BusLength; x <= 0; x += (BusLength - 0.25f) / 5)
+        {
+            Box(mesh, new(x, 1.35f, -half), new(x + 0.25f, 2.45f, half), White);
+        }
+
+        Box(mesh, new(-BusLength, 2.45f, -half), new(0, 2.85f, half), White);
+        return mesh;
+    }
+
+    /// <summary>Its windows, wheels and headlights, and a white patch on the roof that shows it from above.</summary>
+    public static MeshData BusTrim()
+    {
+        var mesh = new MeshData();
+        float half = BusWidth / 2;
+        Box(mesh, new(-BusLength + 0.1f, 1.35f, -half + 0.05f), new(0.02f, 2.45f, half - 0.05f), Glass);
+        foreach (float x in (float[])[-2.2f, -9.4f])
+        {
+            foreach (float z in (float[])[-half - 0.02f, half - 0.3f])
+            {
+                Box(mesh, new(x - 0.5f, 0, z), new(x + 0.5f, 0.9f, z + 0.32f), Rubber);
+            }
+        }
+
+        Box(mesh, new(-BusLength + 2, 2.85f, -0.55f), new(-2, 2.95f, 0.55f), new Vector4(0.92f, 0.92f, 0.9f, 1));
+        Box(mesh, new(-0.02f, 0.65f, -half + 0.15f), new(0.05f, 0.9f, -half + 0.65f), Headlight);
+        Box(mesh, new(-0.02f, 0.65f, half - 0.65f), new(0.05f, 0.9f, half - 0.15f), Headlight);
+        return mesh;
+    }
+
+    /// <summary>A bus's rear lamps.</summary>
+    public static MeshData BusLamps()
+    {
+        var mesh = new MeshData();
+        float half = BusWidth / 2;
+        Box(mesh, new(-BusLength - 0.03f, 0.75f, -half + 0.15f), new(-BusLength + 0.04f, 1.05f, -half + 0.6f), White);
+        Box(mesh, new(-BusLength - 0.03f, 0.75f, half - 0.6f), new(-BusLength + 0.04f, 1.05f, half - 0.15f), White);
         return mesh;
     }
 

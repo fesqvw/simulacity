@@ -43,7 +43,7 @@ public sealed partial class CommandInterpreter(
     public static IReadOnlyList<string> CommandNames { get; } =
     [
         "step", "run", "status", "new", "load", "node", "road", "footpath", "pavements", "crossing", "limit", "lanes", "turnlanes", "signals", "greenwave", "remove", "roads", "building", "remove-building",
-        "buildings", "agent", "remove-agent", "agents", "send", "commuters", "land", "height", "hill", "help", "quit",
+        "buildings", "stop", "remove-stop", "stops", "line", "remove-line", "lines", "agent", "remove-agent", "agents", "send", "commuters", "land", "height", "hill", "help", "quit",
     ];
 
     /// <summary>The help text listing the available commands.</summary>
@@ -106,7 +106,18 @@ public sealed partial class CommandInterpreter(
                                        on a land cell
           remove-building <building>   remove a building
           buildings                    list the buildings
-          agent <person|vehicle> <node>
+          stop <name> <x,y> [both] [mode=bus]
+                                       add a bus stop on the road by the point, on that side of
+                                       it (traffic keeps right); with both, one each side
+          remove-stop <name>           remove the stops of that name
+          stops                        list the stops
+          line bus <name> <stop> <stop>… [return|loop] [every=<s>] [capacity=<n>]
+                                       run buses along stops, one every s seconds (default 300),
+                                       each holding n (default 70). With return they also come
+                                       back; with loop they go on from the last to the first
+          remove-line <name>           remove a line and its buses
+          lines                        list the lines and their buses
+          agent <person|vehicle|bus> <node>
                                        put an agent on a road node: n1, or a point x,y[,z]
           remove-agent <agent>         take an agent off the map (not a commuter's)
           agents                       list the agents, what they are doing and where
@@ -261,6 +272,12 @@ public sealed partial class CommandInterpreter(
             "building" => AddBuilding(arguments),
             "remove-building" => RemoveBuilding(arguments),
             "buildings" => Ok(ListBuildings()),
+            "stop" => AddStop(arguments),
+            "remove-stop" => RemoveStop(arguments),
+            "stops" => Ok(ListStops()),
+            "line" => AddLine(arguments),
+            "remove-line" => RemoveLine(arguments),
+            "lines" => Ok(ListLines()),
             "agent" => AddAgent(arguments),
             "remove-agent" => RemoveAgent(arguments),
             "agents" => Ok(ListAgents()),
@@ -1247,7 +1264,7 @@ public sealed partial class CommandInterpreter(
 
     private Outcome AddAgent(string[] arguments)
     {
-        const string usage = "Usage: agent <person|vehicle> <node>, where the node is such as n1, or a point x,y[,z] where a node is.";
+        const string usage = "Usage: agent <person|vehicle|bus> <node>, where the node is such as n1, or a point x,y[,z] where a node is.";
         if (arguments.Length != 2
             || !TryParseName(arguments[0], out AgentKind kind))
         {
@@ -1282,6 +1299,11 @@ public sealed partial class CommandInterpreter(
             return Fail($"Agent {id} is a commuter on a trip, so it can't be removed. 'commuters off' removes them all.");
         }
 
+        if (OwnedByLine(agent) is { } owned)
+        {
+            return owned;
+        }
+
         ((AgentTechnique)Simulation.Technique).RemoveAgent(agent);
         return Ok($"Removed {KindName(agent)} agent {id}.", changed: true);
     }
@@ -1299,6 +1321,11 @@ public sealed partial class CommandInterpreter(
         if (Simulation.Agents.FirstOrDefault(candidate => candidate.Id == id) is not { } agent)
         {
             return NoAgent(id);
+        }
+
+        if (OwnedByLine(agent) is { } owned)
+        {
+            return owned;
         }
 
         if (FindNode(arguments[1], out NodeId destination) is { } failure)
@@ -1334,7 +1361,10 @@ public sealed partial class CommandInterpreter(
         text.Append(CultureInfo.InvariantCulture, $"Agents ({agents.Count}):");
         foreach (Agent agent in agents.OrderBy(agent => agent.Id.Value))
         {
-            text.AppendLine().Append(CultureInfo.InvariantCulture, $"  {agent.Id} {KindName(agent)} {DescribeActivity(agent)}");
+            string what = agent.Line is { } line && World.Transit.Find(line) is { } on
+                ? $"of line {on.Name} {(agent.IsAtStop ? "waiting at" : "on its way to")} {Simulation.Transit?.StopOf(agent)?.Name ?? "a stop"}, now at {FormatPoint(agent.Position)}"
+                : DescribeActivity(agent);
+            text.AppendLine().Append(CultureInfo.InvariantCulture, $"  {agent.Id} {KindName(agent)} {what}");
         }
 
         return text.ToString();

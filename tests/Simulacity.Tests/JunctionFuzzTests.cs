@@ -33,7 +33,15 @@ public class JunctionFuzzTests(ITestOutputHelper output)
     [InlineData(25, 2)]
     public void The_same_holds_at_high_speeds(int pitch, int lanes) => Run(pitch, lanes, fast: true);
 
-    private void Run(int pitch, int lanes, bool fast)
+    // With one vehicle in five a bus, which is in a junction for longer (decision 0050).
+    [Theory]
+    [InlineData(70, 1)]
+    [InlineData(25, 1)]
+    [InlineData(70, 3)]
+    [InlineData(25, 3)]
+    public void The_same_holds_with_buses_among_the_cars(int pitch, int lanes) => Run(pitch, lanes, fast: false, buses: true);
+
+    private void Run(int pitch, int lanes, bool fast, bool buses = false)
     {
         int gaveUp = 0, trips = 0, visits = 0, shared = 0;
         for (int seed = 0; seed < (fast ? 30 : 60); seed++)
@@ -54,7 +62,8 @@ public class JunctionFuzzTests(ITestOutputHelper output)
             for (int i = 0; i < 80; i++)
             {
                 double? speed = fast ? null : 2 + (random.NextDouble() * 18);
-                Agent agent = technique.AddAgent(world, AgentKind.Vehicle, nodes[random.Next(nodes.Length)], speed);
+                AgentKind kind = buses && i % 5 == 0 ? AgentKind.Bus : AgentKind.Vehicle;
+                Agent agent = technique.AddAgent(world, kind, nodes[random.Next(nodes.Length)], speed);
                 technique.Send(world, agent, nodes[random.Next(nodes.Length)]);
                 trips += agent.State == AgentState.Travelling ? 1 : 0;
                 vehicles.Add(agent);
@@ -80,10 +89,11 @@ public class JunctionFuzzTests(ITestOutputHelper output)
 
                     End? InLane(int i, (SegmentId, bool)? arm) => arm is var (segment, atStart) ? (segment, atStart, lanesTaken[(agent, route, i)]) : null;
 
-                    foreach (var (node, step, at, fromArm, toArm) in Passes(world.Roads, route, index, distance))
+                    double behind = Radius + (agent.Length - AgentOptions.DefaultVehicleLength); // Its back follows it out.
+                    foreach (var (node, step, at, fromArm, toArm) in Passes(world.Roads, route, index, distance, behind))
                     {
                         bool settingOff = index == 0 && distance == 0 && moved == 0;
-                        if (!settingOff && 0 < at + Radius - 1e-5 && moved > at - Radius + 1e-5)
+                        if (!settingOff && 0 < at + behind - 1e-5 && moved > at - Radius + 1e-5)
                         {
                             if (!inJunction.TryGetValue(node, out var list))
                             {
@@ -235,11 +245,11 @@ public class JunctionFuzzTests(ITestOutputHelper output)
     // Every junction on a route from the step a vehicle was on: the step that ends at it (-1 for one it sets off
     // from), how far ahead of the vehicle it is, and the arms it uses.
     private static IEnumerable<(NodeId Node, int Step, double At, (SegmentId, bool)? In, (SegmentId, bool)? Out)> Passes(
-        RoadNetwork roads, Route route, int index, double distance)
+        RoadNetwork roads, Route route, int index, double distance, double behind)
     {
         bool Junction(NodeId node) => roads.SegmentsAt(node).Count >= 3;
 
-        if (index == 0 && distance < Radius && Junction(route.Steps[0].From))
+        if (index == 0 && distance < behind && Junction(route.Steps[0].From))
         {
             yield return (route.Steps[0].From, -1, -distance, null, (route.Steps[0].Segment, route.Steps[0].Forward));
         }
@@ -261,13 +271,19 @@ public class JunctionFuzzTests(ITestOutputHelper output)
             }
         }
 
-        // The junction it has just left.
-        if (index > 0 && distance < Radius && Junction(route.Steps[index].From))
+        // The junctions it has just left.
+        double past = distance;
+        for (int i = index; i > 0 && past < behind; i--)
         {
-            RouteStep last = route.Steps[index - 1];
-            yield return (
-                route.Steps[index].From, index - 1, -distance, (last.Segment, !last.Forward),
-                (route.Steps[index].Segment, route.Steps[index].Forward));
+            if (Junction(route.Steps[i].From))
+            {
+                RouteStep last = route.Steps[i - 1];
+                yield return (
+                    route.Steps[i].From, i - 1, -past, (last.Segment, !last.Forward),
+                    (route.Steps[i].Segment, route.Steps[i].Forward));
+            }
+
+            past += route.Steps[i - 1].Length;
         }
     }
 

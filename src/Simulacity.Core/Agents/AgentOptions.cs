@@ -8,6 +8,9 @@ public sealed class AgentOptions
     /// <summary>The default length of a vehicle, in metres.</summary>
     public const double DefaultVehicleLength = 4.5;
 
+    /// <summary>The default length of a bus, in metres.</summary>
+    public const double DefaultBusLength = 12;
+
     /// <summary>The default gap kept between a vehicle's front and the back of the one ahead, in metres.</summary>
     public const double DefaultMinimumGap = 2;
 
@@ -87,18 +90,19 @@ public sealed class AgentOptions
     /// </summary>
     public double GiveUpAfterSeconds { get; init; } = DefaultGiveUpAfterSeconds;
 
-    /// <summary>
-    /// How long a vehicle is, in metres. Agents are points on the road, so this is only used to work
-    /// out <see cref="MinimumSpacing"/>. Above zero.
-    /// </summary>
+    /// <summary>How long a car is, in metres (<see cref="Agent.Length"/>). Above zero.</summary>
     public double VehicleLength { get; init; } = DefaultVehicleLength;
+
+    /// <summary>How long a bus is, in metres. No shorter than a car.</summary>
+    public double BusLength { get; init; } = DefaultBusLength;
 
     /// <summary>The empty road kept between a vehicle's front and the back of the vehicle ahead, in metres. Zero or more.</summary>
     public double MinimumGap { get; init; } = DefaultMinimumGap;
 
     /// <summary>
     /// The least distance, measured along the road from one vehicle's position to the next one's, that a
-    /// vehicle keeps behind the vehicle ahead: <see cref="VehicleLength"/> plus <see cref="MinimumGap"/>.
+    /// vehicle keeps behind a car: <see cref="VehicleLength"/> plus <see cref="MinimumGap"/>. Behind a longer
+    /// vehicle it keeps that one's length plus the gap.
     /// </summary>
     public double MinimumSpacing => VehicleLength + MinimumGap;
 
@@ -109,6 +113,11 @@ public sealed class AgentOptions
         if (!double.IsFinite(VehicleLength) || VehicleLength <= 0)
         {
             throw new ArgumentOutOfRangeException(nameof(VehicleLength), "The vehicle length must be a finite number of metres above zero.");
+        }
+
+        if (!double.IsFinite(BusLength) || BusLength <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(BusLength), "The bus length must be a finite number of metres above zero.");
         }
 
         if (!double.IsFinite(MinimumGap) || MinimumGap < 0)

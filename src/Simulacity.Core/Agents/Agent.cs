@@ -11,8 +11,11 @@ public enum AgentKind
     /// <summary>A person on foot.</summary>
     Person,
 
-    /// <summary>A road vehicle.</summary>
+    /// <summary>A road vehicle: a car.</summary>
     Vehicle,
+
+    /// <summary>A bus (decision 0050): a road vehicle that is longer than a car.</summary>
+    Bus,
 }
 
 /// <summary>What an agent is doing.</summary>
@@ -43,6 +46,19 @@ internal record struct JunctionHold(NodeId Node, Movement Movement, double Metre
     public readonly double ToNode => MetresLeft - Exit;
 }
 
+/// <summary>A lane that a long vehicle's front has left and its back may still be over.</summary>
+/// <param name="step">The step it was on, whose end it has passed.</param>
+/// <param name="lane">The lane it was in there.</param>
+/// <param name="past">How far past the end of that step its front is, in metres.</param>
+internal sealed class Overhang(RouteStep step, int lane, double past)
+{
+    public RouteStep Step { get; } = step;
+
+    public int Lane { get; } = lane;
+
+    public double Past { get; set; } = past;
+}
+
 /// <summary>
 /// A person or a vehicle moving through the road network (decision 0017). The agent's own state
 /// lives here; <see cref="AgentTechnique"/> changes it.
@@ -58,6 +74,9 @@ public sealed class Agent
     /// <summary>The fastest a vehicle goes unless told otherwise, whatever the limit, in metres per second (130 km/h).</summary>
     public const double DefaultVehicleTopSpeed = 130 / 3.6;
 
+    /// <summary>The fastest a bus goes unless told otherwise, in metres per second (80 km/h).</summary>
+    public const double DefaultBusTopSpeed = 80 / 3.6;
+
     private double _speed;
     private double? _topSpeed; // Null while it is the same as the speed.
 
@@ -66,7 +85,7 @@ public sealed class Agent
         Id = id;
         Kind = kind;
         Speed = speed ?? DefaultSpeedOf(kind);
-        _topSpeed = speed is null && kind == AgentKind.Vehicle ? DefaultVehicleTopSpeed : null;
+        _topSpeed = speed is null ? DefaultTopSpeedOf(kind) : null;
         Node = at.Id;
         Position = at.Position;
     }
@@ -76,17 +95,44 @@ public sealed class Agent
         Id = id;
         Kind = kind;
         Speed = speed ?? DefaultSpeedOf(kind);
-        _topSpeed = speed is null && kind == AgentKind.Vehicle ? DefaultVehicleTopSpeed : null;
+        _topSpeed = speed is null ? DefaultTopSpeedOf(kind) : null;
         At = at;
         PlaceOnLeft = at.OnLeft;
         Position = at.PositionIn(roads);
     }
+
+    /// <summary>The line whose vehicle this is (decision 0050), or <see langword="null"/>.</summary>
+    public Transit.LineId? Line { get; internal set; }
+
+    /// <summary>Whether it is a line's vehicle waiting at a stop, off the road.</summary>
+    public bool IsAtStop { get; internal set; }
+
+    /// <summary>How many people are on board a line's vehicle.</summary>
+    public int Load { get; internal set; }
+
+    /// <summary>How many it holds; 0 for others.</summary>
+    public int Capacity { get; internal set; }
+
+    // The way it has to be going when it gets to its goal, along the goal's segment; either, if null.
+    internal bool? GoalForward { get; set; }
 
     /// <summary>The agent's stable ID.</summary>
     public AgentId Id { get; }
 
     /// <summary>What the agent is.</summary>
     public AgentKind Kind { get; }
+
+    /// <summary>Whether the agent drives on the road, rather than walking.</summary>
+    public bool IsVehicle => Kind != AgentKind.Person;
+
+    /// <summary>
+    /// How long a vehicle is, in metres. <see cref="Position"/> is where its front is taken to be: the next one
+    /// keeps this far behind it, plus the gap (decision 0050). Zero for a person.
+    /// </summary>
+    public double Length { get; internal set; }
+
+    /// <summary>What the back of a vehicle longer than a car still covers of the lanes its front has left.</summary>
+    internal List<Overhang> Trail { get; } = [];
 
     /// <summary>
     /// How fast the agent travels along a road with no speed limit, in metres per second. Zero or more, and at
@@ -294,11 +340,18 @@ public sealed class Agent
     /// </summary>
     public double Heading { get; internal set; }
 
+    private static double? DefaultTopSpeedOf(AgentKind kind) => kind switch
+    {
+        AgentKind.Vehicle => DefaultVehicleTopSpeed,
+        AgentKind.Bus => DefaultBusTopSpeed,
+        _ => null,
+    };
+
     /// <summary>The default speed for a kind of agent, in metres per second.</summary>
     public static double DefaultSpeedOf(AgentKind kind) => kind switch
     {
         AgentKind.Person => DefaultPersonSpeed,
-        AgentKind.Vehicle => DefaultVehicleSpeed,
+        AgentKind.Vehicle or AgentKind.Bus => DefaultVehicleSpeed,
         _ => throw new ArgumentOutOfRangeException(nameof(kind)),
     };
 }
