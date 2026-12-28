@@ -206,7 +206,7 @@ internal static class BuildingRules
                 double distance = Math.Sqrt(Square(at.X - x) + Square(at.Y - y));
                 if ((distance < nearest || (best is null && distance <= nearest)) && RoadProfile.LevelAt(land, at) == RoadLevel.Ground)
                 {
-                    best = new RoadPoint(id, along);
+                    best = new RoadPoint(id, along, (dx * (y - at.Y)) - (dy * (x - at.X)) > 0);
                     nearest = distance;
                 }
             }

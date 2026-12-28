@@ -309,7 +309,7 @@ public sealed partial class AgentTechnique : ISimulationTechnique
             if (agent.HeldFromAhead
                 && Math.Floor(agent.WaitingSeconds / every) > Math.Floor((agent.WaitingSeconds - deltaSeconds) / every))
             {
-                GoRound(roads, agent);
+                GoRound(roads, agent, vehicles);
             }
 
             // One that isn't on the road yet is waiting its turn, not jammed: leaving would free nothing.
@@ -334,7 +334,7 @@ public sealed partial class AgentTechnique : ISimulationTechnique
     }
 
     /// <summary>Takes another way from the end of the current segment that leaves out the next one, if there is one.</summary>
-    private void GoRound(RoadNetwork roads, Agent agent)
+    private void GoRound(RoadNetwork roads, Agent agent, List<Agent> vehicles)
     {
         Route route = agent.Route!;
         if (agent.RouteCutShort || agent.Holds.Count > 0 || agent.StepIndex + 1 >= route.Steps.Count)
@@ -355,10 +355,45 @@ public sealed partial class AgentTechnique : ISimulationTechnique
         // It can't count on changing lanes where it stands. So the first time it only goes a way it can turn into
         // from its lane, and after that any way (decision 0043).
         if (Onward(roads, agent, now, next) is { } onward
-            && (agent.WaitingSeconds >= 2 * Options.RerouteAfterSeconds || TurnsFromLane(roads, agent, now, onward)))
+            && (agent.WaitingSeconds >= 2 * Options.RerouteAfterSeconds || TurnsFromLane(roads, agent, now, onward))
+            && !TurnsBackInFront(roads, agent, now, onward, vehicles))
         {
             FollowFrom(roads, agent, now, onward);
         }
+    }
+
+    // Whether going that way means turning back where there is no junction, so close in front of one coming the
+    // other way into the node that it could not stop (decision 0046).
+    private bool TurnsBackInFront(RoadNetwork roads, Agent agent, RouteStep now, Route onward, List<Agent> vehicles)
+    {
+        if (onward.Steps.Count == 0 || onward.Steps[0].Segment != now.Segment || Junction.At(roads, now.To) is not null)
+        {
+            return false;
+        }
+
+        RouteStep back = onward.Steps[0];
+        foreach (Agent other in vehicles)
+        {
+            if (other == agent || other.State != AgentState.Travelling)
+            {
+                continue;
+            }
+
+            IReadOnlyList<RouteStep> steps = other.Route!.Steps;
+            double start = -other.DistanceOnStep;
+            double stop = Options.MinimumSpacing + Driving.StoppingDistance(other.Velocity, Options.Deceleration, 1);
+            for (int i = other.StepIndex; i < steps.Count && start < stop; i++)
+            {
+                if (i > other.StepIndex && steps[i].Segment == back.Segment && steps[i].Forward == back.Forward)
+                {
+                    return true;
+                }
+
+                start += steps[i].Length;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Whether the agent is not on the road yet at the start of its route, so has no road to finish.</summary>
@@ -726,6 +761,7 @@ public sealed partial class AgentTechnique : ISimulationTechnique
     private static void Stop(RoadNetwork roads, Agent agent, AgentState state, NodeId? at, Point3 position)
     {
         agent.At = null;
+        agent.PlaceOnLeft = null;
         agent.Goal = null;
         agent.IsPullingOut = false;
         agent.State = state;

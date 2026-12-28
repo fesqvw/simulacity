@@ -363,8 +363,8 @@ public sealed partial class AgentTechnique
 
         /// <summary>
         /// Lists a vehicle where lanes may run together ahead of it: where it comes, with no junction, from a road
-        /// with more than one lane. <paramref name="farthest"/> is how far ahead the vehicle that sees farthest does:
-        /// a fast one must see a slow one that is still farther off than the slow one itself looks.
+        /// with more than one lane, or turns back the way it came (decision 0046).
+        /// <paramref name="farthest"/> is how far ahead the vehicle that sees farthest does: a fast one must see a slow one that is still farther off than the slow one itself looks.
         /// </summary>
         private void ApproachNarrowing(Vehicle vehicle, double farthest)
         {
@@ -373,7 +373,8 @@ public sealed partial class AgentTechnique
             double offset = steps[agent.StepIndex].Length - agent.DistanceOnStep;
             for (int i = agent.StepIndex + 1; i < steps.Count && offset < farthest; i++)
             {
-                if (LanesOn(steps[i - 1]) > 1 && plans.JunctionAt(steps[i].From) is null)
+                if ((LanesOn(steps[i - 1]) > 1 || steps[i - 1].Segment == steps[i].Segment)
+                    && plans.JunctionAt(steps[i].From) is null)
                 {
                     ListAt(_narrowing, KeyOn(agent, i)).Add((offset, agent));
                 }
