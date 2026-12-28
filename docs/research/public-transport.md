@@ -188,6 +188,14 @@ Differences from the plan above, and what 1c builds on:
 - Vehicle-only tests that assume a 4 m stop line build their roads without pavements.
 - The snapshot lists every place people cross (`RoadNodeSnapshot.Crossings`), marked or not. Junctions without signals give way as zebras do, so they are drawn as zebras.
 
+### As built (1d)
+
+- `CommuterOptions.Modes` uses the road model's `TravelModes` (`Foot | Car`), and replaces `AgentKind`.
+- The mode is chosen per commuter group while it is at home (`Commuter.Mode`), and kept until it is back. If that way has been cut, the other is tried.
+- Driving time is the quickest route's, at 50 km/h or the limit, scaled to the shortest distance. Walking distance for matching is along footpaths and roads with pavements, ignoring the width of crossings.
+- Walking speed is `1.2 + 0.4 x frac(id x sqrt 3)` and car ownership goes by `frac(id x sqrt 2)`, so neither follows the departure times.
+- Tests of car traffic set `Modes = Car`.
+
 ## Stage 2: buses
 
 ### 2a. Vehicle lengths

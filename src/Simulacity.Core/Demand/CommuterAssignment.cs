@@ -16,9 +16,9 @@ public readonly record struct CommuteFlow(BuildingId Home, BuildingId Work, int 
 /// </summary>
 /// <remarks>
 /// <para>
-/// Only buildings with an access node (<see cref="World.AccessPointOf"/>) take part, and a home and a
-/// workplace are matched only if the road distance between their access points is at most
-/// <see cref="CommuterOptions.MaxCommuteDistance"/>. Of all such pairs the nearest is matched first, and
+/// Only buildings with an access point (<see cref="World.AccessPointOf(BuildingId, double, TravelModes)"/>) take
+/// part, and a home and a workplace are matched only if the distance between their access points, by road or on foot
+/// whichever is shorter, is at most <see cref="CommuterOptions.MaxCommuteDistance"/>. Of all such pairs the nearest is matched first, and
 /// as many residents as the home still has and the workplace still has room for are put together; then
 /// the next nearest, and so on. Ties go to the lower home ID, then the lower workplace ID, and
 /// distances that differ by less than a micrometre count as equal.
@@ -30,8 +30,14 @@ public readonly record struct CommuteFlow(BuildingId Home, BuildingId Work, int 
 /// </remarks>
 public sealed class CommuterAssignment
 {
-    private CommuterAssignment(IReadOnlyList<CommuteFlow> flows, int residents, int jobs, int unconnectedResidents, int unconnectedJobs)
+    // For each home and workplace matched, how far it is by car and on foot.
+    private readonly Dictionary<(int Home, int Work), (double Drive, double Walk)> _ways;
+
+    private CommuterAssignment(
+        IReadOnlyList<CommuteFlow> flows, Dictionary<(int Home, int Work), (double Drive, double Walk)> ways, int residents,
+        int jobs, int unconnectedResidents, int unconnectedJobs)
     {
+        _ways = ways;
         Flows = flows;
         Residents = residents;
         Jobs = jobs;
@@ -42,6 +48,13 @@ public sealed class CommuterAssignment
 
     /// <summary>The matches, ordered by home ID and then workplace ID. Each home-and-workplace pair appears at most once.</summary>
     public IReadOnlyList<CommuteFlow> Flows { get; }
+
+    /// <summary>
+    /// How far a flow is by car and on foot, in metres: infinity for a way that can't be taken or isn't one of
+    /// <see cref="CommuterOptions.Modes"/>.
+    /// </summary>
+    /// <exception cref="KeyNotFoundException">The flow isn't one of these.</exception>
+    public (double Drive, double Walk) WaysOf(CommuteFlow flow) => _ways[(flow.Home.Value, flow.Work.Value)];
 
     /// <summary>All residents of all residential buildings.</summary>
     public int Residents { get; }
@@ -72,8 +85,9 @@ public sealed class CommuterAssignment
         ArgumentNullException.ThrowIfNull(options);
         options.Validate();
 
-        var homes = new List<(Building Building, RoadPoint At)>();
-        var workplaces = new List<(Building Building, RoadPoint At)>();
+        TravelModes[] modes = [.. new[] { TravelModes.Car, TravelModes.Foot }.Where(mode => (options.Modes & mode) != 0)];
+        var homes = new List<(Building Building, RoadPoint?[] At)>();
+        var workplaces = new List<(Building Building, RoadPoint?[] At)>();
         int residents = 0, jobs = 0, unconnectedResidents = 0, unconnectedJobs = 0;
         foreach (Building building in world.Buildings.All.OrderBy(building => building.Id.Value))
         {
@@ -82,41 +96,57 @@ public sealed class CommuterAssignment
                 continue;
             }
 
-            RoadPoint? point = world.AccessPointOf(building.Id, options.AccessDistance);
+            RoadPoint?[] points = [.. modes.Select(mode => world.AccessPointOf(building.Id, options.AccessDistance, mode))];
             residents += building.Residents;
             jobs += building.Jobs;
-            if (point is not { } access)
+            if (points.All(point => point is null))
             {
                 unconnectedResidents += building.Residents;
                 unconnectedJobs += building.Jobs;
             }
             else if (building.Residents > 0)
             {
-                homes.Add((building, access));
+                homes.Add((building, points));
             }
             else
             {
-                workplaces.Add((building, access));
+                workplaces.Add((building, points));
             }
         }
 
-        // One bounded shortest-path search per distinct home point, then every pair within reach.
-        var candidates = new List<(double Distance, int Home, int Work)>();
-        foreach (IGrouping<RoadPoint, (Building Building, RoadPoint At)> group in homes.GroupBy(home => home.At))
+        // For each way of travelling, one bounded shortest-path search per distinct home point.
+        var pairs = new Dictionary<(int Home, int Work), (double Drive, double Walk)>();
+        for (int m = 0; m < modes.Length; m++)
         {
-            Dictionary<NodeId, double> reach = RoadDistances.From(world.Roads, group.Key, options.MaxCommuteDistance);
-            foreach (var work in workplaces)
+            foreach (var group in homes.Where(home => home.At[m] is not null).GroupBy(home => home.At[m]!.Value))
             {
-                double distance = RoadDistances.Between(world.Roads, reach, group.Key, work.At);
-                if (distance <= options.MaxCommuteDistance)
+                Dictionary<NodeId, double> reach = RoadDistances.From(world.Roads, group.Key, options.MaxCommuteDistance, modes[m]);
+                foreach (var work in workplaces)
                 {
+                    if (work.At[m] is not { } at)
+                    {
+                        continue;
+                    }
+
+                    double distance = RoadDistances.Between(world.Roads, reach, group.Key, at);
+                    if (distance > options.MaxCommuteDistance)
+                    {
+                        continue;
+                    }
+
                     foreach (var home in group)
                     {
-                        candidates.Add((Math.Round(distance, 6), home.Building.Id.Value, work.Building.Id.Value));
+                        (int, int) key = (home.Building.Id.Value, work.Building.Id.Value);
+                        var known = pairs.GetValueOrDefault(key, (double.PositiveInfinity, double.PositiveInfinity));
+                        pairs[key] = modes[m] == TravelModes.Car ? (distance, known.Item2) : (known.Item1, distance);
                     }
                 }
             }
         }
+
+        var candidates = pairs
+            .Select(pair => (Distance: Math.Round(Math.Min(pair.Value.Drive, pair.Value.Walk), 6), pair.Key.Home, pair.Key.Work))
+            .ToList();
 
         candidates.Sort((a, b) =>
         {
@@ -151,15 +181,16 @@ public sealed class CommuterAssignment
             int byHome = a.Home.Value.CompareTo(b.Home.Value);
             return byHome != 0 ? byHome : a.Work.Value.CompareTo(b.Work.Value);
         });
-        return new CommuterAssignment(flows, residents, jobs, unconnectedResidents, unconnectedJobs);
+        return new CommuterAssignment(flows, pairs, residents, jobs, unconnectedResidents, unconnectedJobs);
     }
 }
 
-/// <summary>Shortest road distances from a point on a road, by length along the roads (the same cost as <see cref="Routing.Router"/>).</summary>
+/// <summary>Shortest distances from a point on a road or footpath, by length along them (for cars, the same cost as <see cref="Routing.Router"/>).</summary>
 internal static class RoadDistances
 {
     /// <summary>The distance from <paramref name="source"/> to every node within <paramref name="maxDistance"/> metres of it.</summary>
-    public static Dictionary<NodeId, double> From(RoadNetwork roads, RoadPoint source, double maxDistance)
+    public static Dictionary<NodeId, double> From(
+        RoadNetwork roads, RoadPoint source, double maxDistance, TravelModes modes = TravelModes.Car)
     {
         var distance = new Dictionary<NodeId, double>();
         RoadSegment on = roads.GetSegment(source.Segment);
@@ -175,9 +206,14 @@ internal static class RoadDistances
             }
 
             distance[current] = key.Distance;
-            foreach (SegmentId segmentId in roads.RoadsAt(current))
+            foreach (SegmentId segmentId in roads.SegmentsAt(current, modes))
             {
                 RoadSegment segment = roads.GetSegment(segmentId);
+                if (modes == TravelModes.Foot && !IsWalkable(segment))
+                {
+                    continue;
+                }
+
                 NodeId next = segment.Start == current ? segment.End : segment.Start;
                 if (!distance.ContainsKey(next))
                 {
@@ -197,6 +233,10 @@ internal static class RoadDistances
             }
         }
     }
+
+    /// <summary>Whether people can walk along a segment: a footpath, or a road with a pavement.</summary>
+    public static bool IsWalkable(RoadSegment segment) =>
+        segment.Kind == RoadKind.Footpath || segment.Pavements != Pavements.None;
 
     /// <summary>
     /// The distance from one point to another, given the distances from the first to the nodes; infinity if it is

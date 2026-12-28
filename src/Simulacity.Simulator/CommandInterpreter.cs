@@ -520,7 +520,8 @@ public sealed partial class CommandInterpreter(
         Core.Demand.CommuterStatistics s = system.Statistics;
         return $"Day {s.Day}, {Format(s.TimeOfDayHours)} h. Residents {s.Residents}: {s.Employed} employed, {s.Unemployed} unemployed " +
                $"({s.UnconnectedResidents} not on a road). Jobs {s.Jobs}, {s.Vacancies} vacant. " +
-               $"{s.Commuters} commuter groups: {s.AtHome} at home, {s.AtWork} at work, {s.Travelling} travelling.";
+               $"{s.Commuters} commuter groups: {s.AtHome} at home, {s.AtWork} at work, {s.Travelling} travelling. " +
+               $"{s.Walk} walk and {s.Drive} drive.";
     }
 
     private Outcome AddRoad(string[] arguments, RoadKind kind = RoadKind.Road)

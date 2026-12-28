@@ -82,7 +82,7 @@ public class ReviewProbeRoutingDemandTests
         (World world, Simulation simulation) = Street();
         world.AddBuilding(BuildingType.Residential, 0, 10);
         world.AddBuilding(BuildingType.Commercial, 10, 10);
-        CommuterSystem system = simulation.EnableCommuters(new CommuterOptions { DepartureSpreadHours = 0 });
+        CommuterSystem system = simulation.EnableCommuters(new CommuterOptions { DepartureSpreadHours = 0, Modes = TravelModes.Car });
         while (system.Statistics.Travelling == 0)
         {
             simulation.Step();

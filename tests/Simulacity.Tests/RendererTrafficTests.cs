@@ -44,7 +44,7 @@ public class RendererTrafficTests : InterpreterTest
     {
         await RunAllAsync(
             "road 0,0 500,0", "building residential 0 0", "building commercial 49 0", "commuters on");
-        for (int step = 0; step < 200 && _interpreter.Simulation.Agents.Count == 0; step++)
+        for (int step = 0; step < 500 && _interpreter.Simulation.Agents.Count == 0; step++)
         {
             await _interpreter.ExecuteAsync("step");
         }
@@ -76,7 +76,7 @@ public class RendererTrafficTests : InterpreterTest
         await RunAllAsync("commuters on", "step 90");
 
         Assert.Equal(0, Latest.Clock!.Day);
-        Assert.Equal(7.5, Latest.Clock.Hour, 6);
+        Assert.Equal(6.75 + (90 / 300.0), Latest.Clock.Hour, 6);
     }
 
     [Fact]

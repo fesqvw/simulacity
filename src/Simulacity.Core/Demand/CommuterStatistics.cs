@@ -29,4 +29,10 @@ public sealed record CommuterStatistics(
 {
     /// <summary>The number of agents on the road: the same as <see cref="Travelling"/>.</summary>
     public int AgentsActive => Travelling;
+
+    /// <summary>How many commuter groups go on foot.</summary>
+    public int Walk { get; init; }
+
+    /// <summary>How many commuter groups go by car.</summary>
+    public int Drive { get; init; }
 }

@@ -26,7 +26,10 @@ public class CommuterQueueTests
         _world.AddBuilding(BuildingType.Residential, 0, 10);
         _world.AddBuilding(BuildingType.Commercial, 20, 10);
         _world.AddBuilding(BuildingType.Commercial, 20, 11);
-        _commuters = _simulation.EnableCommuters(new CommuterOptions { ResidentsPerAgent = 1, DepartureSpreadHours = 0 });
+        _commuters = _simulation.EnableCommuters(new CommuterOptions
+            {
+                ResidentsPerAgent = 1, DepartureSpreadHours = 0, Modes = TravelModes.Car, DayLengthSeconds = 1440, StartHour = 6,
+            });
     }
 
     private void StepUntil(Func<bool> condition, int limit = 3000)
@@ -117,7 +120,10 @@ public class CommuterQueueTests
         // patient (decision 0043): a short patience keeps this within the day.
         var simulation = new Simulation(_world, new AgentTechnique(Instant.With(giveUp: 30)));
         CommuterSystem commuters = simulation.EnableCommuters(
-            new CommuterOptions { ResidentsPerAgent = 1, DepartureSpreadHours = 0 });
+            new CommuterOptions
+            {
+                ResidentsPerAgent = 1, DepartureSpreadHours = 0, Modes = TravelModes.Car, DayLengthSeconds = 1440, StartHour = 6,
+            });
         while (simulation.Agents.Count == 0)
         {
             simulation.Step();

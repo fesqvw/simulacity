@@ -1,4 +1,4 @@
-using Simulacity.Core.Agents;
+using Simulacity.Core.Roads;
 
 namespace Simulacity.Core.Demand;
 
@@ -25,20 +25,33 @@ public sealed record CommuterOptions
     /// <summary>The longest commute considered, as a distance along the roads between the two access nodes, in metres.</summary>
     public double MaxCommuteDistance { get; init; } = 2000;
 
-    /// <summary>What the commuter agents are. Vehicles by default, which drive at 50 km/h.</summary>
-    public AgentKind AgentKind { get; init; } = AgentKind.Vehicle;
+    /// <summary>
+    /// How commuters may travel: on foot, by car or both (the default), choosing for each trip the quicker (see
+    /// <see cref="ModeChoice"/>). Buses can't be chosen yet.
+    /// </summary>
+    public TravelModes Modes { get; init; } = TravelModes.Foot | TravelModes.Car;
 
-    /// <summary>The commuters' speed in metres per second, above zero, or <see langword="null"/> for the default of <see cref="AgentKind"/>.</summary>
+    /// <summary>What a car trip costs on top of the driving, in seconds: walking to the car, parking and the like.</summary>
+    public double CarOverheadSeconds { get; init; } = 200;
+
+    /// <summary>The longest walk anyone with a car takes, in metres. Without one they walk however far it is.</summary>
+    public double MaxWalkDistance { get; init; } = 1200;
+
+    /// <summary>The share of commuters that have a car, from 0 to 1. Which ones comes from their IDs.</summary>
+    public double CarOwnership { get; init; } = 1;
+
+    /// <summary>The speed cars drive at on roads with no limit, in metres per second, or <see langword="null"/> for 50 km/h.</summary>
     public double? AgentSpeed { get; init; }
 
     /// <summary>
-    /// How long a simulated day is, in ticks of <see cref="Simulation.TickSeconds"/>. Default 1440:
-    /// a day is 24 minutes, so one simulated hour is one minute, or 60 ticks.
+    /// How long a simulated day is, in ticks of <see cref="Simulation.TickSeconds"/>. Default 7200: a day is two
+    /// hours, so one simulated hour is five minutes, or 300 ticks. At that a 500 m walk takes about 70 minutes of
+    /// the city's clock.
     /// </summary>
-    public double DayLengthSeconds { get; init; } = 1440;
+    public double DayLengthSeconds { get; init; } = 7200;
 
-    /// <summary>The hour of the day (0 up to 24) the clock shows when commuting is switched on. Default 6.</summary>
-    public double StartHour { get; init; } = 6;
+    /// <summary>The hour of the day (0 up to 24) the clock shows when commuting is switched on. Default 6.75, a quarter to seven.</summary>
+    public double StartHour { get; init; } = 6.75;
 
     /// <summary>The hour commuters start leaving home for work. Default 7.</summary>
     public double MorningDepartureHour { get; init; } = 7;
@@ -72,9 +85,18 @@ public sealed record CommuterOptions
         RequireFinite(EveningDepartureHour, nameof(EveningDepartureHour), 0);
         RequireFinite(DepartureSpreadHours, nameof(DepartureSpreadHours), 0);
 
-        if (!Enum.IsDefined(AgentKind))
+        RequireFinite(CarOverheadSeconds, nameof(CarOverheadSeconds), 0);
+        RequireFinite(MaxWalkDistance, nameof(MaxWalkDistance), 0);
+        RequireFinite(CarOwnership, nameof(CarOwnership), 0);
+
+        if (CarOwnership > 1)
         {
-            throw new ArgumentOutOfRangeException(nameof(AgentKind), AgentKind, "That isn't an agent kind.");
+            throw new ArgumentOutOfRangeException(nameof(CarOwnership), CarOwnership, "It is a share, from 0 to 1.");
+        }
+
+        if (Modes == TravelModes.None || (Modes & ~(TravelModes.Foot | TravelModes.Car)) != 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(Modes), Modes, "Commuters walk, drive or both.");
         }
 
         if (AgentSpeed is { } speed && (!double.IsFinite(speed) || speed <= 0))

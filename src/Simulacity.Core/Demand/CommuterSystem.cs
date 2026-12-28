@@ -1,7 +1,9 @@
+using System.Diagnostics.CodeAnalysis;
 using Simulacity.Core.Agents;
 using Simulacity.Core.Buildings;
 using Simulacity.Core.Geometry;
 using Simulacity.Core.Roads;
+using Simulacity.Core.Routing;
 
 namespace Simulacity.Core.Demand;
 
@@ -100,7 +102,11 @@ public sealed class CommuterSystem
         _commuters.Count(commuter => commuter.Leg == CommuterLeg.AtWork),
         _commuters.Count(commuter => commuter.Agent is not null),
         Day,
-        TimeOfDayHours);
+        TimeOfDayHours)
+    {
+        Walk = _commuters.Count(commuter => commuter.Mode == TravelModes.Foot),
+        Drive = _commuters.Count(commuter => commuter.Mode == TravelModes.Car),
+    };
 
     /// <summary>
     /// Works out who works where again and brings the commuter groups in line. Groups that match a
@@ -121,6 +127,8 @@ public sealed class CommuterSystem
         _plannedVersion = _world.Version;
 
         var wanted = new SortedDictionary<(int Home, int Work, int Chunk), int>();
+        var flows = Assignment.Flows.ToDictionary(flow => (flow.Home.Value, flow.Work.Value));
+        var driving = new Dictionary<(int, int), double>();
         foreach (CommuteFlow flow in Assignment.Flows)
         {
             int chunk = 0;
@@ -145,6 +153,12 @@ public sealed class CommuterSystem
 
         RemoveGone(_commuters.Where(commuter => commuter.Retired && commuter.Leg == CommuterLeg.AtHome && commuter.Agent is null));
 
+        // Those at home think again how to go; one that is away stays with how it went.
+        foreach (Commuter commuter in _commuters.Where(commuter => commuter is { Leg: CommuterLeg.AtHome, Agent: null, Retired: false }))
+        {
+            commuter.Mode = ModeFor(commuter.Id, (commuter.Home.Value, commuter.Work.Value), flows, driving);
+        }
+
         foreach (((int home, int work, int chunk), int residents) in wanted)
         {
             var id = new CommuterId(_nextId++);
@@ -156,8 +170,41 @@ public sealed class CommuterSystem
                 chunk,
                 residents,
                 (Options.MorningDepartureHour * Options.HourSeconds) + (Fraction(id.Value * 0.6180339887498949) * spread),
-                (Options.EveningDepartureHour * Options.HourSeconds) + (Fraction(id.Value * 0.7548776662466927) * spread)));
+                (Options.EveningDepartureHour * Options.HourSeconds) + (Fraction(id.Value * 0.7548776662466927) * spread))
+            {
+                Mode = ModeFor(id, (home, work), flows, driving),
+            });
         }
+    }
+
+    private TravelModes ModeFor(
+        CommuterId id, (int Home, int Work) pair, Dictionary<(int, int), CommuteFlow> flows,
+        Dictionary<(int, int), double> driving)
+    {
+        CommuteFlow flow = flows[pair];
+        if (!driving.TryGetValue(pair, out double seconds))
+        {
+            driving[pair] = seconds = DriveSeconds(flow, Assignment.WaysOf(flow).Drive);
+        }
+
+        bool hasCar = Fraction(id.Value * Math.Sqrt(2)) < Options.CarOwnership;
+        return ModeChoice.Choose(seconds, Assignment.WaysOf(flow).Walk, hasCar, Options);
+    }
+
+    // The free-flow time of the drive: the quickest route's, scaled to the distance between the two points.
+    private double DriveSeconds(CommuteFlow flow, double distance)
+    {
+        if (!double.IsFinite(distance)
+            || AccessPoint(flow.Home, TravelModes.Car) is not { } from || AccessPoint(flow.Work, TravelModes.Car) is not { } to)
+        {
+            return double.PositiveInfinity;
+        }
+
+        double speed = Options.AgentSpeed ?? Agent.DefaultVehicleSpeed;
+        RouteCost cost = RouteCost.TravelTime(Math.Max(speed, Agent.DefaultVehicleTopSpeed), speed);
+        return PointRouting.Between(_world.Roads, from, to, cost, out _) is { TravelSeconds: { } seconds, TotalLength: > 0 } route
+            ? seconds / route.TotalLength * distance
+            : double.PositiveInfinity;
     }
 
     /// <summary>
@@ -266,16 +313,20 @@ public sealed class CommuterSystem
     {
         BuildingId from = toWork ? commuter.Home : commuter.Work;
         BuildingId to = toWork ? commuter.Work : commuter.Home;
-        if (AccessPoint(from) is not { } origin || AccessPoint(to) is not { } target)
+        if (commuter.Mode == TravelModes.None)
         {
             return false;
         }
 
-        Agent agent = _agents.AddAgent(_world, Options.AgentKind, origin, Options.AgentSpeed);
-        if (!_agents.Send(_world, agent, target))
+        // If the way it usually goes has been cut, one that can walks, and one that walked drives.
+        TravelModes mode = commuter.Mode;
+        if (!TryStart(mode, from, to, commuter.Id, out Agent? agent, out RoadPoint target))
         {
-            _agents.RemoveAgent(agent);
-            return false;
+            mode = mode == TravelModes.Car ? TravelModes.Foot : TravelModes.Car;
+            if ((Options.Modes & mode) == 0 || !TryStart(mode, from, to, commuter.Id, out agent, out target))
+            {
+                return false;
+            }
         }
 
         commuter.Agent = agent;
@@ -293,6 +344,33 @@ public sealed class CommuterSystem
 
         return true;
     }
+
+    private bool TryStart(
+        TravelModes mode, BuildingId from, BuildingId to, CommuterId id, [NotNullWhen(true)] out Agent? agent,
+        out RoadPoint target)
+    {
+        agent = null;
+        target = default;
+        if (AccessPoint(from, mode) is not { } origin || AccessPoint(to, mode) is not { } goal)
+        {
+            return false;
+        }
+
+        bool onFoot = mode == TravelModes.Foot;
+        Agent added = _agents.AddAgent(
+            _world, onFoot ? AgentKind.Person : AgentKind.Vehicle, origin, onFoot ? WalkingSpeed(id) : Options.AgentSpeed);
+        if (!_agents.Send(_world, added, goal))
+        {
+            _agents.RemoveAgent(added);
+            return false;
+        }
+
+        (agent, target) = (added, goal);
+        return true;
+    }
+
+    // People walk at their own pace, from 1.2 to 1.6 m/s.
+    private static double WalkingSpeed(CommuterId id) => 1.2 + (0.4 * Fraction(id.Value * Math.Sqrt(3)));
 
     private void Travel(Commuter commuter, Agent agent)
     {
@@ -371,7 +449,8 @@ public sealed class CommuterSystem
 
     private bool SendTo(Commuter commuter, Agent agent, BuildingId building)
     {
-        if (AccessPoint(building) is not { } point || !_agents.Send(_world, agent, point))
+        TravelModes mode = agent.Kind == AgentKind.Person ? TravelModes.Foot : TravelModes.Car;
+        if (AccessPoint(building, mode) is not { } point || !_agents.Send(_world, agent, point))
         {
             return false;
         }
@@ -380,8 +459,8 @@ public sealed class CommuterSystem
         return true;
     }
 
-    private RoadPoint? AccessPoint(BuildingId building) =>
-        _world.Buildings.Contains(building) ? _world.AccessPointOf(building, Options.AccessDistance) : null;
+    private RoadPoint? AccessPoint(BuildingId building, TravelModes mode) =>
+        _world.Buildings.Contains(building) ? _world.AccessPointOf(building, Options.AccessDistance, mode) : null;
 
     // Beside the road at the place it was sent to, give or take the height change where a road was split.
     // A person stands on the pavement there, so it is the place on the road that is compared.

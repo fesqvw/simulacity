@@ -293,5 +293,5 @@ agent person 360,400
 send a17 940,400
 
 ## Commuters
-# A day is 24 simulated minutes from 06:00. The morning rush leaves between tick 60 and tick 120.
+# A day is two hours of simulated time from 06:45. The morning rush leaves between tick 75 and tick 375.
 commuters on

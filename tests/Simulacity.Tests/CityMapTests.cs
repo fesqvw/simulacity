@@ -86,7 +86,7 @@ public class CityMapTests
         Simulation simulation = _interpreter.Simulation;
         var seen = new HashSet<Agent>();
 
-        for (int tick = 0; tick < 1440; tick++)
+        for (int tick = 0; tick < 7200; tick++)
         {
             simulation.Step();
             seen.UnionWith(simulation.Agents);

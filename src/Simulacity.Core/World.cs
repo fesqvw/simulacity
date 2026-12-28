@@ -221,6 +221,27 @@ public sealed class World(LandGrid land)
         return BuildingRules.NearestAccessPoint(Land, Roads, Buildings.Get(id), maxDistance);
     }
 
+    /// <summary>
+    /// As <see cref="AccessPointOf(BuildingId, double)"/>, for a way of travelling: <see cref="TravelModes.Car"/>
+    /// gives the same, and <see cref="TravelModes.Foot"/> the nearest place to walk to, on a footpath or beside a road
+    /// with a pavement (decision 0049).
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The distance or the way of travelling isn't one of those.</exception>
+    public RoadPoint? AccessPointOf(BuildingId id, double maxDistance, TravelModes modes)
+    {
+        if (!double.IsFinite(maxDistance) || maxDistance < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(maxDistance), maxDistance, "The distance must be a finite number of metres, 0 or more.");
+        }
+
+        if (modes is not (TravelModes.Car or TravelModes.Foot))
+        {
+            throw new ArgumentOutOfRangeException(nameof(modes), modes, "It must be on foot or by car.");
+        }
+
+        return BuildingRules.NearestAccessPoint(Land, Roads, Buildings.Get(id), maxDistance, modes);
+    }
+
     /// <summary>A segment split into stretches on the ground, on bridges and in tunnels (decision 0012).</summary>
     /// <exception cref="KeyNotFoundException">There is no such segment.</exception>
     public IReadOnlyList<RoadStretch> StretchesOf(SegmentId id) => RoadProfile.Stretches(Land, Roads.PolylineOf(id));

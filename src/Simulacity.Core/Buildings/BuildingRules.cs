@@ -1,3 +1,4 @@
+using Simulacity.Core.Demand;
 using Simulacity.Core.Agents;
 using Simulacity.Core.Geometry;
 using Simulacity.Core.Land;
@@ -171,13 +172,20 @@ internal static class BuildingRules
     // that one pulling out or in stands clear of the node.
     private const double AccessClearance = AgentOptions.DefaultVehicleLength + AgentOptions.DefaultMinimumGap;
 
+    // Room kept between a place people walk to and the road's end.
+    private const double WalkClearance = 2;
+
     /// <summary>
     /// The nearest place on a road to a building, measured in plan from the middle of its cell, if one is within
     /// <paramref name="maxDistance"/>: on the ground, and clear of the junctions and ends of its road. Ties go to
-    /// the segment with the lowest ID, then the lowest offset.
+    /// the segment with the lowest ID, then the lowest offset. For people on foot
+    /// (<paramref name="modes"/> is <see cref="TravelModes.Foot"/>) it may be on a footpath too, not on a road
+    /// without pavements, and need only be a couple of metres from the road's ends.
     /// </summary>
-    public static RoadPoint? NearestAccessPoint(LandGrid land, RoadNetwork roads, Building building, double maxDistance)
+    public static RoadPoint? NearestAccessPoint(
+        LandGrid land, RoadNetwork roads, Building building, double maxDistance, TravelModes modes = TravelModes.Car)
     {
+        bool onFoot = modes == TravelModes.Foot;
         double x = (building.X + 0.5) * land.CellSize, y = (building.Y + 0.5) * land.CellSize;
         RoadPoint? best = null;
         double nearest = maxDistance;
@@ -185,7 +193,7 @@ internal static class BuildingRules
             .OrderBy(id => id.Value))
         {
             RoadSegment segment = roads.GetSegment(id);
-            if (segment.Kind != RoadKind.Road)
+            if (onFoot ? !RoadDistances.IsWalkable(segment) : segment.Kind != RoadKind.Road)
             {
                 continue;
             }
@@ -216,7 +224,7 @@ internal static class BuildingRules
                 }
             }
 
-            double ClearanceAt(NodeId node, bool atStart) =>
+            double ClearanceAt(NodeId node, bool atStart) => onFoot ? WalkClearance :
                 AccessClearance + (Junction.At(roads, node)?.StopDistance(new JunctionArm(id, atStart), AgentOptions.DefaultJunctionRadius) ?? 0);
         }
 
