@@ -3,6 +3,7 @@ using Simulacity.Core.Agents;
 using Simulacity.Core.Geometry;
 using Simulacity.Core.Roads;
 using Simulacity.Core.Transit;
+using Simulacity.Renderer.Console;
 
 namespace Simulacity.Tests;
 
@@ -164,6 +165,8 @@ public class PassengerTests : InterpreterTest
         Assert.Equal(8, drawn.Length);
         Assert.Equal(8, drawn.Select(a => a.Position).Distinct().Count());
         Assert.Contains("11 waiting", (await RunAllAsync("stops")).Output);
+        Assert.Contains(MapView.Draw(snapshot, 80, 30), row => row.Contains("H+", StringComparison.Ordinal));
+        Assert.Contains("Waiting: 11", InfoLine.Describe(snapshot, 0, 0, 10));
 
         await RunAllAsync("step 160");
 
