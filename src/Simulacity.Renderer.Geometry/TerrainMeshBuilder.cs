@@ -71,14 +71,25 @@ public static class TerrainMeshBuilder
     {
         foreach (TunnelCut cut in surface.Cuts)
         {
-            float roof = (float)TunnelStructures.RoofOf(cut);
             (Position[] left, Position[] right, _) = TunnelStructures.Edges(cut);
             Vector3 Plan(Position p) => frame.ToView(p.X, p.Y, 0);
             for (int i = 1; i < cut.Samples.Count; i++)
             {
                 // Right, right, left, left: round the piece one way, seen from above.
                 Vector3[] hole = [Plan(right[i - 1]), Plan(right[i]), Plan(left[i]), Plan(left[i - 1])];
-                Subtract(ground, hole, i > cut.PortalIndex ? roof : null);
+                Func<Vector3, float>? roof = null;
+                if (i > cut.PortalIndex)
+                {
+                    // The cover slopes with the road.
+                    Vector3 from = Plan(cut.Samples[i - 1]), along = Plan(cut.Samples[i]) - from;
+                    float low = (float)cut.RoofAt(i - 1), high = (float)cut.RoofAt(i);
+                    roof = p => float.Lerp(
+                        low, high,
+                        Math.Clamp(
+                            Vector3.Dot(p with { Y = 0 } - from, along) / Math.Max(along.LengthSquared(), 1e-9f), 0, 1));
+                }
+
+                Subtract(ground, hole, roof);
             }
         }
     }
@@ -86,7 +97,7 @@ public static class TerrainMeshBuilder
     private readonly record struct Corner3(Vector3 Position, Vector3 Normal, Vector4 Colour);
 
     // Cuts a convex shape in plan out of a mesh. With a roof, what was cut out is put back no lower than it.
-    private static void Subtract(MeshData mesh, Vector3[] hole, float? roof)
+    private static void Subtract(MeshData mesh, Vector3[] hole, Func<Vector3, float>? roof)
     {
         float west = hole.Min(p => p.X), east = hole.Max(p => p.X), north = hole.Min(p => p.Z), south = hole.Max(p => p.Z);
         int[] indices = [.. mesh.Indices];
@@ -117,13 +128,13 @@ public static class TerrainMeshBuilder
                 inside = Clip(inside, Side);
             }
 
-            if (roof is { } height)
+            if (roof is not null)
             {
-                Emit(mesh, inside, height);
+                Emit(mesh, inside, roof);
             }
         }
 
-        static void Emit(MeshData mesh, List<Corner3> polygon, float? raise)
+        static void Emit(MeshData mesh, List<Corner3> polygon, Func<Vector3, float>? raise)
         {
             if (polygon.Count < 3)
             {
@@ -131,7 +142,8 @@ public static class TerrainMeshBuilder
             }
 
             int[] added = [.. polygon.Select(c => mesh.AddVertex(
-                raise is { } y ? c.Position with { Y = Math.Max(c.Position.Y, y) } : c.Position, c.Normal, c.Colour))];
+                raise is null ? c.Position : c.Position with { Y = Math.Max(c.Position.Y, raise(c.Position)) },
+                c.Normal, c.Colour))];
             for (int n = 2; n < added.Length; n++)
             {
                 mesh.AddTriangle(added[0], added[n - 1], added[n]);
