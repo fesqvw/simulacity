@@ -167,6 +167,25 @@ public class StarterMapTests
     }
 
     [Fact]
+    public async Task People_in_the_starting_map_take_the_bus_and_get_there()
+    {
+        await LoadAsync();
+        Simulation simulation = _interpreter.Simulation;
+        Agent[] riders = [.. simulation.Transit!.Passengers];
+        var rode = new HashSet<Agent>();
+
+        for (int tick = 0; tick < 1500; tick++)
+        {
+            simulation.Step();
+            rode.UnionWith(riders.Where(rider => rider.RidingIn is not null));
+        }
+
+        Assert.Equal(2, riders.Length);
+        Assert.Equal(2, rode.Count);
+        Assert.All(riders, rider => Assert.Equal(AgentState.Arrived, rider.State));
+    }
+
+    [Fact]
     public async Task The_vehicle_sent_over_the_river_bridge_is_on_the_deck_after_driving_there()
     {
         await LoadAsync();

@@ -1,5 +1,6 @@
 using Simulacity.Contracts;
 using Simulacity.Core;
+using Simulacity.Core.Agents;
 using Simulacity.Core.Geometry;
 using Simulacity.Core.Roads;
 using Simulacity.Core.Transit;
@@ -28,10 +29,49 @@ public static partial class SnapshotBuilder
             Lane = LanesAlong(roads, stop.At.Segment, stop.Forward),
         };
 
-    private static TransitSnapshot TransitOf(World world) =>
-        new(
-            [.. world.Transit.Stops.Select(stop => ToStop(world.Roads, stop))],
-            [.. world.Transit.Lines.Select(line => ToLine(world.Transit, line))]);
+    // The most of those waiting at a stop that are sent, to be drawn.
+    private const int DrawnWaiting = 8;
+
+    private static TransitSnapshot TransitOf(Simulation simulation)
+    {
+        World world = simulation.World;
+        TransitSystem? running = simulation.Transit;
+        return new(
+            [.. world.Transit.Stops.Select(stop => ToStop(world.Roads, stop) with { Waiting = running?.WaitingAt(stop.Id) ?? 0 })],
+            [
+                .. world.Transit.Lines.Select(line => ToLine(world.Transit, line) with
+                {
+                    Waiting = running?.WaitingFor(line.Id) ?? 0,
+                    Carried = running?.CarriedOn(line.Id) ?? 0,
+                    LeftBehind = running?.LeftBehindOn(line.Id) ?? 0,
+                }),
+            ]);
+    }
+
+    // The agents to send: not those riding, who are counted in their vehicle's load, and only the head of a long queue.
+    private static IEnumerable<Agent> Drawn(Simulation simulation)
+    {
+        var waiting = new Dictionary<StopId, int>();
+        foreach (Agent agent in simulation.Agents.OrderBy(agent => agent.Id.Value))
+        {
+            if (agent.RidingIn is not null)
+            {
+                continue;
+            }
+
+            if (agent.WaitingAt is { } stop)
+            {
+                int before = waiting.GetValueOrDefault(stop);
+                waiting[stop] = before + 1;
+                if (before >= DrawnWaiting)
+                {
+                    continue;
+                }
+            }
+
+            yield return agent;
+        }
+    }
 
     private static StopSnapshot ToStop(RoadNetwork roads, Stop stop)
     {

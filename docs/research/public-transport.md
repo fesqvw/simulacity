@@ -313,6 +313,16 @@ Buses run empty. Where this differs from the plan above:
 - A waiting bus is sent with a place on the road whose lane is one past the kerb lane, which is all the 3D renderer needs to draw it in the lay-by.
 - The routes are toggled with `T` in both renderers (`--routes` for a screenshot).
 
+### As built (2c)
+
+- `TransitSystem` keeps the passengers (`TransitSystem.Passengers.cs`); `Agent.RidingIn`, `WaitingAt` and `Size` say where each is. A person on a journey stays `Travelling` throughout, so whoever sent it waits for it to arrive.
+- `JourneyPlanner` is one Dijkstra over walk nodes, stop platforms and being aboard, with "has ridden" as part of the state. It gives only the rides; the walks between them are ordinary walks to the next stop. The bus is taken where its cost is less than walking all the way at 1.2 times the time (crossings included).
+- A step aboard between two stops costs 1.2 times the free-flow time plus 8 s. The 500 m limit is on each walk to, between and from stops.
+- `send` of a person goes through `TransitSystem.Send`; `AgentTechnique.Send` always walks, and ends any journey.
+- Those who are aboard when a vehicle is taken away (line removed or suspended, or given up in a jam) are put down at the last stop it called at and choose again, at once rather than at the next stop. Where the line still runs, they don't count on it again for that journey.
+- A snapshot leaves riders out (the bus's `Load` counts them) and sends at most 8 of those waiting at a stop, each in its own place along the pavement, with `StopSnapshot.Waiting` and `LineSnapshot.Waiting`, `Carried` and `LeftBehind`.
+- A waiting stop has a digit after its `H` in the console and a label in 3D.
+
 ## Stage 3a: trams
 
 - `RoadKind.Tramway`, `RoadSegment.HasTram` for street track; `TravelModes.Tram`. Commands: `tramway <from> <to> […]`, `road … tram`, `tram <segment> on|off`, `stop … mode=tram`, `line tram …`.

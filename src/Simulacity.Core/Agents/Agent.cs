@@ -113,6 +113,20 @@ public sealed class Agent
     /// <summary>How many it holds; 0 for others.</summary>
     public int Capacity { get; internal set; }
 
+    /// <summary>How many people a person agent stands for (a commuter group travels as one); 1 unless set.</summary>
+    public int Size { get; internal set; } = 1;
+
+    /// <summary>The vehicle a person is riding (decision 0050), or <see langword="null"/>.</summary>
+    public Agent? RidingIn { get; internal set; }
+
+    /// <summary>The stop a person is waiting at for a bus, or <see langword="null"/>.</summary>
+    public Transit.StopId? WaitingAt { get; internal set; }
+
+    // The journey by bus a person is on, which the running of the lines keeps.
+    internal Transit.Passenger? Trip { get; set; }
+
+    internal bool IsRemoved { get; set; }
+
     // The way it has to be going when it gets to its goal, along the goal's segment; either, if null.
     internal bool? GoalForward { get; set; }
 
@@ -238,7 +252,8 @@ public sealed class Agent
     internal bool IsPlacedOnWalk { get; set; }
 
     /// <summary>The node the agent is heading for. <see langword="null"/> when not travelling, or if it is heading for a <see cref="Goal"/>.</summary>
-    public NodeId? Destination => State == AgentState.Travelling && Goal is null ? Route?.End ?? Walk?.Destination : null;
+    public NodeId? Destination => State == AgentState.Travelling && Trip is { } trip ? trip.Node
+        : Goal is null ? Route?.End ?? Walk?.Destination : null;
 
     /// <summary>
     /// Set when the road ahead was removed and there was no other way to the destination, so the

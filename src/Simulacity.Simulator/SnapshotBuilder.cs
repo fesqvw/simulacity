@@ -28,14 +28,14 @@ public static partial class SnapshotBuilder
         return new SimulationSnapshot(simulation.Tick, From(simulation.World.Land), From(simulation.World, simulation.ElapsedSeconds, JunctionRadiusOf(simulation), simulation.Technique as AgentTechnique))
         {
             Buildings = [.. simulation.World.Buildings.All.OrderBy(building => building.Id.Value).Select(ToBuilding)],
-            Agents = [.. simulation.Agents.OrderBy(agent => agent.Id.Value).Select(agent => ToAgent(simulation, agent))],
+            Agents = [.. Drawn(simulation).Select(agent => ToAgent(simulation, agent))],
             TickSeconds = Simulation.TickSeconds,
             Clock = simulation.Commuters is { } commuters ? new ClockSnapshot(commuters.Day, commuters.TimeOfDayHours) : null,
             Revisions = new RevisionsSnapshot(world.Id, world.LandVersion, world.RoadsVersion, world.BuildingsVersion)
             {
                 Transit = world.TransitVersion,
             },
-            Transit = TransitOf(world),
+            Transit = TransitOf(simulation),
             PlaybackSpeed = playbackSpeed,
             VehicleLength = simulation.Technique is AgentTechnique technique ? technique.Options.VehicleLength : AgentOptions.DefaultVehicleLength,
         };

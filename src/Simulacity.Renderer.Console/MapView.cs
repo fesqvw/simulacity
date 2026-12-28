@@ -202,11 +202,12 @@ public static class MapView
     private const int NodeLayer = 8;
     private const int LightLayer = 9;
     private const int NodeCrossingLayer = 10;
-    private const int StopLayer = 11;
-    private const int PersonLayer = 12;
+    private const int PersonLayer = 11;
+    private const int StopLayer = 12; // Above people, so that those waiting don't hide it.
     private const int VehicleLayer = 13;
     private const int HeldUpLayer = 14;
-    private const int BusLayer = 15;
+    private const int WaitingLayer = 15;
+    private const int BusLayer = 16;
 
     /// <summary>
     /// Draws the whole map, scaled to fit in at most <paramref name="maxColumns"/> by
@@ -286,7 +287,7 @@ public static class MapView
             DrawRoutes(canvas, snapshot);
         }
 
-        DrawStops(canvas, snapshot);
+        DrawStops(canvas, snapshot, view);
         Dictionary<int, int> lineColours = snapshot.Transit.Lines.ToDictionary(line => line.Id, line => line.Colour);
 
         // Agents are on top of everything. Where a person and a vehicle share a character, the vehicle
@@ -330,7 +331,7 @@ public static class MapView
     }
 
     // Stops, each in the colour of the line that calls there, or plain where none or several do.
-    private static void DrawStops(Canvas canvas, SimulationSnapshot snapshot)
+    private static void DrawStops(Canvas canvas, SimulationSnapshot snapshot, MapViewport view)
     {
         foreach (StopSnapshot stop in snapshot.Transit.Stops)
         {
@@ -340,6 +341,14 @@ public static class MapView
                     .Select(line => line.Colour),
             ];
             canvas.Plot(stop.Position.X, stop.Position.Y, Stop, StopLayer, colours is [var only] ? only : null);
+
+            // How many wait there, after the stop: + for more than nine.
+            if (stop.Waiting > 0)
+            {
+                canvas.Plot(
+                    stop.Position.X + view.MetresPerColumn, stop.Position.Y,
+                    stop.Waiting > 9 ? '+' : (char)('0' + stop.Waiting), WaitingLayer);
+            }
         }
     }
 

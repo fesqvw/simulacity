@@ -222,8 +222,9 @@ crossing 780,530 signals
 # --- Buses (decision 0050)
 # 'stop' puts a lay-by for buses beside a road, on the side the point is on; 'both' puts one each side. 'line' runs
 # buses along stops at intervals: with return they come back the other way, with loop they go round. The renderers
-# draw stops as H, buses as b in their line's colour, and T (console and 3D) draws the lines' routes. Buses run
-# empty so far. 'stops', 'lines' and 'agents' say where everything is. They set off at the first step.
+# draw stops as H, buses as b in their line's colour, and T (console and 3D) draws the lines' routes. 'stops',
+# 'lines' and 'agents' say where everything is and how many wait, ride and were left behind. Buses set off at the
+# first step.
 stop Homes 160,97 both
 stop Market 250,197 both
 stop Works 820,303 both
@@ -232,3 +233,9 @@ stop West 103,250 both
 stop North 250,403 both
 line bus 1 Homes Market Works Quay return every=180
 line bus 2 West North Market loop every=240
+# A person takes the bus where that is quicker than walking: these two walk to a stop, wait, ride and walk on.
+# (The lines come first, or they would set off on foot.)
+agent person 100,100
+send a14 1300,210
+agent person 900,300
+send a15 100,100

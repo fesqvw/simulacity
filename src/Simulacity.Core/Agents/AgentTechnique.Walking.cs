@@ -13,7 +13,8 @@ public sealed partial class AgentTechnique
     private WalkNetwork? _walk; // Worked out as it is needed, and kept until the roads change.
     private (RoadNetwork Roads, long Version) _walkOf;
 
-    private WalkNetwork WalkFor(RoadNetwork roads)
+    /// <summary>Where people can walk on the roads as they are.</summary>
+    internal WalkNetwork WalkFor(RoadNetwork roads)
     {
         if (_walk is null || _walkOf != (roads, roads.Version))
         {
@@ -47,6 +48,7 @@ public sealed partial class AgentTechnique
             return false;
         }
 
+        LeaveTrip(agent);
         agent.Goal = point;
         agent.At = null;
         agent.RouteCutShort = false;
@@ -61,6 +63,44 @@ public sealed partial class AgentTechnique
 
         return true;
     }
+
+    // Sent somewhere another way, a person is no longer waiting for or riding a bus.
+    private static void LeaveTrip(Agent agent)
+    {
+        agent.Trip = null;
+        agent.RidingIn = null;
+        agent.WaitingAt = null;
+    }
+
+    /// <summary>
+    /// The place on a pavement or footpath where a person is, or <see langword="null"/> if it has yet to walk from
+    /// its node (which it then starts from any corner of) or there is nowhere to walk.
+    /// </summary>
+    internal WalkPosition? PlaceOfWalker(RoadNetwork roads, Agent agent)
+    {
+        WalkNetwork network = WalkFor(roads);
+        if (agent.State != AgentState.Travelling && !agent.IsPlacedOnWalk && agent.Node is { } from
+            && network.NodesAt(from).Any())
+        {
+            return null;
+        }
+
+        return Crossing(network, agent) ?? network.Nearest(agent.Position, FootingReach) ?? network.Nearest(agent.Position);
+    }
+
+    /// <summary>Stands a person still somewhere, waiting or off a bus, with no walk.</summary>
+    internal static void Halt(Agent agent, AgentState state, Point3 position, double heading)
+    {
+        Transit.Passenger? trip = agent.Trip;
+        Stop(null!, agent, state, null, position);
+        agent.Trip = trip;
+        agent.Heading = heading;
+        agent.IsPlacedOnWalk = true;
+    }
+
+    /// <summary>Sends a walker to a node or a point, without a bus.</summary>
+    internal bool SendOnFoot(RoadNetwork roads, Agent agent, NodeId? node, RoadPoint? point) =>
+        SendWalking(roads, agent, node, point);
 
     private WalkRoute? FindWalk(RoadNetwork roads, Agent agent, NodeId? node, RoadPoint? point, double reach)
     {
