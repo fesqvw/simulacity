@@ -232,12 +232,14 @@ public sealed partial class AgentTechnique : ISimulationTechnique
 
         RoadNetwork roads = world.Roads;
         var vehicles = new List<Agent>();
+        var walkers = new List<Agent>();
         foreach (Agent agent in _agents)
         {
             agent.CurrentSpeed = 0;
             agent.IsBlocked = false;
             agent.HeldFromAhead = false;
             agent.IsWaitingToSetOff = false;
+            agent.IsAtKerb = false;
             FollowPoints(roads, agent);
             if (agent.State != AgentState.Travelling)
             {
@@ -251,7 +253,7 @@ public sealed partial class AgentTechnique : ISimulationTechnique
 
             if (agent.Kind == AgentKind.Person)
             {
-                StepWalker(roads, agent, deltaSeconds);
+                walkers.Add(agent);
                 continue;
             }
 
@@ -264,6 +266,8 @@ public sealed partial class AgentTechnique : ISimulationTechnique
             vehicles.Add(agent);
         }
 
+        // People first, so that vehicles know who is on the road before they move.
+        StepWalkers(roads, walkers, vehicles, deltaSeconds);
         MoveVehicles(roads, vehicles, deltaSeconds);
         DealWithJams(roads, vehicles, deltaSeconds);
         _seconds += deltaSeconds;
@@ -589,8 +593,13 @@ public sealed partial class AgentTechnique : ISimulationTechnique
             _corners = new Corners(roads, Options.LateralAcceleration);
         }
 
-        var traffic = new Traffic(roads, Options, _rings, _corners, PlansFor(roads), deltaSeconds, _seconds);
+        var traffic = new Traffic(roads, Options, _rings, _corners, PlansFor(roads), deltaSeconds, _seconds)
+        {
+            Crossings = _closed,
+            CrossingsOf = CrossingPlacesFor(roads),
+        };
         traffic.Run(vehicles);
+        CountCrossingWaits(traffic.HeldAtCrossings, deltaSeconds);
         WrongLaneTurns += traffic.WrongLaneTurns;
         LaneChanges += traffic.LaneChanges;
     }
@@ -795,6 +804,9 @@ public sealed partial class AgentTechnique : ISimulationTechnique
         agent.Walk = null;
         agent.WalkStep = 0;
         agent.DistanceOnWalk = 0;
+        agent.IsAtKerb = false;
+        agent.IsOnCrossing = false;
+        agent.KerbSeconds = 0;
         agent.RouteCutShort = false;
         agent.Holds.Clear();
         agent.JunctionWaitSeconds = 0;

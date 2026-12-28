@@ -44,10 +44,11 @@ public sealed partial class AgentTechnique
     /// <param name="Movement">Which way the vehicle goes through it, and in which lanes.</param>
     /// <param name="Junction">Its layout.</param>
     /// <param name="Red">Whether the vehicle's arm has a red light.</param>
+    /// <param name="Walkers">Whether people are crossing its way through, so that it may not go in yet.</param>
     /// <param name="Entry">How far before the node the junction begins on the way in (decision 0040).</param>
     /// <param name="Exit">How far past the node it ends on the way out.</param>
     private readonly record struct Gate(
-        NodeId Node, double Distance, Movement Movement, Junction Junction, bool Red, double Entry, double Exit);
+        NodeId Node, double Distance, Movement Movement, Junction Junction, bool Red, bool Walkers, double Entry, double Exit);
 
     private static JunctionArm InBy(RouteStep step) => new(step.Segment, AtStart: !step.Forward);
 
@@ -569,8 +570,9 @@ public sealed partial class AgentTechnique
                     && stop >= -Epsilon
                     && !TakenWithOneBefore(agent, hold)
                     && BrakingDistance(agent.Velocity) <= stop + Epsilon
-                    && roads.SignalAt(hold.Node) is { } signal
-                    && !JunctionAt(hold.Node)!.IsGreen(arm, hold.Movement.InLane, signal, seconds))
+                    && (IsClosed(hold.Node, hold.Movement)
+                        || (roads.SignalAt(hold.Node) is { } signal
+                            && !JunctionAt(hold.Node)!.IsGreen(arm, hold.Movement.InLane, signal, seconds))))
                 {
                     from = Math.Min(from, hold.ToNode);
                 }
@@ -650,7 +652,8 @@ public sealed partial class AgentTechnique
                 bool red = movement.In is { } arm && roads.SignalAt(node) is { } signal && !junction.IsGreen(arm, movement.InLane, signal, seconds)
                     && !(junction.IsAmber(arm, movement.InLane, signal, seconds) && BrakingDistance(agent.Velocity) > distance - entry + Epsilon);
                 double exit = movement.Out is { } onward ? junction.StopDistance(onward, radius) : radius;
-                (vehicle.Gates ??= []).Add(new Gate(node, distance, movement, junction, red, entry, exit));
+                bool walkers = IsClosed(node, movement) && BrakingDistance(agent.Velocity) <= Math.Max(0, distance - entry) + Epsilon;
+                (vehicle.Gates ??= []).Add(new Gate(node, distance, movement, junction, red, walkers, entry, exit));
                 reach = Math.Max(reach, distance + exit);
                 return true;
             }
@@ -715,7 +718,7 @@ public sealed partial class AgentTechnique
 
         private void Want(Vehicle vehicle)
         {
-            if (vehicle.Gates is not [{ Red: false }, ..] gates)
+            if (vehicle.Gates is not [{ Red: false, Walkers: false }, ..] gates)
             {
                 return; // Those waiting at a red light are in nobody's way.
             }
@@ -1110,7 +1113,17 @@ public sealed partial class AgentTechnique
                 }
 
                 full |= ringFull;
-                if (!gates[i].Red && !full && !crossed)
+                bool walkers = false;
+                for (int k = i; k < end; k++)
+                {
+                    if (gates[k].Walkers)
+                    {
+                        walkers = true;
+                        HoldAt(gates[k].Node, gates[k].Movement);
+                    }
+                }
+
+                if (!gates[i].Red && !walkers && !full && !crossed)
                 {
                     for (; i < end; i++)
                     {
@@ -1128,7 +1141,7 @@ public sealed partial class AgentTechnique
                     continue;
                 }
 
-                if (gates[i].Red)
+                if (gates[i].Red || walkers)
                 {
                     vehicle.HeldByRed = true;
                 }
@@ -1356,6 +1369,10 @@ public sealed partial class AgentTechnique
 
             travel = FallIn(vehicle, travel);
             travel = GiveWay(vehicle, travel);
+            if (deltaSeconds > 0 && Crossings.Count > 0)
+            {
+                travel = StopAtCrossings(vehicle, travel);
+            }
 
             // Everything that limits how far it goes is applied by here.
             if (vehicle.Gates is not null)

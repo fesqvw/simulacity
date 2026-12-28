@@ -1,6 +1,7 @@
 using Simulacity.Core.Agents;
 using Simulacity.Core.Buildings;
 using Simulacity.Core.Geometry;
+using Simulacity.Core.Roads;
 
 namespace Simulacity.Core.Demand;
 
@@ -71,6 +72,12 @@ public sealed class Commuter
 
     /// <summary>The agent on the road, while <see cref="Leg"/> is <see cref="CommuterLeg.ToWork"/> or <see cref="CommuterLeg.ToHome"/>; otherwise <see langword="null"/>.</summary>
     public Agent? Agent { get; internal set; }
+
+    /// <summary>
+    /// How it travels: <see cref="TravelModes.Foot"/> or <see cref="TravelModes.Car"/>, or none if there is no way.
+    /// It is chosen while it is at home, and kept until it is back.
+    /// </summary>
+    public TravelModes Mode { get; internal set; }
 
     /// <summary>
     /// Whether the commuter is no longer part of the plan (its job or home is gone, or someone nearer

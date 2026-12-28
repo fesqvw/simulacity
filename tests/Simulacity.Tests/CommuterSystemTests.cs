@@ -17,7 +17,9 @@ public class CommuterSystemTests
     private readonly SegmentId[] _s;
 
     // Everyone leaves exactly at 07:00 and 17:00, so the tests can say exactly when things happen.
-    private static readonly CommuterOptions Together = new() { DepartureSpreadHours = 0 };
+    // Cars only, on the 1,440 s day the tick numbers here go by. Walking and the day's defaults have tests of their own.
+    private static readonly CommuterOptions Cars = new() { Modes = TravelModes.Car, DayLengthSeconds = 1440, StartHour = 6 };
+    private static readonly CommuterOptions Together = Cars with { DepartureSpreadHours = 0 };
 
     public CommuterSystemTests()
     {
@@ -132,11 +134,11 @@ public class CommuterSystemTests
         At(BuildingType.Commercial, 1);
         At(BuildingType.Commercial, 1, 1);
 
-        CommuterSystem seven = _simulation.EnableCommuters(new CommuterOptions { ResidentsPerAgent = 7 });
+        CommuterSystem seven = _simulation.EnableCommuters(Cars with { ResidentsPerAgent = 7 });
         // Each home-and-workplace pair is split on its own: 10 residents go to each of two shops.
         Assert.Equal([7, 3, 7, 3], seven.Commuters.Select(commuter => commuter.Residents));
 
-        CommuterSystem all = _simulation.EnableCommuters(new CommuterOptions { ResidentsPerAgent = 1000 });
+        CommuterSystem all = _simulation.EnableCommuters(Cars with { ResidentsPerAgent = 1000 });
         Assert.Equal([10, 10], all.Commuters.Select(commuter => commuter.Residents));
     }
 
@@ -244,7 +246,7 @@ public class CommuterSystemTests
             }
 
             var simulation = Instant.Simulation(world);
-            CommuterSystem commuters = simulation.EnableCommuters();
+            CommuterSystem commuters = simulation.EnableCommuters(Cars);
             return [.. commuters.Commuters.Select(commuter => (commuter.MorningDeparture, commuter.EveningDeparture))];
         }
 
@@ -264,7 +266,7 @@ public class CommuterSystemTests
     [Fact]
     public void Staggered_commuters_really_leave_at_different_ticks()
     {
-        CommuterSystem commuters = HomeAndWork(options: new CommuterOptions { ResidentsPerAgent = 2 });
+        CommuterSystem commuters = HomeAndWork(options: Cars with { ResidentsPerAgent = 2 });
         Assert.Equal(10, commuters.Commuters.Count);
         var departureTicks = new Dictionary<CommuterId, long>();
         for (int tick = 0; tick < 200; tick++)
@@ -290,7 +292,7 @@ public class CommuterSystemTests
         At(BuildingType.Residential, 0);
         At(BuildingType.Commercial, 1);
         At(BuildingType.Commercial, 1, 1);
-        CommuterSystem commuters = _simulation.EnableCommuters(new CommuterOptions { StartHour = 20, DepartureSpreadHours = 0 });
+        CommuterSystem commuters = _simulation.EnableCommuters(Cars with { StartHour = 20, DepartureSpreadHours = 0 });
 
         Steps(60 * 10);
 
@@ -319,20 +321,20 @@ public class CommuterSystemTests
     [Fact]
     public void People_can_walk_to_work()
     {
-        CommuterSystem commuters = HomeAndWork(options: new CommuterOptions { AgentKind = AgentKind.Person, DepartureSpreadHours = 0 });
+        CommuterSystem commuters = HomeAndWork(options: Together with { Modes = TravelModes.Foot });
 
         StepUntil(() => _simulation.Agents.Count > 0);
 
         Assert.All(_simulation.Agents, agent => Assert.Equal(AgentKind.Person, agent.Kind));
-        Assert.All(_simulation.Agents, agent => Assert.Equal(Agent.DefaultPersonSpeed, agent.Speed));
+        Assert.All(_simulation.Agents, agent => Assert.InRange(agent.Speed, 1.2, 1.6));
         int walk = StepUntil(() => commuters.Commuters.All(commuter => commuter.Leg == CommuterLeg.AtWork));
-        Assert.InRange(walk, 77, 79); // 108.5 m from door to door for the farther shop.
+        Assert.InRange(walk, 65, 95); // About 108 m from door to door for the farther shop.
     }
 
     [Fact]
     public void A_given_speed_overrides_the_default()
     {
-        HomeAndWork(options: new CommuterOptions { AgentSpeed = 100, DepartureSpreadHours = 0 });
+        HomeAndWork(options: Cars with { AgentSpeed = 100, DepartureSpreadHours = 0 });
 
         StepUntil(() => _simulation.Agents.Count > 0);
 
@@ -509,7 +511,7 @@ public class CommuterSystemTests
     [Fact]
     public void A_commuter_stuck_on_the_road_is_taken_off_it_after_two_hours()
     {
-        var options = new CommuterOptions { DepartureSpreadHours = 0, AgentSpeed = 1, AccessDistance = 50 };
+        var options = Cars with { DepartureSpreadHours = 0, AgentSpeed = 1, AccessDistance = 50 };
         CommuterSystem commuters = HomeAndWork(workNode: 5, options: options);
         StepUntil(() => _simulation.Agents.Count > 0);
         Steps(150);
@@ -651,7 +653,7 @@ public class CommuterSystemTests
             At(BuildingType.Commercial, k, 1);
         }
 
-        CommuterSystem commuters = _simulation.EnableCommuters(new CommuterOptions { ResidentsPerAgent = 5 });
+        CommuterSystem commuters = _simulation.EnableCommuters(Cars with { ResidentsPerAgent = 5 });
         int agentTicks = 0;
         for (int tick = 0; tick < 4 * 1440; tick++)
         {

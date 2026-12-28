@@ -105,7 +105,7 @@ public class WideJunctionTests
     private NodeId Node(double x, double y) => _world.Roads.AddNode(new Point3(x, y, 0)).Id;
 
     private SegmentId Road(NodeId from, NodeId to, int lanes) =>
-        Assert.Single(_world.AddRoad(from, to, null, lanes, lanes).Segments).Id;
+        Assert.Single(_world.AddRoad(from, to, null, lanes, lanes, pavements: Pavements.None).Segments).Id;
 
     private Contracts.SimulationSnapshot Snapshot() => SnapshotBuilder.From(new Simulation(_world));
 }

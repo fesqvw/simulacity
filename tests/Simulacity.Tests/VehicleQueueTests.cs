@@ -222,9 +222,9 @@ public class VehicleQueueTests
         NodeId n = world.Roads.AddNode(new Point3(100, 500, 0)).Id;
         NodeId c = world.Roads.AddNode(new Point3(100, 400, 0)).Id;
         NodeId e = world.Roads.AddNode(new Point3(200, 400, 0)).Id;
-        world.AddRoad(w, c);
-        world.AddRoad(n, c);
-        world.AddRoad(c, e);
+        world.AddRoad(w, c, pavements: Pavements.None);
+        world.AddRoad(n, c, pavements: Pavements.None);
+        world.AddRoad(c, e, pavements: Pavements.None);
         var technique = Instant.Technique();
 
         Agent fromNorth = technique.AddAgent(world, AgentKind.Vehicle, n, 14);
@@ -257,9 +257,9 @@ public class VehicleQueueTests
         NodeId n = world.Roads.AddNode(new Point3(100, 500, 0)).Id;
         NodeId c = world.Roads.AddNode(new Point3(100, 400, 0)).Id;
         NodeId e = world.Roads.AddNode(new Point3(200, 400, 0)).Id;
-        world.AddRoad(w, c);
-        world.AddRoad(n, c);
-        world.AddRoad(c, e);
+        world.AddRoad(w, c, pavements: Pavements.None);
+        world.AddRoad(n, c, pavements: Pavements.None);
+        world.AddRoad(c, e, pavements: Pavements.None);
         var technique = Instant.Technique();
 
         Agent low = technique.AddAgent(world, AgentKind.Vehicle, n, 14);

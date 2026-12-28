@@ -36,6 +36,7 @@ public sealed class RoadNetwork
     private readonly Dictionary<SegmentId, SegmentGeometry> _geometry = [];
     private readonly Dictionary<SegmentId, SplitPiece[]> _splits = [];
     private readonly Dictionary<NodeId, TrafficSignal> _signals = [];
+    private readonly Dictionary<NodeId, Crossing> _crossings = [];
 
     // What each signalled junction's left-turn stages were last called for, by node and phase (decision 0042).
     private readonly Dictionary<(NodeId Node, int Phase), (long Cycle, IReadOnlySet<JunctionArm> Arms)> _leftCalls = [];
@@ -321,22 +322,7 @@ public sealed class RoadNetwork
         var replaced = new List<RoadSplit>();
         foreach ((SegmentId id, List<Piece> pieces) in splits)
         {
-            // The arrows belong to the ends of the road, so they go to the first and last pieces.
-            _arrows.TryGetValue(new JunctionArm(id, true), out TurnArrows[]? atStart);
-            _arrows.TryGetValue(new JunctionArm(id, false), out TurnArrows[]? atEnd);
-            RemoveSegment(id);
-            List<RoadSegment> added = AddPieces(pieces);
-            if (atStart is not null)
-            {
-                _arrows[new JunctionArm(added[0].Id, true)] = atStart;
-            }
-
-            if (atEnd is not null)
-            {
-                _arrows[new JunctionArm(added[^1].Id, false)] = atEnd;
-            }
-
-            _splits.Add(id, [.. added.Select(segment => new SplitPiece(segment.Id, segment.Start, segment.End, LengthOf(segment.Id)))]);
+            List<RoadSegment> added = ReplaceWithPieces(id, pieces);
             replaced.Add(new RoadSplit(id, added));
         }
 
@@ -526,6 +512,7 @@ public sealed class RoadNetwork
         _nodeGrid.Remove(_nodes[id]);
         _nodes.Remove(id);
         _signals.Remove(id);
+        _crossings.Remove(id);
         ForgetLeftCalls(id);
         Version++;
         return true;
@@ -694,6 +681,124 @@ public sealed class RoadNetwork
         }
 
         _signals[id] = signal;
+    }
+
+    /// <summary>The marked crossing on a node, or <see langword="null"/> if there is none.</summary>
+    public Crossing? CrossingAt(NodeId id) => _crossings.GetValueOrDefault(id);
+
+    /// <summary>
+    /// Marks a crossing on a node, or with <see langword="null"/> takes the marking away (decision 0049). It only
+    /// works where two or more roads meet.
+    /// </summary>
+    /// <exception cref="KeyNotFoundException">There is no such node.</exception>
+    public void SetCrossing(NodeId id, Crossing? crossing)
+    {
+        GetNode(id);
+        if (crossing == CrossingAt(id))
+        {
+            return;
+        }
+
+        if (crossing is null)
+        {
+            _crossings.Remove(id);
+        }
+        else
+        {
+            _crossings[id] = crossing;
+        }
+
+        Version++;
+    }
+
+    /// <summary>The nodes with marked crossings, in no particular order.</summary>
+    internal IEnumerable<(NodeId Node, Crossing Crossing)> MarkedCrossings => _crossings.Select(pair => (pair.Key, pair.Value));
+
+    /// <summary>
+    /// The road (not footpath) nearest a point in plan, no farther than <paramref name="reach"/> metres, and how far
+    /// along it in plan the nearest place is.
+    /// </summary>
+    public bool TryFindRoadNear(Point3 near, double reach, [NotNullWhen(true)] out RoadSegment? road, out double along)
+    {
+        road = null;
+        along = 0;
+        double nearest = reach * reach;
+        foreach (RoadSegment segment in _segments.Values.Where(s => s.Kind == RoadKind.Road).OrderBy(s => s.Id.Value))
+        {
+            (double there, double squared) = Polyline.Nearest(PolylineOf(segment.Id), near, reverse: false);
+            if (squared <= nearest && (road is null || squared < nearest))
+            {
+                (road, along, nearest) = (segment, there, squared);
+            }
+        }
+
+        return road is not null;
+    }
+
+    /// <summary>
+    /// Splits a segment in two at the place on it nearest a point, with a new node there. Nothing about the road
+    /// moves or changes otherwise.
+    /// </summary>
+    /// <returns>The new node, or the end node already at that place.</returns>
+    /// <exception cref="KeyNotFoundException">There is no such segment.</exception>
+    public RoadNode SplitAt(SegmentId id, Point3 near)
+    {
+        RoadSegment segment = GetSegment(id);
+        SegmentGeometry geometry = _geometry[id];
+        IReadOnlyList<Point3> line = geometry.Polyline;
+        double[] distances = geometry.PlanDistances;
+        double best = 0, nearest = double.PositiveInfinity;
+        for (int i = 1; i < line.Count; i++)
+        {
+            double dx = line[i].X - line[i - 1].X, dy = line[i].Y - line[i - 1].Y;
+            double square = (dx * dx) + (dy * dy);
+            double t = square > 0 ? Math.Clamp((((near.X - line[i - 1].X) * dx) + ((near.Y - line[i - 1].Y) * dy)) / square, 0, 1) : 0;
+            double x = line[i - 1].X + (dx * t) - near.X, y = line[i - 1].Y + (dy * t) - near.Y;
+            if ((x * x) + (y * y) < nearest)
+            {
+                nearest = (x * x) + (y * y);
+                best = distances[i - 1] + (Math.Sqrt(square) * t);
+            }
+        }
+
+        if (best <= SnapDistance)
+        {
+            return _nodes[segment.Start];
+        }
+
+        if (best >= distances[^1] - SnapDistance)
+        {
+            return _nodes[segment.End];
+        }
+
+        var newNodes = new List<RoadNode>();
+        RoadNode node = PlanNode(PointAt(line, distances, best), newNodes);
+        List<Piece> pieces = PlanPieces(segment.Start, segment.End, line, distances, [new Cut(best, node.Id)], newNodes,
+            segment.SpeedLimit, segment.LanesForward, segment.LanesBackward, segment.Kind, segment.Pavements);
+        node = AddNode(node.Position);
+        ReplaceWithPieces(id, pieces);
+        return node;
+    }
+
+    private List<RoadSegment> ReplaceWithPieces(SegmentId id, List<Piece> pieces)
+    {
+        // The arrows belong to the ends of the road, so they go to the first and last pieces.
+        _arrows.TryGetValue(new JunctionArm(id, true), out TurnArrows[]? atStart);
+        _arrows.TryGetValue(new JunctionArm(id, false), out TurnArrows[]? atEnd);
+        RemoveSegment(id);
+        List<RoadSegment> added = AddPieces(pieces);
+        if (atStart is not null)
+        {
+            _arrows[new JunctionArm(added[0].Id, true)] = atStart;
+        }
+
+        if (atEnd is not null)
+        {
+            _arrows[new JunctionArm(added[^1].Id, false)] = atEnd;
+        }
+
+        _splits.Add(id, [.. added.Select(segment => new SplitPiece(segment.Id, segment.Start, segment.End, LengthOf(segment.Id)))]);
+        return added;
     }
 
     /// <summary>The nodes with traffic signals, in no particular order.</summary>

@@ -135,6 +135,15 @@ public static class MapView
     /// <summary>How far from the node a light is drawn, in characters.</summary>
     private const double LightOffset = 1.5;
 
+    /// <summary>The character for a crossing without lights, where vehicles stop for people (decision 0049).</summary>
+    public const char ZebraCrossing = 'z';
+
+    /// <summary>The character for a crossing whose walk light shows.</summary>
+    public const char WalkCrossing = 'w';
+
+    /// <summary>The character for a crossing whose walk light doesn't show.</summary>
+    public const char WaitCrossing = 'd';
+
     /// <summary>The character for a residential building.</summary>
     public const char Residential = 'R';
 
@@ -165,6 +174,12 @@ public static class MapView
     /// <summary>What is added to the key while the map has traffic signals.</summary>
     public const string SignalLegend = "   S signals   g green   x red";
 
+    /// <summary>What is added to the key while the map has crossings.</summary>
+    public const string CrossingLegend = "   z zebra";
+
+    /// <summary>What is added to the key while the map has crossings with walk lights.</summary>
+    public const string WalkLightLegend = "   w walk   d don't walk";
+
     /// <summary>The key that replaces <see cref="Legend"/> while speed limits are shown.</summary>
     public const string SpeedLimitLegend =
         "Speed limits: a road's digit is its limit in tens of km/h (3 = 30), + over 90; # = : have none   o node";
@@ -176,11 +191,13 @@ public static class MapView
     private const int RoadLayer = 3;
     private const int BuildingLayer = 4;
     private const int BridgeLayer = 5;
-    private const int NodeLayer = 6;
-    private const int LightLayer = 7;
-    private const int PersonLayer = 8;
-    private const int VehicleLayer = 9;
-    private const int HeldUpLayer = 10;
+    private const int CrossingLayer = 6;
+    private const int NodeLayer = 7;
+    private const int LightLayer = 8;
+    private const int NodeCrossingLayer = 9;
+    private const int PersonLayer = 10;
+    private const int VehicleLayer = 11;
+    private const int HeldUpLayer = 12;
 
     /// <summary>
     /// Draws the whole map, scaled to fit in at most <paramref name="maxColumns"/> by
@@ -252,6 +269,7 @@ public static class MapView
         }
 
         DrawLights(canvas, snapshot, view);
+        DrawCrossings(canvas, snapshot);
 
         // Agents are on top of everything. Where a person and a vehicle share a character, the vehicle
         // shows, and a held-up vehicle shows over both; of two alike, the one with the higher ID.
@@ -308,6 +326,50 @@ public static class MapView
                 break;
             }
         }
+    }
+
+    /// <summary>Puts each crossing where it lies along its road.</summary>
+    private static void DrawCrossings(Canvas canvas, SimulationSnapshot snapshot)
+    {
+        if (snapshot.Roads.Nodes.All(node => node.Crossings is null))
+        {
+            return;
+        }
+
+        Dictionary<int, RoadSegmentSnapshot> segments = snapshot.Roads.Segments.ToDictionary(segment => segment.Id);
+        foreach (CrossingSnapshot crossing in snapshot.Roads.Nodes.SelectMany(node => node.Crossings ?? []))
+        {
+            if (!segments.TryGetValue(crossing.Segment, out RoadSegmentSnapshot? segment) || segment.Points.Count < 2)
+            {
+                continue;
+            }
+
+            Position at = Along(segment.Points, crossing.AtStart, crossing.Distance);
+            char symbol = crossing.Kind == CrossingKindSnapshot.Zebra ? ZebraCrossing
+                : crossing.Walk ? WalkCrossing : WaitCrossing;
+
+            // One at the node itself takes its place; another gives way to the node where the two share a character.
+            canvas.Plot(at.X, at.Y, symbol, crossing.Distance > 0 ? CrossingLayer : NodeCrossingLayer);
+        }
+    }
+
+    // The point some way in plan along a road from one of its ends.
+    private static Position Along(IReadOnlyList<Position> points, bool fromStart, double distance)
+    {
+        Position At(int i) => points[fromStart ? i : points.Count - 1 - i];
+        for (int i = 1; i < points.Count; i++)
+        {
+            Position a = At(i - 1), b = At(i);
+            double length = Math.Sqrt(((b.X - a.X) * (b.X - a.X)) + ((b.Y - a.Y) * (b.Y - a.Y)));
+            if (distance <= length && length > 0)
+            {
+                return new Position(Lerp(a.X, b.X, distance / length), Lerp(a.Y, b.Y, distance / length), a.Z);
+            }
+
+            distance -= length;
+        }
+
+        return At(points.Count - 1);
     }
 
     /// <summary>The ground elevation under a position, interpolated bilinearly between the corners of its cell (decision 0009).</summary>

@@ -20,7 +20,7 @@ public class DrivingTests
 
     private NodeId Node(double x, double y = 500) => _world.Roads.AddNode(new Point3(x, y, 0)).Id;
 
-    private SegmentId Road(NodeId from, NodeId to) => _world.AddRoad(from, to).Segments.Single().Id;
+    private SegmentId Road(NodeId from, NodeId to) => _world.AddRoad(from, to, pavements: Pavements.None).Segments.Single().Id;
 
     private Agent Drive(NodeId from, NodeId to, double speed, double at = 0)
     {
