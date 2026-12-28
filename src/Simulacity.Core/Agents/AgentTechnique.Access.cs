@@ -21,6 +21,11 @@ public sealed partial class AgentTechnique
         var agent = new Agent(new AgentId(_nextId), kind, speed, at, world.Roads);
         _nextId++;
         _agents.Add(agent);
+        if (kind == AgentKind.Person)
+        {
+            StandOnWalk(world.Roads, agent);
+        }
+
         return agent;
     }
 
@@ -39,6 +44,11 @@ public sealed partial class AgentTechnique
         if (!roads.ContainsSegment(destination.Segment))
         {
             return false;
+        }
+
+        if (agent.Kind == AgentKind.Person)
+        {
+            return SendWalking(roads, agent, node: null, destination);
         }
 
         if (agent.State == AgentState.Travelling && !HasNotSetOff(agent))
@@ -79,7 +89,7 @@ public sealed partial class AgentTechnique
                 origin = HasNotSetOff(agent) ? agent.Route!.Steps[0].From : NearestExistingEnd(roads, agent);
             }
 
-            origin ??= Router.FindNearestNode(roads, agent.Position);
+            origin ??= Router.FindNearestRoadNode(roads, agent.Position);
             route = origin is { } node ? PointRouting.FromNode(roads, node, destination, cost) : null;
             from = default;
         }

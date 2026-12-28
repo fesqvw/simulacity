@@ -6,6 +6,7 @@ using Simulacity.Core.Geometry;
 using Simulacity.Core.Land;
 using Simulacity.Core.Roads;
 using Simulacity.Core.Routing;
+using Simulacity.Core.Walking;
 
 namespace Simulacity.Simulator;
 
@@ -68,7 +69,53 @@ public static class SnapshotBuilder
             OnRoad = agent.State == AgentState.Travelling && agent.Route is { } route && agent.StepIndex < route.Steps.Count
                 ? ToLocation(agent, route, simulation.Technique is AgentTechnique technique ? technique.NextLane(simulation.World.Roads, agent) : 0)
                 : null,
+            OnWalk = agent.State == AgentState.Travelling && agent.Walk is { } walk ? ToWalk(agent, walk) : null,
         };
+
+    // How much of a walker's way is sent, in metres.
+    private const double WalkAhead = 15;
+
+    private static WalkLocationSnapshot ToWalk(Agent agent, WalkRoute walk)
+    {
+        var ahead = new List<Position> { ToPosition(agent.Position) };
+        double left = WalkAhead;
+        double from = agent.DistanceOnWalk;
+        for (int i = agent.WalkStep; i < walk.Steps.Count && left > 1e-6; i++, from = 0)
+        {
+            // The corners of the step's line beyond where the walker is, then as far as there is left to send.
+            WalkStep step = walk.Steps[i];
+            double to = Math.Min(step.Length, from + left);
+            double along = 0;
+            IReadOnlyList<Point3> path = step.Edge.Path;
+            bool forward = step.To >= step.From;
+            for (int k = 1; k < path.Count; k++)
+            {
+                int corner = forward ? k - 1 : path.Count - k;
+                int next = forward ? k : path.Count - k - 1;
+                double offset = along + path[corner].DistanceTo(path[next]);
+                along = offset;
+                double walked = offset - (forward ? step.From : step.Edge.Length - step.From);
+                if (walked > from + 1e-6 && walked < to - 1e-6)
+                {
+                    Add(path[next]);
+                }
+            }
+
+            Add(step.SampleAt(to).Position);
+            left -= Math.Max(0, to - from);
+        }
+
+        return new WalkLocationSnapshot { Ahead = ahead };
+
+        void Add(Point3 point)
+        {
+            Position position = ToPosition(point);
+            if (position != ahead[^1])
+            {
+                ahead.Add(position);
+            }
+        }
+    }
 
     private static RoadLocationSnapshot ToLocation(Agent agent, Route route, int nextLane)
     {
@@ -158,6 +205,8 @@ public static class SnapshotBuilder
                     [.. roads.PolylineOf(segment.Id).Select(ToPosition)],
                     [.. world.StretchesOf(segment.Id).Select(ToStretch)])
                 {
+                    Kind = segment.Kind == RoadKind.Footpath ? RoadKindSnapshot.Footpath : RoadKindSnapshot.Road,
+                    Pavements = ToPavements(segment.Pavements),
                     SpeedLimit = segment.SpeedLimit,
                     StopAtStart = StopAt(junctions[segment.Start], segment.Id, atStart: true, radius),
                     StopAtEnd = StopAt(junctions[segment.End], segment.Id, atStart: false, radius),
@@ -183,12 +232,21 @@ public static class SnapshotBuilder
     private static TurnArrowsSnapshot[] ArrowsAt(
         RoadNetwork roads, Dictionary<NodeId, Junction?> junctions, RoadSegment segment, bool atStart)
     {
+        if (segment.Kind == RoadKind.Footpath)
+        {
+            return [];
+        }
+
         var arm = new JunctionArm(segment.Id, atStart);
         IReadOnlyList<TurnArrows> arrows = junctions[atStart ? segment.Start : segment.End] is { } junction
             ? junction.ArrowsAt(arm)
             : roads.TurnArrowsAt(arm);
         return [.. arrows.Select(ToArrows)];
     }
+
+    private static PavementsSnapshot ToPavements(Pavements pavements) =>
+        ((pavements & Pavements.Left) != 0 ? PavementsSnapshot.Left : 0)
+        | ((pavements & Pavements.Right) != 0 ? PavementsSnapshot.Right : 0);
 
     private static TurnArrowsSnapshot ToArrows(TurnArrows arrows) =>
         ((arrows & TurnArrows.Left) != 0 ? TurnArrowsSnapshot.Left : 0)

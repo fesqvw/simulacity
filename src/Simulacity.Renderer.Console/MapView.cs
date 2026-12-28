@@ -117,6 +117,9 @@ public static class MapView
     /// <summary>The character for a road below the ground.</summary>
     public const char Tunnel = ':';
 
+    /// <summary>The character for a footpath on the ground (decision 0049).</summary>
+    public const char Footpath = ',';
+
     /// <summary>The character for a road node.</summary>
     public const char Node = 'o';
 
@@ -156,6 +159,9 @@ public static class MapView
     /// <summary>The key to the characters, to print under the map. The buildings and the agents have keys of their own, <see cref="BuildingColours.Legend"/> and <see cref="AgentColours.Legend"/>.</summary>
     public const string Legend = ". ground   ~ water   # road   = bridge   : tunnel   o node";
 
+    /// <summary>What is added to the key while the map has footpaths.</summary>
+    public const string FootpathLegend = "   , footpath";
+
     /// <summary>What is added to the key while the map has traffic signals.</summary>
     public const string SignalLegend = "   S signals   g green   x red";
 
@@ -166,14 +172,15 @@ public static class MapView
     // Lowest to highest priority: what's drawn later only replaces what's drawn earlier if it ranks higher.
     private const int LandLayer = 0;
     private const int TunnelLayer = 1;
-    private const int RoadLayer = 2;
-    private const int BuildingLayer = 3;
-    private const int BridgeLayer = 4;
-    private const int NodeLayer = 5;
-    private const int LightLayer = 6;
-    private const int PersonLayer = 7;
-    private const int VehicleLayer = 8;
-    private const int HeldUpLayer = 9;
+    private const int FootpathLayer = 2;
+    private const int RoadLayer = 3;
+    private const int BuildingLayer = 4;
+    private const int BridgeLayer = 5;
+    private const int NodeLayer = 6;
+    private const int LightLayer = 7;
+    private const int PersonLayer = 8;
+    private const int VehicleLayer = 9;
+    private const int HeldUpLayer = 10;
 
     /// <summary>
     /// Draws the whole map, scaled to fit in at most <paramref name="maxColumns"/> by
@@ -229,7 +236,8 @@ public static class MapView
             foreach (RoadStretchSnapshot stretch in segment.Stretches)
             {
                 canvas.DrawStretch(
-                    stretch, showSpeedLimits && segment.SpeedLimit is { } limit ? SpeedLimitSymbol(limit) : null);
+                    stretch, showSpeedLimits && segment.SpeedLimit is { } limit ? SpeedLimitSymbol(limit) : null,
+                    segment.Kind == RoadKindSnapshot.Footpath);
             }
         }
 
@@ -381,13 +389,13 @@ public static class MapView
             }
         }
 
-        public void DrawStretch(RoadStretchSnapshot stretch, char? speedLimit)
+        public void DrawStretch(RoadStretchSnapshot stretch, char? speedLimit, bool footpath)
         {
             (char symbol, int layer) = stretch.Level switch
             {
                 RoadLevelKind.Bridge => (Bridge, BridgeLayer),
                 RoadLevelKind.Tunnel => (Tunnel, TunnelLayer),
-                _ => (Road, RoadLayer),
+                _ => footpath ? (Footpath, FootpathLayer) : (Road, RoadLayer),
             };
 
             for (int i = 1; i < stretch.Points.Count; i++)

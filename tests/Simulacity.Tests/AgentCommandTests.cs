@@ -122,7 +122,7 @@ public class AgentCommandTests : InterpreterTest
         CommandResult result = await _interpreter.ExecuteAsync("send a1 n3");
 
         Assert.True(result.Succeeded, result.Output);
-        Assert.Equal("Sent person a1 to node n3, 80 m by road.", result.Output);
+        Assert.Equal("Sent person a1 to node n3, 69.6 m on foot.", result.Output);
         Agent agent = Assert.Single(Simulation.Agents);
         Assert.Equal((AgentState.Travelling, new NodeId(3)), (agent.State, agent.Destination));
         AgentSnapshot sent = Assert.Single(Assert.Single(_publisher.Published).Agents);
@@ -166,7 +166,7 @@ public class AgentCommandTests : InterpreterTest
         CommandResult result = await _interpreter.ExecuteAsync("send a1 n4");
 
         Assert.False(result.Succeeded);
-        Assert.Equal("There is no road route for a1 to n4.", result.Output);
+        Assert.Equal("There is no way on foot for a1 to n4.", result.Output);
         Assert.Equal(AgentState.Idle, Simulation.Agents[0].State);
         Assert.Empty(_publisher.Published);
     }

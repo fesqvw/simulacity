@@ -98,9 +98,23 @@ public sealed class RoadProximity
                 {
                     AddLine(Ribbons.Offset(points, lane * RoadDimensions.LaneWidth), stretch.Level);
                 }
+
+                if (segment.Pavements.HasFlag(PavementsSnapshot.Right))
+                {
+                    AddLine(Ribbons.Offset(points, -PavementLine(segment.LanesForward)), stretch.Level);
+                }
+
+                if (segment.Pavements.HasFlag(PavementsSnapshot.Left))
+                {
+                    AddLine(Ribbons.Offset(points, PavementLine(segment.LanesBackward)), stretch.Level);
+                }
             }
         }
     }
+
+    // One more line for a pavement, placed so that what keeps its usual distance from it keeps off the middle of the
+    // pavement, where people walk.
+    private static double PavementLine(int lanes) => ((Math.Max(lanes, 1) - 1) * RoadDimensions.LaneWidth) + 0.8;
 
     /// <summary>Every piece that comes within a distance of a rectangle.</summary>
     public IEnumerable<RoadPiece> Within(PlanRect rect, double distance)

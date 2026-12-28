@@ -7,6 +7,50 @@ namespace Simulacity.Core.Roads;
 /// <param name="Position">Where the node is, in world coordinates.</param>
 public sealed record RoadNode(NodeId Id, Point3 Position);
 
+/// <summary>What a segment is for (decision 0049).</summary>
+public enum RoadKind
+{
+    /// <summary>A road for vehicles, with pavements for people.</summary>
+    Road,
+
+    /// <summary>A path for people only.</summary>
+    Footpath,
+}
+
+/// <summary>Which sides of a road have a pavement, seen from its start node (decision 0049).</summary>
+[Flags]
+public enum Pavements
+{
+    /// <summary>Neither side.</summary>
+    None = 0,
+
+    /// <summary>The left side.</summary>
+    Left = 1,
+
+    /// <summary>The right side.</summary>
+    Right = 2,
+
+    /// <summary>Both sides.</summary>
+    Both = Left | Right,
+}
+
+/// <summary>Who may use a segment.</summary>
+[Flags]
+public enum TravelModes
+{
+    /// <summary>Nobody.</summary>
+    None = 0,
+
+    /// <summary>People on foot.</summary>
+    Foot = 1,
+
+    /// <summary>Cars.</summary>
+    Car = 2,
+
+    /// <summary>Buses.</summary>
+    Bus = 4,
+}
+
 /// <summary>A road between two nodes of the road graph (decision 0009).</summary>
 /// <param name="Id">The segment's stable ID.</param>
 /// <param name="Start">The node the segment starts at.</param>
@@ -24,9 +68,21 @@ public sealed record RoadNode(NodeId Id, Point3 Position);
 /// pieces when the segment is split.
 /// </param>
 /// <param name="LanesBackward">The number of lanes from <paramref name="End"/> to <paramref name="Start"/>, 1 or more.</param>
+/// <param name="Kind">
+/// A road or a footpath (decision 0049). Vehicles never use a footpath. Its lanes are 1 and mean nothing, and it
+/// has no speed limit and no pavements. Splitting keeps the kind.
+/// </param>
+/// <param name="Pavements">Which sides of a road have a pavement. Splitting keeps them.</param>
 public sealed record RoadSegment(
-    SegmentId Id, NodeId Start, NodeId End, SegmentShape Shape, double? SpeedLimit = null, int LanesForward = 1, int LanesBackward = 1)
+    SegmentId Id, NodeId Start, NodeId End, SegmentShape Shape, double? SpeedLimit = null, int LanesForward = 1, int LanesBackward = 1,
+    RoadKind Kind = RoadKind.Road, Pavements Pavements = Pavements.Both)
 {
+    /// <summary>The width of a pavement or a footpath, in metres.</summary>
+    public const double PavementWidth = 2;
+
+    /// <summary>Who may use the segment, which its <see cref="Kind"/> decides.</summary>
+    public TravelModes Access => Kind == RoadKind.Footpath ? TravelModes.Foot : TravelModes.Foot | TravelModes.Car | TravelModes.Bus;
+
     /// <summary>The width of a lane, in metres.</summary>
     public const double LaneWidth = 3.25;
 

@@ -118,6 +118,12 @@ public static class RoadMeshBuilder
         private void Road(RoadSegmentSnapshot segment, PolylinePath path, RoadLevelKind level, double from, double to)
         {
             IReadOnlyList<Position> centre = new PolylinePath(path.Slice(from, to)).Resample(surface.CellSize / 4);
+            if (segment.Kind == RoadKindSnapshot.Footpath)
+            {
+                Footpath(path, centre, level, from, to);
+                return;
+            }
+
             // Traffic keeps to the right, so the lanes left of the points are the backward ones.
             double leftWidth = RoadDimensions.HalfWidthFor(segment.LanesBackward);
             double rightWidth = RoadDimensions.HalfWidthFor(segment.LanesForward);
@@ -128,6 +134,21 @@ public static class RoadMeshBuilder
             Markings(segment, path, centre, from, to);
             Arrows(segment, path, from, to);
 
+            // A cutting is only as wide as the road, so there are no pavements in it.
+            bool pavementLeft = level != RoadLevelKind.Tunnel && segment.Pavements.HasFlag(PavementsSnapshot.Left);
+            bool pavementRight = level != RoadLevelKind.Tunnel && segment.Pavements.HasFlag(PavementsSnapshot.Right);
+            if (pavementLeft)
+            {
+                Strip(centre, leftOuter, leftOuter += RoadDimensions.PavementWidth, RoadDimensions.KerbLift, RoadColours.Pavement);
+            }
+
+            if (pavementRight)
+            {
+                double kerb = rightOuter;
+                rightOuter += RoadDimensions.PavementWidth;
+                Strip(centre, -rightOuter, -kerb, RoadDimensions.KerbLift, RoadColours.Pavement);
+            }
+
             IReadOnlyList<Position> left = Ribbons.Offset(centre, leftOuter);
             IReadOnlyList<Position> right = Ribbons.Offset(centre, -rightOuter);
             IReadOnlyList<Position> leftReversed = [.. left.Reverse()];
@@ -136,14 +157,97 @@ public static class RoadMeshBuilder
                 DeckSide(right);
                 DeckSide(leftReversed);
                 Underside(right, left);
-                Railing(Ribbons.Offset(centre, leftWidth + 0.25));
-                Railing(Ribbons.Offset(centre, -rightWidth - 0.25));
+                Railing(Ribbons.Offset(centre, pavementLeft ? leftOuter - 0.15 : leftWidth + 0.25));
+                Railing(Ribbons.Offset(centre, pavementRight ? -rightOuter + 0.15 : -rightWidth - 0.25));
                 Piers(segment, path, from, to);
             }
             else if (level == RoadLevelKind.Ground)
             {
                 Embankment(right);
                 Embankment(leftReversed);
+            }
+        }
+
+        private void Footpath(
+            PolylinePath path, IReadOnlyList<Position> centre, RoadLevelKind level, double from, double to)
+        {
+            const double half = RoadDimensions.PavementWidth / 2;
+            Strip(centre, -half, half, RoadDimensions.FootpathLift, RoadColours.Footpath);
+            if (level != RoadLevelKind.Bridge)
+            {
+                return;
+            }
+
+            IReadOnlyList<Position> left = Ribbons.Offset(centre, half), right = Ribbons.Offset(centre, -half);
+            DeckSide(right);
+            DeckSide([.. left.Reverse()]);
+            Underside(right, left);
+            Railing(left);
+            Railing(right);
+
+            // A light footbridge stands on thin posts.
+            int count = (int)Math.Ceiling((to - from) / PierSpacing) - 1;
+            for (int i = 1; i <= count; i++)
+            {
+                PathSample sample = path.At(from + ((to - from) * i / (count + 1)));
+                double ground = surface.HeightAt(sample.Position.X, sample.Position.Y);
+                double under = sample.Position.Z - RoadDimensions.DeckThickness;
+                if (under - ground >= 0.8 && !IsOverRoad(sample.Position, half - RoadDimensions.OuterHalfWidth))
+                {
+                    Solids.AddBox(
+                        Structures, frame, sample.Position with { Z = ground - 0.5 }, sample.Heading, 0.5, 0.5,
+                        under - ground + 0.5, RoadColours.Pier);
+                }
+            }
+        }
+
+        // The pavement round a corner of a junction, from one road's to the next's, outside the kerb.
+        private void Corner(RoadJunction junction, RoadArm first, RoadArm next, IReadOnlyList<Position> kerb)
+        {
+            const double wide = RoadDimensions.PavementWidth;
+            Position from = Mouth(first, first.LeftWidth + RoadDimensions.KerbWidth + wide);
+            Position to = Mouth(next, -next.RightWidth - RoadDimensions.KerbWidth - wide);
+            IReadOnlyList<Position> outer = [from, to];
+            double turn = next.Heading - first.Heading;
+            turn = turn <= 0 ? turn + (2 * Math.PI) : turn;
+            if (junction.Arms.Count == 1 || turn > Math.PI + 0.05)
+            {
+                Position[] round = [.. Ribbons.Offset(kerb, -wide)];
+                (round[0], round[^1]) = (from, to);
+                outer = round;
+            }
+            else
+            {
+                // Where the two pavements' outer edges meet.
+                double ax = -Math.Cos(first.Heading), ay = -Math.Sin(first.Heading);
+                double bx = -Math.Cos(next.Heading), by = -Math.Sin(next.Heading);
+                double cross = (ax * by) - (ay * bx);
+                double t = Math.Abs(cross) > 0.05 ? (((to.X - from.X) * by) - ((to.Y - from.Y) * bx)) / cross : double.NaN;
+                if (Math.Abs(t) < 30)
+                {
+                    outer = [from, new Position(from.X + (ax * t), from.Y + (ay * t), (from.Z + to.Z) / 2), to];
+                }
+            }
+
+            const int pieces = 12;
+            PolylinePath inside = new(kerb), outside = new(outer);
+            Position Inside(int k) => inside.At(inside.Length * k / pieces).Position;
+            Position Outside(int k) => outside.At(outside.Length * k / pieces).Position;
+            for (int k = 1; k <= pieces; k++)
+            {
+                Draping.AddQuad(
+                    Surface, frame, surface, Outside(k - 1), Outside(k), Inside(k), Inside(k - 1),
+                    RoadDimensions.KerbLift, RoadColours.Pavement);
+            }
+
+            if (junction.Level == RoadLevelKind.Bridge)
+            {
+                DeckSide(outer);
+                Railing(outer);
+            }
+            else
+            {
+                Embankment(outer);
             }
         }
 
@@ -185,7 +289,11 @@ public static class RoadMeshBuilder
                     Line(Ribbons.Offset(edge, EdgeLineInset), 0);
                 }
 
-                if (junction.Level == RoadLevelKind.Bridge)
+                if ((first.PavementLeft || next.PavementRight) && junction.Level != RoadLevelKind.Tunnel)
+                {
+                    Corner(junction, first, next, outer);
+                }
+                else if (junction.Level == RoadLevelKind.Bridge)
                 {
                     DeckSide(outer);
                     Railing(Ribbons.Offset(edge, -0.25));
@@ -546,8 +654,9 @@ public static class RoadMeshBuilder
         // A faint band with dashed edges on the ground (or water) above a tunnel, so its course can be seen.
         private void TunnelTrace(RoadSegmentSnapshot segment, PolylinePath path, double from, double to)
         {
-            double leftWidth = RoadDimensions.HalfWidthFor(segment.LanesBackward);
-            double rightWidth = RoadDimensions.HalfWidthFor(segment.LanesForward);
+            bool footpath = segment.Kind == RoadKindSnapshot.Footpath;
+            double leftWidth = footpath ? RoadDimensions.PavementWidth / 2 : RoadDimensions.HalfWidthFor(segment.LanesBackward);
+            double rightWidth = footpath ? leftWidth : RoadDimensions.HalfWidthFor(segment.LanesForward);
             double sunk = surface.Lowest - 100;
             Position[] Sunk(double a, double b) =>
                 [.. new PolylinePath(path.Slice(a, b)).Resample(surface.CellSize / 4).Select(p => p with { Z = sunk })];

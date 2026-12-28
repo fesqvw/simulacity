@@ -59,12 +59,27 @@ public class SnapshotBuilderTests
 
         Assert.Equal(
             [
-                new AgentSnapshot(person.Id.Value, AgentSnapshotKind.Person, new Position(10, 0, 0), 0, AgentSnapshotState.Travelling) { CurrentSpeed = 5, OnRoad = new RoadLocationSnapshot(1, true, 10) { Next = new RoadLegSnapshot(2, true) } },
+                new AgentSnapshot(person.Id.Value, AgentSnapshotKind.Person, new Position(10, 5.2, 0), 0, AgentSnapshotState.Travelling)
+                {
+                    CurrentSpeed = 5,
+                    OnWalk = new WalkLocationSnapshot { Ahead = [new Position(10, 5.2, 0), new Position(14.8, 5.2, 0), new Position(14.8, 15.4, 0)] },
+                },
                 new AgentSnapshot(vehicle.Id.Value, AgentSnapshotKind.Vehicle, new Position(20, 0, 0), 0, AgentSnapshotState.Arrived),
-                new AgentSnapshot(waiting.Id.Value, AgentSnapshotKind.Person, new Position(20, 0, 0), 0, AgentSnapshotState.Idle),
+                new AgentSnapshot(waiting.Id.Value, AgentSnapshotKind.Person, new Position(14.8, 5.2, 0), 0, AgentSnapshotState.Idle),
             ],
-            snapshot.Agents);
+            snapshot.Agents.Select(Rounded));
         Assert.Equal(2, snapshot.Tick);
+    }
+
+    // Pavement positions are sums such as 3.25 + 1.95, which don't come out to the last digit.
+    private static AgentSnapshot Rounded(AgentSnapshot agent)
+    {
+        static Position Round(Position p) => new(Math.Round(p.X, 6), Math.Round(p.Y, 6), Math.Round(p.Z, 6));
+        return agent with
+        {
+            Position = Round(agent.Position),
+            OnWalk = agent.OnWalk is { } walk ? walk with { Ahead = [.. walk.Ahead.Select(Round)] } : null,
+        };
     }
 
     [Fact]
@@ -80,7 +95,9 @@ public class SnapshotBuilderTests
 
         AgentSnapshot sent = Assert.Single(SnapshotBuilder.From(_simulation).Agents);
 
-        Assert.Equal(new Position(5, 5, 0), sent.Position);
+        // On a pavement beside the road, 5.2 m from its middle.
+        Assert.Equal(5.2, Math.Abs(sent.Position.X - 5), 9);
+        Assert.Equal(5, sent.Position.Y, 9);
         Assert.Equal(Math.PI / 2, sent.Heading, 9);
     }
 

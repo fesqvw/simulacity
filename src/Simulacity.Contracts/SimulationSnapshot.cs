@@ -166,6 +166,33 @@ public enum TurnArrowsSnapshot
     Right = 4,
 }
 
+/// <summary>What a segment is for (decision 0049).</summary>
+public enum RoadKindSnapshot
+{
+    /// <summary>A road for vehicles.</summary>
+    Road,
+
+    /// <summary>A path for people only.</summary>
+    Footpath,
+}
+
+/// <summary>Which sides of a road have a pavement, seen from its start node (decision 0049).</summary>
+[Flags]
+public enum PavementsSnapshot
+{
+    /// <summary>Neither side.</summary>
+    None = 0,
+
+    /// <summary>The left side.</summary>
+    Left = 1,
+
+    /// <summary>The right side.</summary>
+    Right = 2,
+
+    /// <summary>Both sides.</summary>
+    Both = Left | Right,
+}
+
 /// <summary>A road segment between two nodes.</summary>
 /// <param name="Id">The segment's ID.</param>
 /// <param name="Start">The ID of the node the segment starts at.</param>
@@ -181,6 +208,15 @@ public enum TurnArrowsSnapshot
 public sealed record RoadSegmentSnapshot(
     int Id, int Start, int End, IReadOnlyList<Position> Points, IReadOnlyList<RoadStretchSnapshot> Stretches)
 {
+    /// <summary>A road or a footpath. A sender that predates footpaths had only roads.</summary>
+    public RoadKindSnapshot Kind { get; init; }
+
+    /// <summary>
+    /// Which sides have a pavement, just outside the kerb and 2 m wide. None for a footpath, or if the sender
+    /// predates pavements.
+    /// </summary>
+    public PavementsSnapshot Pavements { get; init; }
+
     /// <summary>The most a vehicle may travel at on the segment, in metres per second, or null if there is no limit.</summary>
     public double? SpeedLimit { get; init; }
 
@@ -302,6 +338,35 @@ public sealed record AgentSnapshot(int Id, AgentSnapshotKind Kind, Position Posi
     /// between snapshots instead of cutting corners. Null when it isn't travelling (decision 0033).
     /// </summary>
     public RoadLocationSnapshot? OnRoad { get; init; }
+
+    /// <summary>
+    /// The way ahead of a person who is walking, so a renderer can move it along pavements between snapshots. Null
+    /// for vehicles, for people who aren't travelling, or if the sender predates walking (decision 0049).
+    /// </summary>
+    public WalkLocationSnapshot? OnWalk { get; init; }
+}
+
+/// <summary>Where a person is walking (decision 0049).</summary>
+public sealed record WalkLocationSnapshot
+{
+    private readonly IReadOnlyList<Position> _ahead = [];
+
+    /// <summary>The next stretch of its way, at most 15 m, as a line starting where it is.</summary>
+    public IReadOnlyList<Position> Ahead
+    {
+        get => _ahead;
+        init => _ahead = value ?? [];
+    }
+
+    /// <summary>Whether it is waiting to cross a road.</summary>
+    public bool IsWaiting { get; init; }
+
+    /// <inheritdoc/>
+    public bool Equals(WalkLocationSnapshot? other) =>
+        other is not null && IsWaiting == other.IsWaiting && Ahead.SequenceEqual(other.Ahead);
+
+    /// <inheritdoc/>
+    public override int GetHashCode() => HashCode.Combine(IsWaiting, Ahead.Count, Ahead.Count > 0 ? Ahead[0] : default);
 }
 
 /// <summary>A place on a road segment, and which way along it (decision 0033).</summary>

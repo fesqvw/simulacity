@@ -7,6 +7,8 @@ public static class RoadColours
 {
     public static readonly Vector4 Asphalt = new(0.25f, 0.26f, 0.28f, 1);
     public static readonly Vector4 Kerb = new(0.63f, 0.62f, 0.59f, 1);
+    public static readonly Vector4 Pavement = new(0.74f, 0.71f, 0.66f, 1);
+    public static readonly Vector4 Footpath = new(0.76f, 0.66f, 0.48f, 1);
     public static readonly Vector4 Marking = new(0.93f, 0.93f, 0.89f, 1);
     public static readonly Vector4 Concrete = new(0.7f, 0.68f, 0.64f, 1);
     public static readonly Vector4 Pier = new(0.6f, 0.59f, 0.56f, 1);

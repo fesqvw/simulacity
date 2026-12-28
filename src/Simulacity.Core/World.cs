@@ -61,8 +61,14 @@ public sealed class World(LandGrid land)
     /// </exception>
     /// <exception cref="ArgumentOutOfRangeException">A number of lanes is less than 1. Nothing is changed.</exception>
     public RoadAddition AddRoad(
-        NodeId start, NodeId end, SegmentShape? shape = null, int lanesForward = 1, int lanesBackward = 1)
+        NodeId start, NodeId end, SegmentShape? shape = null, int lanesForward = 1, int lanesBackward = 1,
+        RoadKind kind = RoadKind.Road, Pavements pavements = Pavements.Both)
     {
+        if (kind == RoadKind.Footpath)
+        {
+            (lanesForward, lanesBackward) = (1, 1);
+        }
+
         ArgumentOutOfRangeException.ThrowIfLessThan(lanesForward, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(lanesBackward, 1);
         if (Roads.ContainsNode(start) && Roads.ContainsNode(end) && start != end)
@@ -78,7 +84,9 @@ public sealed class World(LandGrid land)
             shape,
             (piece, forward, backward) => CheckRoad(piece, "Where the roads join, a road", forward, backward),
             lanesForward,
-            lanesBackward);
+            lanesBackward,
+            kind,
+            pavements);
     }
 
     /// <summary>

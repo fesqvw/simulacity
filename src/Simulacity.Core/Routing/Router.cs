@@ -71,7 +71,7 @@ public static class Router
                 break;
             }
 
-            foreach (SegmentId segmentId in roads.SegmentsAt(current))
+            foreach (SegmentId segmentId in roads.RoadsAt(current))
             {
                 RoadSegment segment = roads.GetSegment(segmentId);
                 NodeId next = segment.Start == current ? segment.End : segment.Start;
@@ -129,7 +129,14 @@ public static class Router
     /// <paramref name="maxDistance"/> metres away, or <see langword="null"/> if there is none. The
     /// node with the lowest ID wins a tie. The search goes outwards through the node grid (decision 0016).
     /// </summary>
-    public static NodeId? FindNearestNode(RoadNetwork roads, Point3 position, double maxDistance = double.PositiveInfinity)
+    public static NodeId? FindNearestNode(RoadNetwork roads, Point3 position, double maxDistance = double.PositiveInfinity) =>
+        FindNearest(roads, position, maxDistance, vehicles: false);
+
+    // A stranded vehicle mustn't be put at a node that only footpaths reach.
+    internal static NodeId? FindNearestRoadNode(RoadNetwork roads, Point3 position) =>
+        FindNearest(roads, position, double.PositiveInfinity, vehicles: true);
+
+    private static NodeId? FindNearest(RoadNetwork roads, Point3 position, double maxDistance, bool vehicles)
     {
         ArgumentNullException.ThrowIfNull(roads);
         if (double.IsNaN(maxDistance) || maxDistance < 0)
@@ -144,7 +151,8 @@ public static class Router
         {
             double dx = node.Position.X - position.X, dy = node.Position.Y - position.Y;
             double squared = (dx * dx) + (dy * dy);
-            if (squared <= limitSquared && (squared < bestSquared || (squared == bestSquared && node.Id.Value < best?.Value)))
+            if (squared <= limitSquared && (squared < bestSquared || (squared == bestSquared && node.Id.Value < best?.Value))
+                && (!vehicles || roads.IsForVehicles(node.Id)))
             {
                 best = node.Id;
                 bestSquared = squared;

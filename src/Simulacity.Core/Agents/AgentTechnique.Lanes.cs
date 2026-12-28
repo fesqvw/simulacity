@@ -182,7 +182,7 @@ public sealed partial class AgentTechnique
                     break;
                 }
 
-                SegmentId onward = roads.SegmentsAt(node).FirstOrDefault(id => id != last.Segment, last.Segment);
+                SegmentId onward = roads.RoadsAt(node).FirstOrDefault(id => id != last.Segment, last.Segment);
                 if (!seen.Add(onward))
                 {
                     break; // A dead end, or round in a ring.

@@ -168,6 +168,17 @@ B, C run together; then D, E together (both only read `Agent`; D owns any `Agent
 
 ---
 
+### As built (1a, 1b)
+
+Differences from the plan above, and what 1c builds on:
+
+- A walk edge is `WalkEdge(Id, From, To, Kind, Path, Length, Segment, WalkSide Side, NodeId? Crossing)`. There is no `JunctionArm` on it: a crossing is named by its node (`Crossing`) and the segment crossed. At a plain two-road node that a footpath meets there is one crossing, on the lower-bearing road, standing for both.
+- A place on the graph is `WalkPosition(Edge, Distance)`, not a `WalkPoint`, and a route's steps are `(Edge, From, To)`, so they can start and end part way along.
+- `Agent.IsAtKerb` and `WalkLocationSnapshot.IsWaiting` are not set yet: people step onto crossings without looking (1c).
+- A person that is added or arrives at a node stands at a corner of it; its `Node` is still the road node.
+- The seeded grid trace comparison before and after 1a was not run; the existing traffic tests pass unchanged.
+- Pavements are not drawn inside tunnel cuttings.
+
 ## Stage 2: buses
 
 ### 2a. Vehicle lengths
