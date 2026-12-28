@@ -79,6 +79,9 @@ internal sealed class AgentDrive
 
     public bool RemoveAfter { get; set; }
 
+    /// <summary>When it was to set off from beside the road, facing along it; null for any other drive.</summary>
+    public double? BesideSince { get; private init; }
+
     /// <summary>Whether it stops by turning round at a dead end, so faces the other way on the way there.</summary>
     public bool TurnsRound { get; private init; }
 
@@ -115,7 +118,7 @@ internal sealed class AgentDrive
         double mergeFrom = Math.Max(along, MergeFrom);
         double mergeOver = sharp ? SharpMergeOver : MergeOver;
         double joinAt = mergeFrom + mergeOver;
-        var drive = new AgentDrive(legs, track) { _joinAt = joinAt, Time = time };
+        var drive = new AgentDrive(legs, track) { _joinAt = joinAt, Time = time, BesideSince = time };
         Position start = track.At(along);
         int pieces = (int)Math.Ceiling(joinAt - along);
         drive._curve = new Position[pieces + 1];

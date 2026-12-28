@@ -72,6 +72,10 @@ public sealed class AgentAnimator
     private const double MutualSeconds = 1.5;
     private const double MaxHeldOffRoadSeconds = 20; // Holding one that is off the road costs nothing.
 
+    // Those coming by one on the verge that it waits for: this far back, and in the lane it would pull out into.
+    private const double PassingSight = 40;
+    private const double PassingReach = 4;
+
     // How much faster than the simulation one that was held drives to get back to it, in metres a second.
     private const double RegainSpeed = 4;
 
@@ -975,9 +979,14 @@ public sealed class AgentAnimator
             }
         }
 
-        double metres = drive.Advance(seconds, time, room);
+        // One still in its spot, ahead of where the simulation has it, lets those the simulation has in front of it
+        // go by first: pulling out into their way would only hold them back.
+        bool waits = drive is { BesideSince: { } since, Distance: 0 } && time - since < MaxHeldOffRoadSeconds
+            && StillToPass(actor, drive);
+        double metres = drive.Advance(seconds, time, waits ? 0 : room);
         drive.Time = time;
-        actor.Held = metres < 0.01 && seconds > 0 ? actor.Held + seconds
+        actor.Held = waits ? 0
+            : metres < 0.01 && seconds > 0 ? actor.Held + seconds
             : actor.Held >= HeldLimit(drive) && !clear ? actor.Held : 0;
         int pieces = Math.Max(1, (int)Math.Ceiling(metres / SubstepMetres));
         for (int i = 1; i <= pieces && metres > 0; i++)
@@ -1127,6 +1136,35 @@ public sealed class AgentAnimator
         }
 
         return room;
+    }
+
+    // Whether a vehicle that the simulation has in front of one on the verge is drawn still to come by it.
+    private bool StillToPass(Actor actor, AgentDrive drive)
+    {
+        Frame frame = _frames.Count > 1 ? _frames[1] : _frames[0];
+        (double hx, double hy) = Direction(actor.Front, actor.Back);
+        double length = frame.Snapshot.VehicleLength;
+        foreach (Actor other in _actors.Values)
+        {
+            if (other == actor || other.Kind != AgentSnapshotKind.Vehicle
+                || !frame.Agents.TryGetValue(other.Id, out AgentSnapshot? agent) || agent.OnRoad is not { } road
+                || IsWaiting(agent))
+            {
+                continue;
+            }
+
+            var leg = new Leg(road.Segment, road.Forward);
+            bool inFront = leg == drive.Simulated.Leg ? road.Distance > drive.Simulated.Distance
+                : drive.Legs.SkipWhile(l => l != drive.Simulated.Leg).Contains(leg);
+            double dx = other.DrawnFront.X - actor.Front.X, dy = other.DrawnFront.Y - actor.Front.Y;
+            double ahead = (dx * hx) + (dy * hy), aside = Math.Abs((dx * hy) - (dy * hx));
+            if (inFront && ahead > -PassingSight && ahead < length + 1 && aside < PassingReach)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // Whether the simulation has a vehicle on the road, but not ahead along the way a drive is going.
