@@ -16,6 +16,12 @@ public sealed record RoadArm(int Segment, bool AtStart, PolylinePath Outward, do
     /// <summary>The lanes leaving the node, which are right of <see cref="Outward"/>.</summary>
     public int LanesOut { get; init; } = 1;
 
+    /// <summary>Whether there is a pavement on the left of <see cref="Outward"/>.</summary>
+    public bool PavementLeft { get; init; }
+
+    /// <summary>Whether there is one on its right.</summary>
+    public bool PavementRight { get; init; }
+
     /// <summary>Where the simulation stops vehicles coming in, or 0 if it leaves that to the renderer.</summary>
     public double StopDistance { get; init; }
 
@@ -103,6 +109,13 @@ public sealed class RoadLayout
             }
 
             Paths[segment.Id] = path;
+            if (segment.Kind == RoadKindSnapshot.Footpath)
+            {
+                continue; // It is no part of a junction.
+            }
+
+            bool pavementLeft = segment.Pavements.HasFlag(PavementsSnapshot.Left);
+            bool pavementRight = segment.Pavements.HasFlag(PavementsSnapshot.Right);
             RoadLevelKind first = segment.Stretches.Count > 0 ? segment.Stretches[0].Level : RoadLevelKind.Ground;
             RoadLevelKind last = segment.Stretches.Count > 0 ? segment.Stretches[^1].Level : RoadLevelKind.Ground;
             int forward = Math.Max(segment.LanesForward, 1), backward = Math.Max(segment.LanesBackward, 1);
@@ -110,17 +123,22 @@ public sealed class RoadLayout
             {
                 LanesIn = backward,
                 LanesOut = forward,
+                PavementLeft = pavementLeft,
+                PavementRight = pavementRight,
                 StopDistance = segment.StopAtStart,
             });
             Add(segment.End, new RoadArm(segment.Id, false, new PolylinePath([.. segment.Points.Reverse()]), 0, last)
             {
                 LanesIn = forward,
                 LanesOut = backward,
+                PavementLeft = pavementRight,
+                PavementRight = pavementLeft,
                 StopDistance = segment.StopAtEnd,
             });
         }
 
         Junctions = [.. roads.Nodes.Where(node => ends.ContainsKey(node.Id)).Select(node => Build(node, ends[node.Id]))];
+        CutBackFootpaths(ends);
         Portals = FindPortals();
 
         void Add(int node, RoadArm arm)
@@ -251,6 +269,30 @@ public sealed class RoadLayout
         return new RoadJunction(node.Id, node.Position, arms, level, boundary, edges);
     }
 
+    // A footpath stops at the edge of the roads it runs into, and leaves their surface alone.
+    private void CutBackFootpaths(Dictionary<int, List<RoadArm>> ends)
+    {
+        foreach (RoadSegmentSnapshot segment in Segments.Where(s => s.Kind == RoadKindSnapshot.Footpath))
+        {
+            if (!Paths.TryGetValue(segment.Id, out PolylinePath? path))
+            {
+                continue;
+            }
+
+            Cut(segment.Start, true);
+            Cut(segment.End, false);
+
+            void Cut(int node, bool atStart)
+            {
+                if (ends.TryGetValue(node, out List<RoadArm>? roads))
+                {
+                    double widest = roads.Max(arm => Math.Max(arm.LeftWidth, arm.RightWidth)) + RoadDimensions.KerbWidth;
+                    _setbacks[(segment.Id, atStart)] = Math.Min(widest, path.Length * 0.49);
+                }
+            }
+        }
+    }
+
     // How far along a road its edge, this wide, crosses the edge of a road this far round from it.
     private static double Meet(double mine, double theirs, double angle) =>
         (theirs + (mine * Math.Cos(angle))) / Math.Sin(angle);
@@ -312,7 +354,8 @@ public sealed class RoadLayout
     private List<TunnelPortal> FindPortals()
     {
         var portals = new List<TunnelPortal>();
-        foreach (RoadSegmentSnapshot segment in Segments)
+        // A footpath gets no cutting.
+        foreach (RoadSegmentSnapshot segment in Segments.Where(s => s.Kind != RoadKindSnapshot.Footpath))
         {
             for (int i = 1; i < segment.Stretches.Count; i++)
             {

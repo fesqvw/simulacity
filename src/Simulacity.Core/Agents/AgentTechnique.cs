@@ -195,7 +195,7 @@ public sealed partial class AgentTechnique : ISimulationTechnique
             origin = NearestExistingEnd(roads, agent);
         }
 
-        origin ??= Router.FindNearestNode(roads, agent.Position);
+        origin ??= Router.FindNearestRoadNode(roads, agent.Position);
         if (origin is not { } from)
         {
             return false;

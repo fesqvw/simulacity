@@ -196,3 +196,17 @@ road 1150,230 1150,290
 road 1350,230 1350,290
 signals 1150,260 20 left=8
 greenwave 1150,260 1350,260 50
+
+## Pavements and footpaths (decision 0049)
+# Roads have a pavement on both sides, and pavements= says otherwise: left or right, seen from the first point, or
+# none. 'footpath' adds a path for people only, which joins roads as they join each other but which no vehicle uses.
+# The renderer draws footpaths as ',' and the 3D one draws them and the pavements beside the road.
+road 700,500 870,500
+road 780,440 780,600
+# A pavement on the north side only, and a road with none at all. 'pavements <segment> …' changes them later.
+road 700,620 870,620 pavements=left
+road 700,650 870,650 pavements=none
+# A path across the north–south road, another down to the end of the east–west one, and a footbridge 5 m over it.
+footpath 700,560 870,560
+footpath 700,560 700,500
+footpath 830,460 830,560 830,480,5 830,520,5

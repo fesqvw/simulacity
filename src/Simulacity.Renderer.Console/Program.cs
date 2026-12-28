@@ -223,7 +223,10 @@ internal sealed class Screen
 
         lines.Add(new Line(string.Empty));
         string signals = _snapshot.Roads.Nodes.Any(node => node.Signals is not null) ? MapView.SignalLegend : string.Empty;
-        lines.Add(new Line((_showSpeedLimits ? MapView.SpeedLimitLegend : MapView.Legend) + signals));
+        string footpaths = _snapshot.Roads.Segments.Any(segment => segment.Kind == RoadKindSnapshot.Footpath)
+            ? MapView.FootpathLegend
+            : string.Empty;
+        lines.Add(new Line((_showSpeedLimits ? MapView.SpeedLimitLegend : MapView.Legend) + footpaths + signals));
         lines.Add(new Line(buildingsText, colour ? buildingsColoured : null));
         lines.Add(new Line(agentsText, colour ? agentsColoured : null));
         lines.Add(_showHeights ? new Line(legendText, colour ? legendColoured : null) : new Line("Height: hidden (press H)"));

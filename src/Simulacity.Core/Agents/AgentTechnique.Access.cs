@@ -79,7 +79,7 @@ public sealed partial class AgentTechnique
                 origin = HasNotSetOff(agent) ? agent.Route!.Steps[0].From : NearestExistingEnd(roads, agent);
             }
 
-            origin ??= Router.FindNearestNode(roads, agent.Position);
+            origin ??= Router.FindNearestRoadNode(roads, agent.Position);
             route = origin is { } node ? PointRouting.FromNode(roads, node, destination, cost) : null;
             from = default;
         }

@@ -30,6 +30,12 @@ public static class RoadDimensions
 
     public const double KerbWidth = 0.45;
 
+    /// <summary>The width of a pavement, outside the kerb, and of a footpath.</summary>
+    public const double PavementWidth = 2;
+
+    /// <summary>A footpath is drawn a little lower than the pavements it runs into.</summary>
+    public const double FootpathLift = KerbLift - 0.015;
+
     /// <summary>Half the width of a whole road with one lane each way, kerbs included.</summary>
     public const double OuterHalfWidth = HalfWidth + KerbWidth;
 

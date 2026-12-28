@@ -132,7 +132,7 @@ public sealed partial class AgentTechnique
             double back = Bearing(from, atStart: !forward);
             (SegmentId Segment, bool Forward)? best = null;
             double bestTurn = 0;
-            foreach (SegmentId id in roads.SegmentsAt(node))
+            foreach (SegmentId id in roads.RoadsAt(node))
             {
                 if (id == from)
                 {
@@ -141,7 +141,7 @@ public sealed partial class AgentTechnique
 
                 RoadSegment segment = roads.GetSegment(id);
                 bool ahead = segment.Start == node;
-                if (roads.SegmentsAt(ahead ? segment.End : segment.Start).Count < 2)
+                if (roads.RoadsAt(ahead ? segment.End : segment.Start).Count < 2)
                 {
                     continue;
                 }

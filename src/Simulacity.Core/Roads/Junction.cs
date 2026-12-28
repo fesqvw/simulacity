@@ -107,7 +107,7 @@ public sealed class Junction
     {
         ArgumentNullException.ThrowIfNull(roads);
 
-        if (!roads.ContainsNode(node) || roads.SegmentsAt(node).Count < MinArms)
+        if (!roads.ContainsNode(node) || roads.RoadsAt(node).Count < MinArms)
         {
             return null;
         }
@@ -116,7 +116,7 @@ public sealed class Junction
         var links = new List<JunctionArm>();
         var lanes = new Dictionary<JunctionArm, (int In, int Out, IReadOnlyList<TurnArrows>? Set)>();
         bool signalled = roads.SignalAt(node) is not null;
-        foreach (SegmentId id in roads.SegmentsAt(node).Distinct())
+        foreach (SegmentId id in roads.RoadsAt(node).Distinct())
         {
             RoadSegment segment = roads.GetSegment(id);
             foreach (bool atStart in (ReadOnlySpan<bool>)[true, false])
@@ -140,7 +140,7 @@ public sealed class Junction
 
                 NodeId other = atStart ? segment.End : segment.Start;
                 if (signalled && other != node && roads.SignalAt(other) is not null
-                    && roads.SegmentsAt(other).Count >= MinArms && roads.LengthOf(id) < TrafficSignal.LinkLength)
+                    && roads.RoadsAt(other).Count >= MinArms && roads.LengthOf(id) < TrafficSignal.LinkLength)
                 {
                     links.Add(new JunctionArm(id, atStart));
                 }
@@ -398,7 +398,7 @@ public sealed class Junction
             RoadSegment segment = roads.GetSegment(arm.Segment);
             double length = roads.LengthOf(arm.Segment);
             double most = Math.Min(limitOfAll, length * MaxSetbackShare);
-            if (roads.SegmentsAt(arm.AtStart ? segment.End : segment.Start).Count >= MinArms)
+            if (roads.RoadsAt(arm.AtStart ? segment.End : segment.Start).Count >= MinArms)
             {
                 most = Math.Min(most, Math.Max(0, length - QueueRoom));
             }

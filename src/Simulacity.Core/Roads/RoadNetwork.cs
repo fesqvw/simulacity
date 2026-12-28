@@ -43,6 +43,7 @@ public sealed class RoadNetwork
 
     // The segments with more than one lane in a direction, which reach further than the spatial index knows.
     private readonly HashSet<SegmentId> _wide = [];
+    private int _footpaths;
     private readonly NodeGrid _nodeGrid = new();
     private readonly SegmentGrid? _segmentGrid;
     private int _nextNodeId = 1;
@@ -151,12 +152,37 @@ public sealed class RoadNetwork
     /// <param name="start">The node the segment starts at.</param>
     /// <param name="end">The node the segment ends at.</param>
     /// <param name="shape">The segment's shape. A straight line if omitted.</param>
+    /// <param name="lanesForward">The lanes from start to end, 1 or more.</param>
+    /// <param name="lanesBackward">The lanes from end to start, 1 or more.</param>
+    /// <param name="kind">A road or a footpath.</param>
+    /// <param name="pavements">Which sides of a road have a pavement; ignored for a footpath.</param>
     public RoadSegment AddSegment(
-        NodeId start, NodeId end, SegmentShape? shape = null, int lanesForward = 1, int lanesBackward = 1)
+        NodeId start, NodeId end, SegmentShape? shape = null, int lanesForward = 1, int lanesBackward = 1,
+        RoadKind kind = RoadKind.Road, Pavements pavements = Pavements.Both)
     {
         RequireEnds(start, end);
         RequireLanes(lanesForward, lanesBackward);
-        return AddSegmentUnchecked(start, end, shape ?? PolylineShape.Straight, null, lanesForward, lanesBackward);
+        RequireKind(kind, pavements, ref lanesForward, ref lanesBackward);
+        return AddSegmentUnchecked(start, end, shape ?? PolylineShape.Straight, null, lanesForward, lanesBackward, kind, pavements);
+    }
+
+    // A footpath has no lanes to speak of.
+    private static void RequireKind(RoadKind kind, Pavements pavements, ref int lanesForward, ref int lanesBackward)
+    {
+        if (!Enum.IsDefined(kind))
+        {
+            throw new ArgumentOutOfRangeException(nameof(kind));
+        }
+
+        if ((pavements & ~Pavements.Both) != 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(pavements));
+        }
+
+        if (kind == RoadKind.Footpath)
+        {
+            (lanesForward, lanesBackward) = (1, 1);
+        }
     }
 
     /// <summary>
@@ -187,9 +213,12 @@ public sealed class RoadNetwork
     /// </exception>
     /// <param name="lanesForward">The new road's lanes from start to end, 1 or more. Split roads keep theirs.</param>
     /// <param name="lanesBackward">The new road's lanes from end to start, 1 or more.</param>
+    /// <param name="kind">A road or a footpath (decision 0049).</param>
+    /// <param name="pavements">Which sides of a new road have a pavement; ignored for a footpath.</param>
     public RoadAddition AddRoad(
-        NodeId start, NodeId end, SegmentShape? shape = null, int lanesForward = 1, int lanesBackward = 1) =>
-        AddRoad(start, end, shape, checkBentPiece: null, lanesForward, lanesBackward);
+        NodeId start, NodeId end, SegmentShape? shape = null, int lanesForward = 1, int lanesBackward = 1,
+        RoadKind kind = RoadKind.Road, Pavements pavements = Pavements.Both) =>
+        AddRoad(start, end, shape, checkBentPiece: null, lanesForward, lanesBackward, kind, pavements);
 
     /// <summary>
     /// As <see cref="AddRoad(NodeId, NodeId, SegmentShape?, int, int)"/>, with a check of every piece, of the new
@@ -198,10 +227,11 @@ public sealed class RoadNetwork
     /// </summary>
     internal RoadAddition AddRoad(
         NodeId start, NodeId end, SegmentShape? shape, Action<IReadOnlyList<Point3>, int, int>? checkBentPiece,
-        int lanesForward, int lanesBackward)
+        int lanesForward, int lanesBackward, RoadKind kind = RoadKind.Road, Pavements pavements = Pavements.Both)
     {
         RequireEnds(start, end);
         RequireLanes(lanesForward, lanesBackward);
+        RequireKind(kind, pavements, ref lanesForward, ref lanesBackward);
         shape ??= PolylineShape.Straight;
         IReadOnlyList<Point3> road = shape.ToPolyline(_nodes[start].Position, _nodes[end].Position);
         double[] roadDistances = PlanDistances(road);
@@ -273,12 +303,12 @@ public sealed class RoadNetwork
             }
 
             splits.Add((id, PlanPieces(other.Start, other.End, geometry.Polyline, geometry.PlanDistances, inner, newNodes, other.SpeedLimit,
-                other.LanesForward, other.LanesBackward)));
+                other.LanesForward, other.LanesBackward, other.Kind, other.Pavements)));
         }
 
         List<Piece> roadPieces = PlanPieces(
             start, end, road, roadDistances, InnerCuts(roadCuts, roadLength), newNodes, speedLimit: null,
-            lanesForward, lanesBackward);
+            lanesForward, lanesBackward, kind, pavements);
         roadPieces.RemoveAll(piece => IsThereAlready(piece, splits));
         CheckBentPieces([.. splits.SelectMany(split => split.Pieces), .. roadPieces], cutsBySegment, splits, checkBentPiece);
 
@@ -345,7 +375,9 @@ public sealed class RoadNetwork
             piece.Polyline.Count == 2 ? PolylineShape.Straight : new PolylineShape(piece.Polyline.Skip(1).SkipLast(1)),
             piece.SpeedLimit,
             piece.LanesForward,
-            piece.LanesBackward))];
+            piece.LanesBackward,
+            piece.Kind,
+            piece.Pavements))];
 
     /// <summary>
     /// Checks the pieces that change height to reach a node: the caller's check, and that they don't
@@ -373,7 +405,7 @@ public sealed class RoadNetwork
                 if (!removed.Contains(id))
                 {
                     RoadSegment segment = _segments[id];
-                    CheckNoLooseMeeting(piece, new Piece(segment.Start, segment.End, _geometry[id].Polyline, null, 1, 1, false));
+                    CheckNoLooseMeeting(piece, new Piece(segment.Start, segment.End, _geometry[id].Polyline, null, 1, 1, false, segment.Kind, segment.Pavements));
                 }
             }
 
@@ -419,10 +451,17 @@ public sealed class RoadNetwork
     }
 
     private RoadSegment AddSegmentUnchecked(
-        NodeId start, NodeId end, SegmentShape shape, double? speedLimit, int lanesForward, int lanesBackward)
+        NodeId start, NodeId end, SegmentShape shape, double? speedLimit, int lanesForward, int lanesBackward,
+        RoadKind kind, Pavements pavements)
     {
         var segment = new RoadSegment(
-            new SegmentId(_nextSegmentId++), start, end, shape, speedLimit, lanesForward, lanesBackward);
+            new SegmentId(_nextSegmentId++), start, end, shape, speedLimit, lanesForward, lanesBackward,
+            kind, kind == RoadKind.Footpath ? Pavements.None : pavements);
+        if (kind == RoadKind.Footpath)
+        {
+            _footpaths++;
+        }
+
         if (lanesForward > 1 || lanesBackward > 1)
         {
             _wide.Add(segment.Id);
@@ -455,6 +494,11 @@ public sealed class RoadNetwork
         _geometry.Remove(id);
         _segmentGrid?.Remove(id);
         _wide.Remove(id);
+        if (segment.Kind == RoadKind.Footpath)
+        {
+            _footpaths--;
+        }
+
         _arrows.Remove(new JunctionArm(id, true));
         _arrows.Remove(new JunctionArm(id, false));
         Version++;
@@ -540,6 +584,41 @@ public sealed class RoadNetwork
     /// <exception cref="KeyNotFoundException">There is no such node.</exception>
     public IReadOnlyList<SegmentId> SegmentsAt(NodeId id) =>
         _segmentsAtNode.TryGetValue(id, out List<SegmentId>? segments) ? segments : throw new KeyNotFoundException($"There is no node {id}.");
+
+    /// <summary>The segments at a node that any of some kinds of traveller may use, in the order of <see cref="SegmentsAt(NodeId)"/>.</summary>
+    /// <exception cref="KeyNotFoundException">There is no such node.</exception>
+    public IReadOnlyList<SegmentId> SegmentsAt(NodeId id, TravelModes modes)
+    {
+        IReadOnlyList<SegmentId> all = SegmentsAt(id);
+
+        // Every kind lets people on foot use it, and only footpaths keep anyone off.
+        if ((modes & TravelModes.Foot) != 0 || _footpaths == 0)
+        {
+            return modes == TravelModes.None ? [] : all;
+        }
+
+        List<SegmentId>? some = null;
+        for (int i = 0; i < all.Count; i++)
+        {
+            bool allowed = (_segments[all[i]].Access & modes) != 0;
+            if (!allowed && some is null)
+            {
+                some = [.. all.Take(i)];
+            }
+            else if (allowed)
+            {
+                some?.Add(all[i]);
+            }
+        }
+
+        return some ?? all;
+    }
+
+    /// <summary>The segments at a node that vehicles may use.</summary>
+    internal IReadOnlyList<SegmentId> RoadsAt(NodeId id) => SegmentsAt(id, TravelModes.Car);
+
+    /// <summary>Whether a vehicle could be at a node: it isn't one with footpaths and nothing else.</summary>
+    internal bool IsForVehicles(NodeId id) => _segmentsAtNode[id].Count == 0 || RoadsAt(id).Count > 0;
 
     /// <summary>A segment's shape as a polyline from its start node to its end node.</summary>
     /// <exception cref="KeyNotFoundException">There is no such segment.</exception>
@@ -648,6 +727,7 @@ public sealed class RoadNetwork
     public RoadSegment SetLanes(SegmentId id, int forward, int backward)
     {
         RoadSegment segment = GetSegment(id);
+        RequireRoad(segment);
         RequireLanes(forward, backward);
         if (segment.LanesForward == forward && segment.LanesBackward == backward)
         {
@@ -698,6 +778,7 @@ public sealed class RoadNetwork
     /// </exception>
     public void SetTurnArrows(JunctionArm arm, IReadOnlyList<TurnArrows>? arrows)
     {
+        RequireRoad(GetSegment(arm.Segment));
         int lanes = LanesInto(arm);
         if (arrows is null)
         {
@@ -747,6 +828,37 @@ public sealed class RoadNetwork
         return TurnArrowsSetAt(arm) ?? [.. Enumerable.Repeat(TurnArrows.All, LanesInto(arm))];
     }
 
+    /// <summary>Sets which sides of a road have a pavement (decision 0049).</summary>
+    /// <returns>The segment, as it is now.</returns>
+    /// <exception cref="KeyNotFoundException">There is no such segment.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">That isn't a choice of sides.</exception>
+    /// <exception cref="InvalidOperationException">The segment is a footpath.</exception>
+    public RoadSegment SetPavements(SegmentId id, Pavements pavements)
+    {
+        RoadSegment segment = GetSegment(id);
+        RequireRoad(segment);
+        if ((pavements & ~Pavements.Both) != 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(pavements));
+        }
+
+        if (segment.Pavements == pavements)
+        {
+            return segment;
+        }
+
+        Version++;
+        return _segments[id] = segment with { Pavements = pavements };
+    }
+
+    private static void RequireRoad(RoadSegment segment)
+    {
+        if (segment.Kind == RoadKind.Footpath)
+        {
+            throw new InvalidOperationException($"{segment.Id} is a footpath, which has no lanes, limit or pavements to set.");
+        }
+    }
+
     private static void RequireLanes(int forward, int backward)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(forward, 1);
@@ -765,6 +877,7 @@ public sealed class RoadNetwork
     public RoadSegment SetSpeedLimit(SegmentId id, double? metresPerSecond)
     {
         RoadSegment segment = GetSegment(id);
+        RequireRoad(segment);
         if (metresPerSecond is { } limit)
         {
             SpeedLimits.RequireSpeed(limit, nameof(metresPerSecond));
@@ -959,7 +1072,7 @@ public sealed class RoadNetwork
     /// </summary>
     private List<Piece> PlanPieces(
         NodeId start, NodeId end, IReadOnlyList<Point3> polyline, double[] distances, List<Cut> cuts, List<RoadNode> newNodes,
-        double? speedLimit, int lanesForward, int lanesBackward)
+        double? speedLimit, int lanesForward, int lanesBackward, RoadKind kind, Pavements pavements)
     {
         List<Cut> stops = [new Cut(0, start), .. cuts, new Cut(distances[^1], end)];
         var pieces = new List<Piece>();
@@ -999,7 +1112,7 @@ public sealed class RoadNetwork
 
             points.Add(PositionOf(to.Node));
             return new Piece(
-                from.Node, to.Node, points, speedLimit, lanesForward, lanesBackward, IsBentAt(from) || IsBentAt(to));
+                from.Node, to.Node, points, speedLimit, lanesForward, lanesBackward, IsBentAt(from) || IsBentAt(to), kind, pavements);
         }
 
         // The polyline's own ends are at its end nodes already. Only a cut can move it.
@@ -1113,7 +1226,8 @@ public sealed class RoadNetwork
     /// was cut from had there.
     /// </summary>
     private sealed record Piece(
-        NodeId Start, NodeId End, IReadOnlyList<Point3> Polyline, double? SpeedLimit, int LanesForward, int LanesBackward, bool Bent);
+        NodeId Start, NodeId End, IReadOnlyList<Point3> Polyline, double? SpeedLimit, int LanesForward, int LanesBackward, bool Bent,
+        RoadKind Kind, Pavements Pavements);
 
     /// <summary>A place to split a polyline, and the node to split it at.</summary>
     private readonly record struct Cut(double Distance, NodeId Node);

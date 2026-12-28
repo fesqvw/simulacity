@@ -175,7 +175,7 @@ internal static class RoadDistances
             }
 
             distance[current] = key.Distance;
-            foreach (SegmentId segmentId in roads.SegmentsAt(current))
+            foreach (SegmentId segmentId in roads.RoadsAt(current))
             {
                 RoadSegment segment = roads.GetSegment(segmentId);
                 NodeId next = segment.Start == current ? segment.End : segment.Start;

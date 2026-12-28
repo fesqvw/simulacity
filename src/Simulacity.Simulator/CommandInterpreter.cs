@@ -33,7 +33,7 @@ public readonly record struct ScriptResult(bool Succeeded, int Commands, string 
 /// How <c>run</c> waits between frames. It defaults to <see cref="Task.Delay(TimeSpan, CancellationToken)"/>;
 /// tests pass one that returns at once.
 /// </param>
-public sealed class CommandInterpreter(
+public sealed partial class CommandInterpreter(
     Simulation simulation, IStatePublisher publisher, Func<TimeSpan, CancellationToken, Task>? delay = null)
 {
     /// <summary>The most cells <c>new</c> allows in all, so that a snapshot of the map can always be sent (decision 0027).</summary>
@@ -42,7 +42,7 @@ public sealed class CommandInterpreter(
     /// <summary>Every command, leaving out the aliases <c>?</c> and <c>exit</c>. Only these are run, and each is in <see cref="HelpText"/>.</summary>
     public static IReadOnlyList<string> CommandNames { get; } =
     [
-        "step", "run", "status", "new", "load", "node", "road", "limit", "lanes", "turnlanes", "signals", "greenwave", "remove", "roads", "building", "remove-building",
+        "step", "run", "status", "new", "load", "node", "road", "footpath", "pavements", "limit", "lanes", "turnlanes", "signals", "greenwave", "remove", "roads", "building", "remove-building",
         "buildings", "agent", "remove-agent", "agents", "send", "commuters", "land", "height", "hill", "help", "quit",
     ];
 
@@ -61,13 +61,21 @@ public sealed class CommandInterpreter(
           load <file>                  run the commands in a map script
           node <x> <y> [z]             add a road node at a world position, in metres
                                        (z defaults to the ground height there)
-          road <from> <to> [x,y[,z]]… [limit=<km/h>] [lanes=<n>[/<back>]]
+          road <from> <to> [x,y[,z]]… [limit=<km/h>] [lanes=<n>[/<back>]] [pavements=<sides>]
                                        add a road, optionally through points. The ends are
                                        nodes such as n1, or points x,y[,z], which use the node
                                        there or add one. It joins roads it crosses at the same height.
                                        With limit=, vehicles drive at that speed on it, up to 130.
                                        With lanes=, it has n lanes each way (default 1), or
-                                       n from <from> to <to> and <back> the other way
+                                       n from <from> to <to> and <back> the other way.
+                                       It has a pavement on both sides; pavements=none, left
+                                       or right says otherwise, seen from <from>
+          footpath <from> <to> [x,y[,z]]…
+                                       add a path for people only, like a road. Vehicles never
+                                       use it, and it has no lanes or limit
+          pavements <segment> <none|left|right|both>
+                                       set which sides of a road have a pavement, seen from its
+                                       start node
           limit <segment> <km/h|none>  set, or with none clear, a road segment's speed limit for vehicles
           lanes <segment> <n> [<back>]
                                        set a road segment's lanes: n from its start to its end
@@ -90,7 +98,7 @@ public sealed class CommandInterpreter(
                                        has signals. Write nodes here as n1 or x,y
           remove <segment>             remove a road segment (its nodes stay)
           roads                        list the road nodes and segments, with their speed limits,
-                                       lanes and turn arrows
+                                       lanes, turn arrows, pavements and footpaths
           building <type> <x> <y>      add a residential, commercial or industrial building
                                        on a land cell
           remove-building <building>   remove a building
@@ -237,6 +245,8 @@ public sealed class CommandInterpreter(
             "load" => Load(arguments),
             "node" => AddNode(arguments),
             "road" => AddRoad(arguments),
+            "footpath" => AddRoad(arguments, RoadKind.Footpath),
+            "pavements" => SetPavements(arguments),
             "limit" => SetLimit(arguments),
             "lanes" => SetLanes(arguments),
             "turnlanes" => SetTurnLanes(arguments),
@@ -509,9 +519,11 @@ public sealed class CommandInterpreter(
                $"{s.Commuters} commuter groups: {s.AtHome} at home, {s.AtWork} at work, {s.Travelling} travelling.";
     }
 
-    private Outcome AddRoad(string[] arguments)
+    private Outcome AddRoad(string[] arguments, RoadKind kind = RoadKind.Road)
     {
-        const string usage = "Usage: road <from> <to> [x,y[,z]]… [limit=<km/h>] [lanes=<n>[/<back>]], where <from> and <to> are nodes such as n1, or points x,y[,z].";
+        string usage = kind == RoadKind.Footpath
+            ? "Usage: footpath <from> <to> [x,y[,z]]…, where <from> and <to> are nodes such as n1, or points x,y[,z]."
+            : "Usage: road <from> <to> [x,y[,z]]… [limit=<km/h>] [lanes=<n>[/<back>]] [pavements=none|left|right|both], where <from> and <to> are nodes such as n1, or points x,y[,z].";
         if (arguments.Length < 2)
         {
             return Fail(usage);
@@ -519,9 +531,26 @@ public sealed class CommandInterpreter(
 
         double? speedLimit = null;
         (int Forward, int Backward)? lanes = null;
+        Pavements? pavements = null;
         var points = new List<Point3>();
         foreach (string argument in arguments[2..])
         {
+            if (kind == RoadKind.Footpath && argument.Contains('=', StringComparison.Ordinal))
+            {
+                return Fail($"A footpath has no limit, lanes or pavements. {usage}");
+            }
+
+            if (argument.StartsWith("pavements=", StringComparison.OrdinalIgnoreCase))
+            {
+                if (pavements is not null || !TryParseName(argument["pavements=".Length..], out Pavements sides))
+                {
+                    return Fail("Give the pavements once, as pavements=none, left, right or both.");
+                }
+
+                pavements = sides;
+                continue;
+            }
+
             if (argument.StartsWith("limit=", StringComparison.OrdinalIgnoreCase))
             {
                 if (speedLimit is not null || !TryParseSpeedLimit(argument["limit=".Length..], out double limit))
@@ -573,7 +602,9 @@ public sealed class CommandInterpreter(
 
             try
             {
-                addition = World.AddRoad(start, end, new PolylineShape(points), lanes?.Forward ?? 1, lanes?.Backward ?? 1);
+                addition = World.AddRoad(
+                    start, end, new PolylineShape(points), lanes?.Forward ?? 1, lanes?.Backward ?? 1,
+                    kind, pavements ?? Pavements.Both);
             }
             catch (ArgumentException exception)
             {
@@ -606,7 +637,11 @@ public sealed class CommandInterpreter(
             text.Append(CultureInfo.InvariantCulture, $"Added node {node.Id} at {FormatPoint(node.Position)}.").AppendLine();
         }
 
-        text.Append(DescribeAddition(start, end, addition));
+        text.Append(DescribeAddition(start, end, addition, kind == RoadKind.Footpath ? "footpath" : "road"));
+        if (pavements is { } given && given != Pavements.Both)
+        {
+            text.AppendLine().Append(CultureInfo.InvariantCulture, $"Pavements of the new road: {given.ToString().ToLowerInvariant()}.");
+        }
         if (speedLimit is { } set)
         {
             text.AppendLine().Append(CultureInfo.InvariantCulture, $"Speed limit {FormatLimit(set)} for vehicles on the new road.");
@@ -620,14 +655,14 @@ public sealed class CommandInterpreter(
         return Ok(text.ToString(), changed: true);
     }
 
-    private string DescribeAddition(NodeId start, NodeId end, RoadAddition addition)
+    private string DescribeAddition(NodeId start, NodeId end, RoadAddition addition, string noun)
     {
         RoadNetwork roads = World.Roads;
         double length = addition.Segments.Sum(segment => roads.LengthOf(segment.Id));
         var text = new StringBuilder();
         text.Append(addition.Segments.Count == 1
-            ? $"Added road {addition.Segments[0].Id} from {start} to {end}, {Format(length)} m long."
-            : $"Added road from {start} to {end} as {JoinIds(addition.Segments)}, {Format(length)} m long.");
+            ? $"Added {noun} {addition.Segments[0].Id} from {start} to {end}, {Format(length)} m long."
+            : $"Added {noun} from {start} to {end} as {JoinIds(addition.Segments)}, {Format(length)} m long.");
 
         foreach (RoadNode node in addition.NewNodes)
         {
@@ -685,6 +720,11 @@ public sealed class CommandInterpreter(
             return Fail($"There is no road {id}. Type 'roads' to list them.");
         }
 
+        if (RefuseFootpath(id) is { } refusal)
+        {
+            return refusal;
+        }
+
         if (World.Roads.SpeedLimitOf(id) == limit)
         {
             return Ok(limit is { } same ? $"Road {id} already has a speed limit of {FormatLimit(same)}." : $"Road {id} has no speed limit.");
@@ -719,6 +759,11 @@ public sealed class CommandInterpreter(
         if (!World.Roads.ContainsSegment(id))
         {
             return Fail($"There is no road {id}. Type 'roads' to list them.");
+        }
+
+        if (RefuseFootpath(id) is { } refusal)
+        {
+            return refusal;
         }
 
         RoadSegment segment = World.Roads.GetSegment(id);
@@ -768,7 +813,7 @@ public sealed class CommandInterpreter(
                 return failure;
             }
 
-            SegmentId[] between = [.. World.Roads.SegmentsAt(toward).Distinct().Where(candidate =>
+            SegmentId[] between = [.. World.Roads.SegmentsAt(toward, TravelModes.Car).Distinct().Where(candidate =>
             {
                 RoadSegment road = World.Roads.GetSegment(candidate);
                 return (road.Start == from && road.End == toward) || (road.End == from && road.Start == toward);
@@ -781,6 +826,11 @@ public sealed class CommandInterpreter(
             }
 
             id = between[0];
+        }
+
+        if (RefuseFootpath(id) is { } refusal)
+        {
+            return refusal;
         }
 
         RoadSegment segment = World.Roads.GetSegment(id);
@@ -1108,9 +1158,14 @@ public sealed class CommandInterpreter(
         foreach (RoadSegment segment in roads.Segments.OrderBy(segment => segment.Id.Value))
         {
             string limit = segment.SpeedLimit is { } speed ? $", limit {FormatLimit(speed)}" : string.Empty;
+            string kind = segment.Kind == RoadKind.Footpath ? ", footpath" : string.Empty;
+            string lanes = segment.Kind == RoadKind.Footpath ? string.Empty : DescribeLanes(segment);
+            string pavements = segment.Kind == RoadKind.Road && segment.Pavements != Pavements.Both
+                ? $", pavements {segment.Pavements.ToString().ToLowerInvariant()}"
+                : string.Empty;
             text.AppendLine().Append(
                 CultureInfo.InvariantCulture,
-                $"  {segment.Id} from {segment.Start} to {segment.End}, {Format(roads.LengthOf(segment.Id))} m{limit}{DescribeLanes(segment)}");
+                $"  {segment.Id} from {segment.Start} to {segment.End}, {Format(roads.LengthOf(segment.Id))} m{kind}{limit}{lanes}{pavements}");
         }
 
         return text.ToString();

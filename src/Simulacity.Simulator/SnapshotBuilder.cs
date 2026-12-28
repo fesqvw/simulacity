@@ -158,6 +158,8 @@ public static class SnapshotBuilder
                     [.. roads.PolylineOf(segment.Id).Select(ToPosition)],
                     [.. world.StretchesOf(segment.Id).Select(ToStretch)])
                 {
+                    Kind = segment.Kind == RoadKind.Footpath ? RoadKindSnapshot.Footpath : RoadKindSnapshot.Road,
+                    Pavements = ToPavements(segment.Pavements),
                     SpeedLimit = segment.SpeedLimit,
                     StopAtStart = StopAt(junctions[segment.Start], segment.Id, atStart: true, radius),
                     StopAtEnd = StopAt(junctions[segment.End], segment.Id, atStart: false, radius),
@@ -183,12 +185,21 @@ public static class SnapshotBuilder
     private static TurnArrowsSnapshot[] ArrowsAt(
         RoadNetwork roads, Dictionary<NodeId, Junction?> junctions, RoadSegment segment, bool atStart)
     {
+        if (segment.Kind == RoadKind.Footpath)
+        {
+            return [];
+        }
+
         var arm = new JunctionArm(segment.Id, atStart);
         IReadOnlyList<TurnArrows> arrows = junctions[atStart ? segment.Start : segment.End] is { } junction
             ? junction.ArrowsAt(arm)
             : roads.TurnArrowsAt(arm);
         return [.. arrows.Select(ToArrows)];
     }
+
+    private static PavementsSnapshot ToPavements(Pavements pavements) =>
+        ((pavements & Pavements.Left) != 0 ? PavementsSnapshot.Left : 0)
+        | ((pavements & Pavements.Right) != 0 ? PavementsSnapshot.Right : 0);
 
     private static TurnArrowsSnapshot ToArrows(TurnArrows arrows) =>
         ((arrows & TurnArrows.Left) != 0 ? TurnArrowsSnapshot.Left : 0)

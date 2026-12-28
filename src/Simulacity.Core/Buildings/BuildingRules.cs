@@ -154,7 +154,7 @@ internal static class BuildingRules
             double distance = Math.Sqrt(Square(node.Position.X - centreX) + Square(node.Position.Y - centreY));
             if (distance <= maxDistance
                 && (distance < bestDistance || (distance == bestDistance && node.Id.Value < best?.Value))
-                && roads.SegmentsAt(node.Id).Count > 0
+                && roads.RoadsAt(node.Id).Count > 0
                 && RoadProfile.LevelAt(land, node.Position) == RoadLevel.Ground)
             {
                 best = node.Id;
@@ -185,6 +185,11 @@ internal static class BuildingRules
             .OrderBy(id => id.Value))
         {
             RoadSegment segment = roads.GetSegment(id);
+            if (segment.Kind != RoadKind.Road)
+            {
+                continue;
+            }
+
             IReadOnlyList<Point3> points = roads.PolylineOf(id);
             double length = roads.LengthOf(id);
             double low = ClearanceAt(segment.Start, true), high = length - ClearanceAt(segment.End, false);
