@@ -1014,14 +1014,20 @@ public sealed partial class AgentTechnique
             IReadOnlyList<RouteStep> steps = agent.Route!.Steps;
             double travel = double.PositiveInfinity;
             double offset = steps[agent.StepIndex].Length - agent.DistanceOnStep;
+            double extra = ExtraRoom(agent, agent.StepIndex);
             for (int i = agent.StepIndex + 1; i < steps.Count && offset - spacing < vehicle.Horizon; i++)
             {
                 if (_lanes.TryGetValue(KeyOn(agent, i), out Lane? next) && next.Tail is { } tail && tail != vehicle && tail != blocker)
                 {
                     double room = offset + tail.Agent.DistanceOnStep - spacing;
                     travel = Math.Min(travel, FollowingSpeed(agent, room, tail.Agent) * deltaSeconds);
+                    if (extra > 0)
+                    {
+                        travel = Math.Min(travel, DropBack(agent, room - extra, tail.Agent));
+                    }
                 }
 
+                extra += ExtraRoom(agent, i);
                 offset += steps[i].Length;
             }
 
@@ -1331,6 +1337,12 @@ public sealed partial class AgentTechnique
                 ? wanted
                 : Math.Min(wanted, FollowingSpeed(agent, room, blocker.Agent) * deltaSeconds);
             vehicle.HeldByRed = blocker is { HeldByRed: true } && travel < wanted;
+            double extra = blocker is null ? 0 : ExtraRoomBehind(agent, blocker.Agent);
+            if (extra > 0)
+            {
+                travel = Math.Min(travel, DropBack(agent, room - extra, blocker!.Agent));
+            }
+
             travel = Math.Min(travel, FollowFurtherOn(vehicle, blocker));
             if (deltaSeconds > 0 && _claimed.Count > 0)
             {
