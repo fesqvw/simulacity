@@ -57,13 +57,14 @@
 - [ ] Under that overload some cars wait nearly the whole three days, and waiting cars only choose their route again when limits or roads change (0046)
 - [ ] Turning across the road into a driveway ignores oncoming traffic (turning out gives way, 0046); very short segments have no access point (0045)
 - [x] Speed limits above 50 km/h count ([0044](decisions/0044-top-speed-and-setting-off-again.md))
-- [ ] Some hard stops with high speed limits on tight grids (0044)
+- [x] Most hard stops from vehicles turning back at high speed limits (0047)
+- [ ] A few hard stops remain (6 in about 1.2 million fuzz trips); removing a road or changing a destination can still turn a fast vehicle back (0047)
 - [x] Any number of lanes per direction, with buildings kept clear of the road's width ([0037](decisions/0037-lanes.md))
 - [ ] Draw lanes and turn arrows in the console renderer
 - [x] Turn lanes and lane preselection ([0039](decisions/0039-lane-choice-and-changing.md))
 - [x] Draw vehicles in their lane and smooth lane changes in the 3D renderer
 - [ ] A few drawn overlaps remain (city map: 9 pairs, 2 over 1 m); holding back to avoid them lets a drawn vehicle drift further from the data
-- [ ] The simulator's own positions overlap inside some junctions (city map: about 5 pairs)
+- [ ] The simulator's own positions overlap inside some junctions (city map: 28 pairs over 1 m in a day): turns need their own geometry and length (0047)
 - [x] Stop vehicles at the stop line of wide junctions ([0040](decisions/0040-stop-lines-at-wide-junctions.md))
 - [ ] Blocks under about 60 m between wide junctions still have vehicles waiting inside them; the fixes tried jammed grids (0043)
 - [x] Bring give-ups and wrong-lane turns on jammed multi-lane grids back down ([0043](decisions/0043-easing-jams-at-wide-junctions.md))
