@@ -60,3 +60,4 @@ Don't edit an accepted decision to change it. Write a new record and set the old
 | [0043](0043-easing-jams-at-wide-junctions.md) | Easing jams at wide junctions | Accepted |
 | [0044](0044-top-speed-and-setting-off-again.md) | Top speed apart from unsigned roads, and rerouting before setting off | Accepted |
 | [0045](0045-trips-start-and-end-along-roads.md) | Trips start and end at points along roads | Accepted |
+| [0046](0046-pulling-out-of-driveways-in-jams.md) | Pulling out of driveways in jams | Accepted |
