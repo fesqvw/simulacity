@@ -45,9 +45,10 @@
   - [x] 1d: commuters walk short trips
   - [x] 2a: vehicles of different lengths
   - [x] 2b: bus stops and lines
-  - [ ] 2c: passengers walk, wait, ride and change
-  - [ ] 2d: commuters choose car, walk or bus
+  - [x] 2c: passengers walk, wait, ride and change
+  - [x] 2d: commuters choose car, walk or bus
   - [ ] 3: trams, then trains and subway
+- [ ] A commuter group of up to 10 is drawn as one figure, so a stop can say "15 waiting" and show three; someone left behind twice counts twice; no fuzz test with passengers aboard (2c, 2d)
 - [ ] check-motion.py labels buses as people; some bus fuzz agents give up at pitch 25 (0.5%); car-only fuzz seeds 240 and 324 have hard stops; watch for the screenshot hang on quit (2a, 2b)
 - [ ] With many people crossing, vehicles finish 25-40% fewer trips on the test grids; some crossings have waiting vehicles standing on them; pedestrian lamps can be hidden behind signal gantries (0052)
 - [x] Routing and agents in Core: shortest-path routes, agents moving along routes, fixed 1 s tick ([0017](decisions/0017-routing-and-agents.md))
