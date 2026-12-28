@@ -121,7 +121,8 @@ Notes: [research/godot.md](research/godot.md). Decision: [0033](decisions/0033-g
 - [x] Stop Godot hanging on quit after a replay with few frames drawn (software Vulkan): it now draws 30 frames first; why the engine deadlocks is unknown
 - [x] Tunnels get cuttings and arched portals, and distant vehicles get dots
 - [x] The tunnel portal stands where the data's tunnel begins, with a mound over the shallow stretch
-- [ ] Starter map recording: vehicle a7 is drawn up to 7.3 m off along the road at t=9, on the slow lane north of the interchange (not investigated)
+- [x] A car waiting beside the road is no longer blocked by one that pulled out in front of it (starter map, a7)
+- [ ] Cars waiting in a row beside one spot are drawn up to 19 m from the data until they close up
 - [x] Follow the simulation's braking in the 3D renderer instead of faking it (0036)
 - [ ] Chunk terrain and building meshes for city-sized maps; lit windows at night
 - [ ] Try it with a real GPU, mouse and keyboard, and on Windows and macOS
