@@ -52,7 +52,8 @@ public sealed class Junction
     private const double MaxSetbackShare = 0.49;
 
     // What a road to another junction keeps to queue on, in metres: stop lines move back only as far as leaves it.
-    private const double QueueRoom = 45;
+    // Roads shorter than this also get no extra following distance round right turns (decision 0048).
+    internal const double QueueRoom = 45;
 
     private static readonly Dictionary<JunctionArm, double> NoSetbacks = [];
 
@@ -171,6 +172,9 @@ public sealed class Junction
     /// <param name="arm">The arm.</param>
     /// <param name="radius">The least distance, in metres.</param>
     public double StopDistance(JunctionArm arm, double radius) => Math.Max(radius, _setbacks.GetValueOrDefault(arm));
+
+    /// <summary>The direction an arm leaves the node in, in radians counter-clockwise from east.</summary>
+    internal double BearingOf(JunctionArm arm) => _arms[IndexOf(arm)].Bearing;
 
     /// <summary>The number of lanes by which traffic arrives along an arm. 0 for an arm that isn't here.</summary>
     public int LanesInto(JunctionArm arm) => _lanes.GetValueOrDefault(arm).In;
