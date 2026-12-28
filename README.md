@@ -2,7 +2,7 @@
 
 A city simulation: roads, buildings, land and the people and vehicles moving through them.
 
-> **Status:** a restart that is now playable in the console: a 3D map with roads, bridges and tunnels, buildings, and people and vehicles that follow routes, queue and commute. Transport beyond foot and car, and everything else under *Planned features*, is not built yet. The previous attempt is still in the git history (commits before `9e0210f`).
+> **Status:** a restart that is now playable in the console: a 3D map with roads, bridges and tunnels, buildings, and people and vehicles that follow routes, queue and commute. Buses run but carry nobody yet; other transport beyond foot and car, and everything else under *Planned features*, is not built yet. The previous attempt is still in the git history (commits before `9e0210f`).
 
 ## Vision
 
@@ -105,6 +105,8 @@ People and vehicles are agents. Vehicles drive along the roads; people walk on p
 
 Residents can commute: `commuters on` sends the residents of the homes to jobs in the shops and factories by the shortest road route, and back again, once a day. Each trip starts and ends on the road outside the building, not at a junction ([decision 0045](docs/decisions/0045-trips-start-and-end-along-roads.md)). A day lasts two hours of simulated time and starts at 06:45, so the first commuters set off after 75 steps (`run 900 30` shows the morning). Each takes the quicker way: walking, or driving with a few minutes added for getting to and from the car, and someone with a car walks no farther than 1,200 m ([decision 0049](docs/decisions/0049-walking.md)). `commuters` shows how many residents are employed, how many jobs are vacant and how many commuter groups are on the road and how many walk and drive, and `commuters off` stops it. Commuters are agents that exist only while they travel, so they appear on the map as people (`p`) or vehicles (`v`) on their way. The starting map turns them on ([decision 0020](docs/decisions/0020-commuters.md)).
 
+Buses run on lines between stops ([decision 0050](docs/decisions/0050-public-transport.md)). `stop Market 250,197` puts a stop on the side of the road you name it on (`both` makes a pair, one each side), and `line bus 1 Homes Market Works return every=180` runs a bus every 180 s along those stops and back (`loop` goes round, and with neither it goes one way; `capacity=` sets how many a bus will carry). `stops` and `lines` list them, and `remove-stop` and `remove-line` take them away. Buses appear at the first stop, wait at each in a lay-by beside the road and drive in the same traffic as everything else. They don't carry anyone yet. The console draws stops as `H` and buses as `b` in their line's colour, and **T** shows each line's route as its number; the 3D renderer draws shelters, numbered buses in the line's colour, a list of the lines and, with **T**, their routes.
+
 The terrain can be shaped with `height` (one corner, or a rectangle of corners) and `hill`. `load <file>` runs a map script (`#` starts a comment at the start of a line or after a space), `new <width> <height>` starts an empty map of up to a million cells ([decision 0027](docs/decisions/0027-input-and-snapshot-limits.md)), and `help` lists every command.
 
 `maps/city.txt` is a larger example: a small city with twelve sets of traffic lights, a three-lane High Street with a green wave, turn lanes, and commuters crossing a river. Load it with `dotnet run --project src/Simulacity.Simulator -- --map maps/city.txt`.
@@ -120,7 +122,7 @@ dotnet run --project src/Simulacity.Simulator
 dotnet build && godot --path src/Simulacity.Renderer.Godot
 ```
 
-Left-drag, **WASD** or the arrows move; right or middle drag, **Q**/**E** and **R**/**V** turn and tilt; the wheel or **`+`**/**`-`** zoom. **F** fits the map, **H** toggles height colours, **L** speed limits, **F1** the controls, **I** all text, and **Esc** quits.
+Left-drag, **WASD** or the arrows move; right or middle drag, **Q**/**E** and **R**/**V** turn and tilt; the wheel or **`+`**/**`-`** zoom. **F** fits the map, **H** toggles height colours, **L** speed limits, **T** bus routes, **F1** the controls, **I** all text, and **Esc** quits.
 
 ## Project layout
 

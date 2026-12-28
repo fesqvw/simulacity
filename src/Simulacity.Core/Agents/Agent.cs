@@ -101,6 +101,21 @@ public sealed class Agent
         Position = at.PositionIn(roads);
     }
 
+    /// <summary>The line whose vehicle this is (decision 0050), or <see langword="null"/>.</summary>
+    public Transit.LineId? Line { get; internal set; }
+
+    /// <summary>Whether it is a line's vehicle waiting at a stop, off the road.</summary>
+    public bool IsAtStop { get; internal set; }
+
+    /// <summary>How many people are on board a line's vehicle.</summary>
+    public int Load { get; internal set; }
+
+    /// <summary>How many it holds; 0 for others.</summary>
+    public int Capacity { get; internal set; }
+
+    // The way it has to be going when it gets to its goal, along the goal's segment; either, if null.
+    internal bool? GoalForward { get; set; }
+
     /// <summary>The agent's stable ID.</summary>
     public AgentId Id { get; }
 

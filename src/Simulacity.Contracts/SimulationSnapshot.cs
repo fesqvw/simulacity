@@ -23,6 +23,7 @@ public sealed record SimulationSnapshot(long Tick, LandSnapshot Land, RoadsSnaps
 {
     private readonly IReadOnlyList<BuildingSnapshot> _buildings = [];
     private readonly IReadOnlyList<AgentSnapshot> _agents = [];
+    private readonly TransitSnapshot _transit = TransitSnapshot.None;
 
     /// <summary>The buildings, sorted by ID. Empty if there are none, or if the sender predates buildings.</summary>
     public IReadOnlyList<BuildingSnapshot> Buildings
@@ -63,6 +64,13 @@ public sealed record SimulationSnapshot(long Tick, LandSnapshot Land, RoadsSnaps
     /// </summary>
     public double? PlaybackSpeed { get; init; }
 
+    /// <summary>The stops and lines (decision 0050). None if the sender predates them.</summary>
+    public TransitSnapshot Transit
+    {
+        get => _transit;
+        init => _transit = value ?? TransitSnapshot.None;
+    }
+
     /// <summary>The length of a vehicle in metres. A sender that predates it always used 4.5 m.</summary>
     public double VehicleLength { get; init; } = 4.5;
 }
@@ -79,7 +87,38 @@ public sealed record SimulationSnapshot(long Tick, LandSnapshot Land, RoadsSnaps
 /// <see cref="RoadNodeSnapshot.Signals"/> from every snapshot.
 /// </param>
 /// <param name="Buildings">Goes up when buildings are added or removed.</param>
-public sealed record RevisionsSnapshot(Guid World, long Land, long Roads, long Buildings);
+public sealed record RevisionsSnapshot(Guid World, long Land, long Roads, long Buildings)
+{
+    /// <summary>Goes up when stops or lines are added, moved or removed.</summary>
+    public long Transit { get; init; }
+}
+
+/// <summary>The stops and lines, each sorted by ID (decision 0050).</summary>
+public sealed record TransitSnapshot(IReadOnlyList<StopSnapshot> Stops, IReadOnlyList<LineSnapshot> Lines)
+{
+    /// <summary>No stops and no lines.</summary>
+    public static TransitSnapshot None { get; } = new([], []);
+}
+
+/// <summary>A bus stop, which serves one direction of its road.</summary>
+/// <param name="Id">Its ID.</param>
+/// <param name="Name">Its name. A pair facing each other share one.</param>
+/// <param name="Position">Where it stands, beside the road.</param>
+/// <param name="Heading">The way the vehicles that stop there face, in radians anticlockwise from east.</param>
+public sealed record StopSnapshot(int Id, string Name, Position Position, double Heading);
+
+/// <summary>A bus line.</summary>
+/// <param name="Id">Its ID.</param>
+/// <param name="Name">Its name.</param>
+/// <param name="Colour">Which colour of a renderer's set to draw it in, from 0.</param>
+/// <param name="Stops">The IDs of the stops of each of its one or two ways, in order.</param>
+/// <param name="Routes">The IDs of the road segments each way goes along, in order; empty while suspended.</param>
+public sealed record LineSnapshot(
+    int Id, string Name, int Colour, IReadOnlyList<IReadOnlyList<int>> Stops, IReadOnlyList<IReadOnlyList<int>> Routes)
+{
+    /// <summary>Why no vehicles run on it, or null if they do.</summary>
+    public string? Suspended { get; init; }
+}
 
 /// <summary>The city's calendar (decision 0029).</summary>
 /// <param name="Day">The number of the day, counted from 0.</param>
@@ -365,6 +404,22 @@ public sealed record AgentSnapshot(int Id, AgentSnapshotKind Kind, Position Posi
     /// <see cref="SimulationSnapshot.VehicleLength"/> long, and for a person.
     /// </summary>
     public double Length { get; init; }
+
+    /// <summary>The ID of the line whose vehicle this is (see <see cref="TransitSnapshot.Lines"/>), or null.</summary>
+    public int? Line { get; init; }
+
+    /// <summary>How many people are aboard a line's vehicle.</summary>
+    public int Load { get; init; }
+
+    /// <summary>How many it holds; 0 for others.</summary>
+    public int Capacity { get; init; }
+
+    /// <summary>
+    /// Whether a line's vehicle is waiting at a stop. It is then off the road, and its <see cref="Position"/> is the
+    /// stop's place on the road's middle line. <see cref="OnRoad"/> says where that is, with a lane one past the
+    /// kerb lane: the lay-by. So does that of a line's vehicle that has yet to pull out.
+    /// </summary>
+    public bool IsAtStop { get; init; }
 
     /// <summary>How fast it actually travelled in the last tick, in metres per second. Zero when it isn't travelling.</summary>
     public double CurrentSpeed { get; init; }

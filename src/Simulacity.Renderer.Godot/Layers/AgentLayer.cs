@@ -65,6 +65,10 @@ public partial class AgentLayer : RenderLayer
     private MultiMesh _carDots = null!, _personDots = null!, _busDots = null!;
     private float _vehicleScale = 1;
 
+    // Each line bus's colour and line name, and the labels that show the names over them.
+    private readonly Dictionary<int, (Color Colour, string Name)> _lines = [];
+    private readonly List<Label3D> _numbers = [];
+
     /// <summary>What was drawn in the last frame, for recording.</summary>
     public IReadOnlyList<AgentPose> Drawn { get; private set; } = [];
 
@@ -97,6 +101,14 @@ public partial class AgentLayer : RenderLayer
     {
         _vehicleScale = (float)(update.Current.VehicleLength / AgentModels.VehicleLength);
         _animator.Apply(update, RenderContext.Now);
+        Dictionary<int, LineSnapshot> lines = update.Current.Transit.Lines.ToDictionary(line => line.Id);
+        foreach (AgentSnapshot agent in update.Current.Agents)
+        {
+            if (agent.Line is { } id && lines.TryGetValue(id, out LineSnapshot? line))
+            {
+                _lines[agent.Id] = (Meshes.ToGodot(TransitGeometry.Colour(line.Colour)), line.Name);
+            }
+        }
     }
 
     public override void _Process(double delta)
@@ -120,7 +132,7 @@ public partial class AgentLayer : RenderLayer
         Camera3D camera = Context.Camera;
         Vector3 eye = camera.GlobalPosition;
         float focal = GetViewport().GetVisibleRect().Size.Y * 0.5f / MathF.Tan(Mathf.DegToRad(camera.Fov) / 2);
-        int car = 0, person = 0, bus = 0;
+        int car = 0, person = 0, bus = 0, number = 0;
         foreach (AgentPose pose in Drawn)
         {
             Transform3D transform = Place(update.Frame, pose);
@@ -146,12 +158,19 @@ public partial class AgentLayer : RenderLayer
                 float length = (float)pose.Length;
                 Vector3 middle = transform.Origin - (transform.Basis.X * length / 2);
                 _busDots.SetInstanceTransform(bus, new Transform3D(Basis.Identity, middle + Vector3.Up));
-                _busDots.SetInstanceColor(bus, BusColour);
+                bool onLine = _lines.TryGetValue(pose.Id, out (Color Colour, string Name) its);
+                Color colour = onLine ? its.Colour : BusColour;
+                _busDots.SetInstanceColor(bus, colour);
+                if (onLine)
+                {
+                    Number(number++, its.Name, middle + new Vector3(0, 4.5f, 0));
+                }
+
                 transform = transform.ScaledLocal(new Vector3(length / AgentModels.BusLength, 1 + (0.4f * far), 1 + (0.25f * far)));
                 _busPaint.SetInstanceTransform(bus, transform);
                 _busTrim.SetInstanceTransform(bus, transform);
                 _busLamps.SetInstanceTransform(bus, transform);
-                _busPaint.SetInstanceColor(bus, BusColour);
+                _busPaint.SetInstanceColor(bus, colour);
                 _busLamps.SetInstanceColor(bus, pose.Braking ? LampOn : LampOff);
                 bus++;
             }
@@ -166,6 +185,36 @@ public partial class AgentLayer : RenderLayer
                 person++;
             }
         }
+
+        for (int i = number; i < _numbers.Count; i++)
+        {
+            _numbers[i].Visible = false;
+        }
+    }
+
+    // The name of a bus's line over it, the same size on screen from anywhere.
+    private void Number(int index, string name, Vector3 at)
+    {
+        if (index == _numbers.Count)
+        {
+            var label = new Label3D
+            {
+                Billboard = BaseMaterial3D.BillboardModeEnum.Enabled,
+                FixedSize = true,
+                PixelSize = 0.0007f,
+                FontSize = 30,
+                OutlineSize = 12,
+                NoDepthTest = true,
+                RenderPriority = 4,
+                OutlineRenderPriority = 3,
+            };
+            AddChild(label);
+            _numbers.Add(label);
+        }
+
+        _numbers[index].Text = name;
+        _numbers[index].Position = at;
+        _numbers[index].Visible = true;
     }
 
     // The model faces +x; it is turned to face from the back point to the front one.

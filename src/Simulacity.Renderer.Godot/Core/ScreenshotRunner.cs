@@ -37,7 +37,10 @@ public partial class ScreenshotRunner(RenderContext context, string path, double
     private async void Take()
     {
         RenderingServer.RenderLoopEnabled = true;
-        for (int frame = 0; frame < 5; frame++)
+
+        // Enough frames for the rendering pipelines to finish compiling: quitting while some still are can hang
+        // Godot, which with 5 frames it often did once there were stops and buses to draw.
+        for (int frame = 0; frame < 15; frame++)
         {
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         }

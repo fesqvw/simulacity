@@ -1,6 +1,7 @@
 using Simulacity.Core.Agents;
 using Simulacity.Core.Demand;
 using Simulacity.Core.Roads;
+using Simulacity.Core.Transit;
 
 namespace Simulacity.Core;
 
@@ -31,7 +32,13 @@ public sealed class Simulation
     {
         World = world ?? throw new ArgumentNullException(nameof(world));
         Technique = technique ?? throw new ArgumentNullException(nameof(technique));
+        Transit = technique is AgentTechnique agents ? new TransitSystem(world, agents) : null;
     }
+
+    /// <summary>
+    /// The running of the city's lines (decision 0050), or <see langword="null"/> if the technique isn't agent-based.
+    /// </summary>
+    public TransitSystem? Transit { get; }
 
     /// <summary>The city being simulated.</summary>
     public World World { get; }
@@ -53,6 +60,7 @@ public sealed class Simulation
     {
         Technique.Step(World, TickSeconds);
         Tick++;
+        Transit?.Update(ElapsedSeconds, TickSeconds);
         Commuters?.Update(TickSeconds);
     }
 

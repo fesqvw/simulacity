@@ -295,3 +295,14 @@ send a17 940,400
 ## Commuters
 # A day is two hours of simulated time from 06:45. The morning rush leaves between tick 75 and tick 375.
 commuters on
+
+# --- Buses (decision 0050)
+# Two bus lines cross the river: line 1 over the Mill bridge and line 2 by the High bridge. 'lines' lists them.
+stop Gardens 160,257 both
+stop Mill 430,133 both
+stop East 870,133 both
+stop Market 1010,263 both
+stop Chapel 290,537 both
+stop Works 1010,397 both
+line bus 1 Gardens Mill East Market return every=300
+line bus 2 Chapel Works return every=300

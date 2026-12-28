@@ -23,12 +23,19 @@ public static class InfoLine
         int stopped = snapshot.Agents.Count(agent => agent.IsBlocked && agent.CurrentSpeed < StoppedSpeed);
         string clock = snapshot.Clock is { } time ? $"{FormatClock(time)}   " : string.Empty;
 
+        string transit = snapshot.Transit is { Stops.Count: 0, Lines.Count: 0 }
+            ? string.Empty
+            : string.Create(
+                CultureInfo.InvariantCulture, $"Bus lines: {snapshot.Transit.Lines.Count}   Stops: {snapshot.Transit.Stops.Count}   ");
+
         // What changes comes first, because a narrow window cuts the end of the line off (decision 0029).
         return string.Create(
             CultureInfo.InvariantCulture,
             $"{clock}Tick {snapshot.Tick}   Elapsed {FormatTime(snapshot.Tick * snapshot.TickSeconds)}   "
             + $"Agents: {snapshot.Agents.Count} ({travelling} travelling)   Held up: {heldUp} ({stopped} stopped)   "
-            + $"Buildings: {snapshot.Buildings.Count}   Map {land.Width} × {land.Height} cells of {land.CellSize} m   "
+            + $"Buildings: {snapshot.Buildings.Count}   "
+            + $"{transit}"
+            + $"Map {land.Width} × {land.Height} cells of {land.CellSize} m   "
             + $"Roads: {snapshot.Roads.Nodes.Count} nodes, {snapshot.Roads.Segments.Count} segments   "
             + $"View centre ({centreX:0}, {centreY:0}) m, {metresPerRow:0.##} m per row");
     }

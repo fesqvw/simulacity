@@ -13,7 +13,7 @@ namespace Simulacity.Simulator;
 /// <summary>
 /// Copies the simulation's state into a <see cref="SimulationSnapshot"/> for renderers (decision 0010).
 /// </summary>
-public static class SnapshotBuilder
+public static partial class SnapshotBuilder
 {
     /// <summary>Builds a snapshot of the whole world as it is now.</summary>
     /// <param name="simulation">The simulation.</param>
@@ -31,7 +31,11 @@ public static class SnapshotBuilder
             Agents = [.. simulation.Agents.OrderBy(agent => agent.Id.Value).Select(agent => ToAgent(simulation, agent))],
             TickSeconds = Simulation.TickSeconds,
             Clock = simulation.Commuters is { } commuters ? new ClockSnapshot(commuters.Day, commuters.TimeOfDayHours) : null,
-            Revisions = new RevisionsSnapshot(world.Id, world.LandVersion, world.RoadsVersion, world.BuildingsVersion),
+            Revisions = new RevisionsSnapshot(world.Id, world.LandVersion, world.RoadsVersion, world.BuildingsVersion)
+            {
+                Transit = world.TransitVersion,
+            },
+            Transit = TransitOf(world),
             PlaybackSpeed = playbackSpeed,
             VehicleLength = simulation.Technique is AgentTechnique technique ? technique.Options.VehicleLength : AgentOptions.DefaultVehicleLength,
         };
@@ -66,11 +70,17 @@ public static class SnapshotBuilder
         {
             // The core keeps the speed of the tick an agent arrived in. The snapshot only speaks of agents on the move.
             Length = agent.Kind == AgentKind.Bus ? agent.Length : 0,
+            Line = agent.Line?.Value,
+            Load = agent.Load,
+            Capacity = agent.Capacity,
+            IsAtStop = agent.IsAtStop,
             CurrentSpeed = agent.State == AgentState.Travelling ? agent.CurrentSpeed : 0,
             IsBlocked = agent.State == AgentState.Travelling && agent.IsBlocked,
-            OnRoad = agent.State == AgentState.Travelling && agent.Route is { } route && agent.StepIndex < route.Steps.Count
-                ? ToLocation(agent, route, simulation.Technique is AgentTechnique technique ? technique.NextLane(simulation.World.Roads, agent) : 0)
-                : null,
+            OnRoad = agent.IsAtStop && simulation.Transit?.StopOf(agent) is { } stop
+                ? InLayBy(simulation.World.Roads, stop)
+                : agent.State == AgentState.Travelling && agent.Route is { } route && agent.StepIndex < route.Steps.Count
+                    ? ToLocation(simulation.World.Roads, agent, route, simulation.Technique is AgentTechnique technique ? technique.NextLane(simulation.World.Roads, agent) : 0)
+                    : null,
             OnWalk = agent.State == AgentState.Travelling && agent.Walk is { } walk ? ToWalk(agent, walk) : null,
         };
 
@@ -119,7 +129,7 @@ public static class SnapshotBuilder
         }
     }
 
-    private static RoadLocationSnapshot ToLocation(Agent agent, Route route, int nextLane)
+    private static RoadLocationSnapshot ToLocation(RoadNetwork roads, Agent agent, Route route, int nextLane)
     {
         int index = agent.StepIndex;
         RouteStep step = route.Steps[index];
@@ -136,7 +146,8 @@ public static class SnapshotBuilder
             IsLast = last,
             EndDistance = agent.EndsShort(index) ? agent.EndOf(index) : null,
             IsPullingOut = agent.IsPullingOut,
-            Lane = agent.Lane,
+            // A line's bus that has yet to pull out is still in its lay-by, one lane past the kerb lane.
+            Lane = agent.IsPullingOut && agent.Line is not null ? LanesAlong(roads, step.Segment, step.Forward) : agent.Lane,
         };
     }
 

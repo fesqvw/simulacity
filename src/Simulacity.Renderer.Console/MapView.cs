@@ -165,6 +165,9 @@ public static class MapView
     /// <summary>The character for a bus (decision 0050).</summary>
     public const char Bus = 'b';
 
+    /// <summary>The character for a bus stop (decision 0050).</summary>
+    public const char Stop = 'H';
+
     /// <summary>The character for anything off the map.</summary>
     public const char OffMap = ' ';
 
@@ -194,14 +197,16 @@ public static class MapView
     private const int RoadLayer = 3;
     private const int BuildingLayer = 4;
     private const int BridgeLayer = 5;
-    private const int CrossingLayer = 6;
-    private const int NodeLayer = 7;
-    private const int LightLayer = 8;
-    private const int NodeCrossingLayer = 9;
-    private const int PersonLayer = 10;
-    private const int VehicleLayer = 11;
-    private const int HeldUpLayer = 12;
-    private const int BusLayer = 13;
+    private const int RouteLayer = 6;
+    private const int CrossingLayer = 7;
+    private const int NodeLayer = 8;
+    private const int LightLayer = 9;
+    private const int NodeCrossingLayer = 10;
+    private const int StopLayer = 11;
+    private const int PersonLayer = 12;
+    private const int VehicleLayer = 13;
+    private const int HeldUpLayer = 14;
+    private const int BusLayer = 15;
 
     /// <summary>
     /// Draws the whole map, scaled to fit in at most <paramref name="maxColumns"/> by
@@ -224,8 +229,9 @@ public static class MapView
     /// <summary>Draws the part of the map a viewport shows, in exactly <paramref name="columns"/> by <paramref name="rows"/> characters.</summary>
     /// <returns>The rows, from north to south. Anything off the map is blank.</returns>
     public static IReadOnlyList<string> Draw(
-        SimulationSnapshot snapshot, MapViewport view, int columns, int rows, bool showSpeedLimits = false) =>
-        Render(snapshot, view, columns, rows, showSpeedLimits).Rows;
+        SimulationSnapshot snapshot, MapViewport view, int columns, int rows, bool showSpeedLimits = false,
+        bool showRoutes = false) =>
+        Render(snapshot, view, columns, rows, showSpeedLimits, showRoutes).Rows;
 
     /// <summary>
     /// The character for a road with a speed limit while limits are shown (decision 0029): the limit in
@@ -243,7 +249,8 @@ public static class MapView
     /// and how high it is, so the map can be coloured by height.
     /// </summary>
     public static MapPicture Render(
-        SimulationSnapshot snapshot, MapViewport view, int columns, int rows, bool showSpeedLimits = false)
+        SimulationSnapshot snapshot, MapViewport view, int columns, int rows, bool showSpeedLimits = false,
+        bool showRoutes = false)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(view);
@@ -274,6 +281,13 @@ public static class MapView
 
         DrawLights(canvas, snapshot, view);
         DrawCrossings(canvas, snapshot);
+        if (showRoutes)
+        {
+            DrawRoutes(canvas, snapshot);
+        }
+
+        DrawStops(canvas, snapshot);
+        Dictionary<int, int> lineColours = snapshot.Transit.Lines.ToDictionary(line => line.Id, line => line.Colour);
 
         // Agents are on top of everything. Where a person and a vehicle share a character, the vehicle
         // shows, and a held-up vehicle shows over both; of two alike, the one with the higher ID.
@@ -286,10 +300,47 @@ public static class MapView
                 { Kind: AgentSnapshotKind.Bus } => (Bus, BusLayer),
                 _ => (Person, PersonLayer),
             };
-            canvas.Plot(agent.Position.X, agent.Position.Y, symbol, layer);
+            canvas.Plot(
+                agent.Position.X, agent.Position.Y, symbol, layer,
+                agent.Line is { } line && lineColours.TryGetValue(line, out int colour) ? colour : null);
         }
 
         return canvas.Picture();
+    }
+
+    // Each line's way along the roads, in its digit. Where lines share a road the last one shows.
+    private static void DrawRoutes(Canvas canvas, SimulationSnapshot snapshot)
+    {
+        Dictionary<int, RoadSegmentSnapshot> segments = snapshot.Roads.Segments.ToDictionary(segment => segment.Id);
+        for (int i = 0; i < snapshot.Transit.Lines.Count; i++)
+        {
+            LineSnapshot line = snapshot.Transit.Lines[i];
+            foreach (int id in line.Routes.SelectMany(route => route).Distinct())
+            {
+                if (segments.TryGetValue(id, out RoadSegmentSnapshot? segment))
+                {
+                    for (int k = 1; k < segment.Points.Count; k++)
+                    {
+                        canvas.DrawLine(
+                            segment.Points[k - 1], segment.Points[k], TransitKey.RouteSymbol(i), RouteLayer, line.Colour);
+                    }
+                }
+            }
+        }
+    }
+
+    // Stops, each in the colour of the line that calls there, or plain where none or several do.
+    private static void DrawStops(Canvas canvas, SimulationSnapshot snapshot)
+    {
+        foreach (StopSnapshot stop in snapshot.Transit.Stops)
+        {
+            int[] colours =
+            [
+                .. snapshot.Transit.Lines.Where(line => line.Stops.Any(pattern => pattern.Contains(stop.Id)))
+                    .Select(line => line.Colour),
+            ];
+            canvas.Plot(stop.Position.X, stop.Position.Y, Stop, StopLayer, colours is [var only] ? only : null);
+        }
     }
 
     /// <summary>Puts each light on its road, a little way out from its node.</summary>
@@ -415,6 +466,7 @@ public static class MapView
         private readonly int[,] _layers;
         private readonly LandKind?[,] _landUnder;
         private readonly double[,] _elevations;
+        private readonly int?[,] _lines;
 
         public Canvas(LandSnapshot land, MapViewport view, int columns, int rows)
         {
@@ -428,6 +480,7 @@ public static class MapView
             _layers = new int[rows, columns];
             _landUnder = new LandKind?[rows, columns];
             _elevations = new double[rows, columns];
+            _lines = new int?[rows, columns];
         }
 
         public void DrawLand()
@@ -520,7 +573,7 @@ public static class MapView
         /// Draws a straight piece of road, one step per character it crosses. Only the part that is in
         /// view and on the map is walked, so a long road costs no more than a screen's width.
         /// </summary>
-        private void DrawLine(Position from, Position to, char symbol, int layer)
+        public void DrawLine(Position from, Position to, char symbol, int layer, int? line = null)
         {
             double first = 0, last = 1;
             double west = Math.Max(0, _view.West);
@@ -545,7 +598,8 @@ public static class MapView
                     Math.Clamp(Lerp(from.X, to.X, t), west, east),
                     Math.Clamp(Lerp(from.Y, to.Y, t), south, north),
                     symbol,
-                    layer);
+                    layer,
+                    line);
             }
         }
 
@@ -568,7 +622,7 @@ public static class MapView
             return first <= last;
         }
 
-        public void Plot(double x, double y, char symbol, int layer)
+        public void Plot(double x, double y, char symbol, int layer, int? line = null)
         {
             if (!(x >= 0 && x <= _mapWidth && y >= 0 && y <= _mapHeight))
             {
@@ -588,10 +642,10 @@ public static class MapView
                 row--;
             }
 
-            SetCharacter(row, column, symbol, layer);
+            SetCharacter(row, column, symbol, layer, line);
         }
 
-        private void SetCharacter(int row, int column, char symbol, int layer)
+        private void SetCharacter(int row, int column, char symbol, int layer, int? line = null)
         {
             if (column < 0 || column >= _columns || row < 0 || row >= _rows || layer < _layers[row, column])
             {
@@ -600,9 +654,10 @@ public static class MapView
 
             _chars[row, column] = symbol;
             _layers[row, column] = layer;
+            _lines[row, column] = line;
         }
 
-        public MapPicture Picture() => new(Rows(), _landUnder, _elevations);
+        public MapPicture Picture() => new(Rows(), _landUnder, _elevations) { Lines = _lines };
 
         private string[] Rows()
         {
@@ -627,4 +682,8 @@ public static class MapView
 /// <param name="Rows">The characters, row by row from north to south.</param>
 /// <param name="LandUnder">The land under each character, by [row, column], or null where it's off the map.</param>
 /// <param name="Elevations">The ground elevation in the middle of each character, by [row, column], in metres.</param>
-public sealed record MapPicture(IReadOnlyList<string> Rows, LandKind?[,] LandUnder, double[,] Elevations);
+public sealed record MapPicture(IReadOnlyList<string> Rows, LandKind?[,] LandUnder, double[,] Elevations)
+{
+    /// <summary>By [row, column], the colour of the bus line a character belongs to, or null (decision 0050).</summary>
+    public int?[,]? Lines { get; init; }
+}

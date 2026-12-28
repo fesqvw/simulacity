@@ -348,14 +348,15 @@ public sealed partial class AgentTechnique : ISimulationTechnique
             }
 
             double every = Options.RerouteAfterSeconds;
-            if (agent.HeldFromAhead
+            // A line's vehicle keeps to its way, and is given much longer before it is taken off it.
+            if (agent.HeldFromAhead && agent.Line is null
                 && Math.Floor(agent.WaitingSeconds / every) > Math.Floor((agent.WaitingSeconds - deltaSeconds) / every))
             {
                 GoRound(roads, agent, vehicles);
             }
 
             // One that isn't on the road yet is waiting its turn, not jammed: leaving would free nothing.
-            if (agent.WaitingSeconds >= Options.GiveUpAfterSeconds * (agent.IsOffRoad ? SettingOffPatience : 1)
+            if (agent.WaitingSeconds >= Options.GiveUpAfterSeconds * (agent.IsOffRoad || agent.Line is not null ? SettingOffPatience : 1)
                 && (worst is null || agent.WaitingSeconds > worst.WaitingSeconds
                     || (agent.WaitingSeconds == worst.WaitingSeconds && agent.Id.Value < worst.Id.Value)))
             {
@@ -454,14 +455,16 @@ public sealed partial class AgentTechnique : ISimulationTechnique
         if (agent.IsPullingOut)
         {
             fresh = PointOf(roads, agent) is not { } point ? null
-                : agent.Goal is { } goal ? PointRouting.Between(roads, point, goal, cost, out start, avoid)
+                : agent.Goal is { } goal ? (agent.GoalForward is { } way
+                    ? PointRouting.Directed(roads, point, agent.Route!.Steps[agent.StepIndex].Forward, goal, way, cost, out start, avoid)
+                    : PointRouting.Between(roads, point, goal, cost, out start, avoid))
                 : PointRouting.ToNode(roads, point, agent.Route!.End, cost, out start, avoid);
         }
         else
         {
             NodeId from = agent.Route!.Steps[0].From;
             fresh = agent.Goal is { } goal
-                ? PointRouting.FromNode(roads, from, goal, cost, avoid)
+                ? PointRouting.FromNode(roads, from, goal, cost, avoid, agent.GoalForward)
                 : Router.FindRoute(roads, from, agent.Route.End, cost, avoid);
         }
 
@@ -745,7 +748,7 @@ public sealed partial class AgentTechnique : ISimulationTechnique
 
         RoadPoint? goal = agent.Goal;
         Route? rerouted = goal is { } to
-            ? PointRouting.FromNode(roads, node, to, CostFor(agent))
+            ? PointRouting.FromNode(roads, node, to, CostFor(agent), toForward: agent.GoalForward)
             : FindRoute(roads, agent, node, route.End);
         if (rerouted is null)
         {
@@ -811,6 +814,7 @@ public sealed partial class AgentTechnique : ISimulationTechnique
         agent.At = null;
         agent.PlaceOnLeft = null;
         agent.Goal = null;
+        agent.GoalForward = null;
         agent.IsPullingOut = false;
         agent.State = state;
         agent.Route = null;

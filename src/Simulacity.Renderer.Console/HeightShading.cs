@@ -82,6 +82,7 @@ public sealed class HeightShading
             (int Background, int Foreground)? colours = picture.LandUnder[row, column] switch
             {
                 null => null,
+                _ when picture.Lines?[row, column] is { } line => TransitKey.Of(line),
                 _ when AgentColours.Of(text[column]) is { } agent => agent,
                 _ when BuildingColours.Of(text[column]) is { } building => building,
                 LandKind.Water => (WaterBackground, text[column] == MapView.Water ? WaterForeground : LightText),

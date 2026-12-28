@@ -136,7 +136,7 @@ public sealed partial class AgentTechnique
         {
             return agent.EndsShort(agent.StepIndex)
                 ? new Route(now.To, [])
-                : PointRouting.FromNode(roads, now.To, goal, CostFor(agent), avoid);
+                : PointRouting.FromNode(roads, now.To, goal, CostFor(agent), avoid, agent.GoalForward);
         }
 
         return Router.FindRoute(roads, now.To, agent.Route!.End, CostFor(agent), avoid);

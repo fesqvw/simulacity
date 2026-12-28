@@ -15,7 +15,7 @@ namespace Simulacity.Core;
 /// stands on dry ground with no road running through it (decision 0018). <see cref="Land"/>,
 /// <see cref="Roads"/> and <see cref="Buildings"/> can be changed directly, but then nothing checks those rules.
 /// </remarks>
-public sealed class World(LandGrid land)
+public sealed partial class World(LandGrid land)
 {
     /// <summary>The land under the city.</summary>
     public LandGrid Land { get; } = land ?? throw new ArgumentNullException(nameof(land));

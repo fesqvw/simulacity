@@ -5,7 +5,7 @@
 #
 #   --map <file>        the simulator's starting map (default: the starting map)
 #   --commands <file>   simulator commands to run after loading, one per line (e.g. 'agent ...', 'run 60 1')
-#   -- ...              passed to the renderer: --view yaw,pitch,distance  --target x,y  --delay <s>  --flat  --no-text
+#   -- ...              passed to the renderer: --view yaw,pitch,distance  --target x,y  --delay <s>  --flat  --no-text  --routes
 #
 # Needs xvfb-run and Mesa. It draws with Vulkan (lavapipe); set RENDER=gl for OpenGL (the Compatibility
 # renderer, which looks a little different). Gets the Godot .NET editor from

@@ -299,6 +299,20 @@ Stops and lines (commands, sides, splits, removal, suspension); dispatch times; 
 
 ---
 
+### As built (2b)
+
+Buses run empty. Where this differs from the plan above:
+
+- Line vehicles belong to `Simulation.Transit` (a `TransitSystem`), stepped after the technique; stops and lines are in `World.Transit`. A pair of stops made with `both` shares one name, and `World.AddLine` picks the platform on each side that gives the shortest way.
+- There are no passengers yet, so `lines` and `stops` show no carried, waiting or left-behind counts, and the dwell is a fixed 5 s, at the first stop too.
+- A stop keeps `DefaultBusLength + 2` m plus the stop-line distance clear of both ends of its road, and is refused on footpaths, bridges and tunnels.
+- A line keeps at most `ceil(2 x round trip / interval) + 1` vehicles out, and sends none while one is still at the first stop. A vehicle running early is held up to half an interval. A vehicle whose line is suspended or removed, or that gives up, is removed.
+- A line's vehicle never goes round a jam by another way, and waits ten times as long before giving up.
+- A bus at a stop is off the road in a lay-by, so it holds nobody up while it dwells, and pulls out when there is room.
+- A snapshot's routes are lists of whole segment IDs, so a route is drawn a little past its first and last stops.
+- A waiting bus is sent with a place on the road whose lane is one past the kerb lane, which is all the 3D renderer needs to draw it in the lay-by.
+- The routes are toggled with `T` in both renderers (`--routes` for a screenshot).
+
 ## Stage 3a: trams
 
 - `RoadKind.Tramway`, `RoadSegment.HasTram` for street track; `TravelModes.Tram`. Commands: `tramway <from> <to> […]`, `road … tram`, `tram <segment> on|off`, `stop … mode=tram`, `line tram …`.

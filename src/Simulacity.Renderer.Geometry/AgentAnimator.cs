@@ -362,7 +362,7 @@ public sealed class AgentAnimator
     public double TimeAt(double now) => _clock.TimeAt(now);
 
     // How far right of the middle line one travels in a lane: in the middle of it.
-    private double Offset(Leg leg, int lane) => RoadDimensions.LaneCentre(Math.Clamp(lane, 0, _network!.Lanes(leg) - 1));
+    private double Offset(Leg leg, int lane) => RoadDimensions.LaneCentre(Math.Clamp(lane, 0, _network!.Lanes(leg)));
 
     // The lane track of some legs as an actor travels them. A road it has been told no lane for carries on in the
     // lane before it.
@@ -902,7 +902,7 @@ public sealed class AgentAnimator
 
     // Whether a vehicle is yet to pull out, so isn't on the road.
     private static bool IsWaiting(AgentSnapshot agent) =>
-        agent.Kind != AgentSnapshotKind.Person && agent.CurrentSpeed < 0.05
+        agent.Kind != AgentSnapshotKind.Person && agent.Line is null && agent.CurrentSpeed < 0.05
         && (agent.OnRoad is { Distance: < 0.01 } || agent.OnRoad is { IsPullingOut: true });
 
     private bool Move(

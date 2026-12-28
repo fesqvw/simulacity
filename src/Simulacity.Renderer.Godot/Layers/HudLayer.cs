@@ -29,6 +29,8 @@ public partial class HudLayer : RenderLayer
     private readonly Label _highest = Text(Dim, 12);
     private readonly Label _heights = Text(Bright);
     private readonly Label _speedLimits = Text(Bright);
+    private readonly VBoxContainer _busLines = Column(2);
+    private string _shownLines = string.Empty;
     private readonly Label _banner = Text(Warning, 20);
     private readonly TextureRect _gradient = new()
     {
@@ -210,6 +212,7 @@ public partial class HudLayer : RenderLayer
         _heightKey.AddChild(ends);
         key.AddChild(_heightKey);
         key.AddChild(_speedLimits);
+        key.AddChild(_busLines);
         return key;
     }
 
@@ -223,6 +226,7 @@ public partial class HudLayer : RenderLayer
             ("Fit the map", "F"),
             ("Height colours", "H"),
             ("Speed limits", "L"),
+            ("Bus routes", "T"),
             ("Hide all text", "I"),
             ("Quit", "Esc"),
         ];
@@ -273,12 +277,46 @@ public partial class HudLayer : RenderLayer
         _counts.Text = string.Join('\n', HudText.Counts(update.Current));
         _speedLimits.Text = $"Speed limits: {(Context.Options.SpeedLimits ? "shown" : "hidden")} (L)";
 
+        ShowLines(update.Current.Transit);
         bool heights = Context.Options.HeightColours;
         _heights.Text = $"Height colours: {(heights ? "on" : "off")} (H)";
         _heightKey.Visible = heights;
         if (heights)
         {
             ShowHeights(update.Terrain.Lowest, update.Terrain.Highest);
+        }
+    }
+
+    // Each bus line's colour, name and stops.
+    private void ShowLines(Simulacity.Contracts.TransitSnapshot transit)
+    {
+        Dictionary<int, string> names = transit.Stops.ToDictionary(stop => stop.Id, stop => stop.Name);
+        (int Colour, string Text)[] lines =
+        [
+            .. transit.Lines.Select(line => (
+                line.Colour,
+                $"{line.Name}: {string.Join(" - ", line.Stops[0].Select(id => names.GetValueOrDefault(id, "?")))}"
+                    + (line.Suspended is null ? string.Empty : " (suspended)"))),
+        ];
+        string shown = lines.Length == 0 ? string.Empty
+            : $"{Context.Options.BusRoutes};{string.Join(';', lines)}";
+        _busLines.Visible = lines.Length > 0;
+        if (shown == _shownLines)
+        {
+            return;
+        }
+
+        _shownLines = shown;
+        foreach (Node child in _busLines.GetChildren())
+        {
+            _busLines.RemoveChild(child);
+            child.QueueFree();
+        }
+
+        _busLines.AddChild(Title($"BUS LINES  (routes {(Context.Options.BusRoutes ? "shown" : "hidden")}, T)"));
+        foreach ((int colour, string text) in lines)
+        {
+            _busLines.AddChild(Swatch(TransitGeometry.Colour(colour), text));
         }
     }
 

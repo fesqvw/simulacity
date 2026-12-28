@@ -93,6 +93,7 @@ public class CityMapTests
         }
 
         Assert.DoesNotContain(seen, agent => agent.GaveUp);
+        Assert.All(World.Transit.Lines, line => Assert.True(simulation.Transit!.DeparturesOf(line.Id) >= 40));
         Assert.Equal(simulation.Commuters!.Statistics.Commuters, simulation.Commuters.Statistics.AtHome);
 
         // Vehicles get into the lane for their turn in time.
