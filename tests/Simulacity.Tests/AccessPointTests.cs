@@ -31,6 +31,39 @@ public class AccessPointTests
     }
 
     [Fact]
+    public void One_long_unable_to_pull_out_goes_the_other_way()
+    {
+        // A second road from end to end, round to the north, so both ways along the street lead to the eastern part.
+        NodeId northWest = _world.Roads.AddNode(new Point3(0, 200, 0)).Id;
+        NodeId northEast = _world.Roads.AddNode(new Point3(400, 200, 0)).Id;
+        _world.AddRoad(_west, northWest);
+        _world.AddRoad(northWest, northEast);
+        _world.AddRoad(northEast, _east);
+        var technique = new AgentTechnique(new AgentOptions { GiveUpAfterSeconds = double.PositiveInfinity });
+
+        // One that stands for good just past where the other waits.
+        Agent standing = technique.AddAgent(_world, AgentKind.Vehicle, new RoadPoint(_street, 100));
+        technique.Send(_world, standing, new RoadPoint(_street, 350));
+        technique.Step(_world, 1);
+        standing.Speed = 0;
+        for (int tick = 0; tick < 10; tick++)
+        {
+            technique.Step(_world, 1);
+        }
+
+        var goal = new RoadPoint(_street, 350);
+        Agent waiting = technique.AddAgent(_world, AgentKind.Vehicle, new RoadPoint(_street, standing.DistanceOnStep - 3));
+        technique.Send(_world, waiting, goal);
+        for (int tick = 0; tick < 300 && waiting.State == AgentState.Travelling; tick++)
+        {
+            technique.Step(_world, 1);
+        }
+
+        Assert.Equal((AgentState.Arrived, goal), (waiting.State, waiting.At.GetValueOrDefault()));
+        Assert.Equal((AgentState.Arrived, goal), (waiting.State, waiting.At!.Value));
+    }
+
+    [Fact]
     public void A_building_is_reached_at_the_road_in_front_of_it()
     {
         BuildingId shop = _world.AddBuilding(BuildingType.Commercial, 20, 10).Id;

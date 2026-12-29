@@ -59,6 +59,12 @@ public sealed partial class AgentTechnique : ISimulationTechnique
     /// </summary>
     private const double SettingOffPatience = 10;
 
+    /// <summary>
+    /// How many times longer than a vehicle on the road looks for a way round, one that can't pull out waits before
+    /// it tries the other way along the road (decision 0062).
+    /// </summary>
+    private const double PullOutPatience = 4;
+
     /// <summary>A vehicle that moved less than this in a step, in metres, is standing still.</summary>
     private const double StandstillDistance = 1e-3;
 
@@ -368,12 +374,20 @@ public sealed partial class AgentTechnique : ISimulationTechnique
                 continue;
             }
 
-            double every = Options.RerouteAfterSeconds;
+            // One that can't pull out is slower to think of the other way, and the queue beside it to clear.
+            double every = Options.RerouteAfterSeconds * (agent.IsPullingOut ? PullOutPatience : 1);
             // A line's vehicle keeps to its way, and is given much longer before it is taken off it.
-            if (agent.HeldFromAhead && agent.Line is null
+            if (agent.Line is null && (agent.HeldFromAhead || agent.IsPullingOut)
                 && Math.Floor(agent.WaitingSeconds / every) > Math.Floor((agent.WaitingSeconds - deltaSeconds) / every))
             {
-                GoRound(roads, agent, vehicles);
+                if (agent.IsPullingOut)
+                {
+                    SetOffTheOtherWay(roads, agent);
+                }
+                else
+                {
+                    GoRound(roads, agent, vehicles);
+                }
             }
 
             // One that isn't on the road yet is waiting its turn, not jammed: leaving would free nothing.
