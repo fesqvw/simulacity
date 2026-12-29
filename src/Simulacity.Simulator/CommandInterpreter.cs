@@ -43,7 +43,7 @@ public sealed partial class CommandInterpreter(
     /// <summary>Every command, leaving out the aliases <c>?</c> and <c>exit</c>. Only these are run, and each is in <see cref="HelpText"/>.</summary>
     public static IReadOnlyList<string> CommandNames { get; } =
     [
-        "step", "run", "status", "new", "load", "save", "import", "node", "road", "footpath", "tramway", "rail", "tram", "pavements", "crossing", "limit", "lanes", "turnlanes", "signals", "greenwave", "remove", "roads", "crossings", "building", "remove-building",
+        "step", "run", "status", "new", "load", "save", "import", "node", "road", "footpath", "tramway", "rail", "tram", "pavements", "crossing", "limit", "lanes", "oneway", "turnlanes", "signals", "greenwave", "remove", "roads", "crossings", "building", "remove-building",
         "buildings", "stop", "station", "remove-stop", "stops", "line", "remove-line", "lines", "agent", "remove-agent", "agents", "send", "commuters", "land", "height", "hill", "help", "quit",
     ];
 
@@ -68,13 +68,14 @@ public sealed partial class CommandInterpreter(
                                        out or changed
           node <x> <y> [z]             add a road node at a world position, in metres
                                        (z defaults to the ground height there)
-          road <from> <to> [x,y[,z]]… [limit=<km/h>] [lanes=<n>[/<back>]] [pavements=<sides>]
+          road <from> <to> [x,y[,z]]… [limit=<km/h>] [lanes=<n>[/<back>]] [pavements=<sides>] [oneway]
                                        add a road, optionally through points. The ends are
                                        nodes such as n1, or points x,y[,z], which use the node
                                        there or add one. It joins roads it crosses at the same height.
                                        With limit=, vehicles drive at that speed on it, up to 130.
                                        With lanes=, it has n lanes each way (default 1), or
-                                       n from <from> to <to> and <back> the other way.
+                                       n from <from> to <to> and <back> the other way. With
+                                       oneway, or 0 lanes one way, vehicles go from <from> to <to>
                                        It has a pavement on both sides; pavements=none, left
                                        or right says otherwise, seen from <from>
           footpath <from> <to> [x,y[,z]]…
@@ -89,7 +90,13 @@ public sealed partial class CommandInterpreter(
           limit <segment> <km/h|none>  set, or with none clear, a road segment's speed limit for vehicles
           lanes <segment> <n> [<back>]
                                        set a road segment's lanes: n from its start to its end
-                                       and back the other way (n too if not given)
+                                       and back the other way (n too if not given). 0 one way
+                                       makes it one-way
+          oneway <segment> [reverse|off]
+          oneway <from node> <to node> [off]
+                                       make a road one-way, from its start to its end, the other
+                                       way with reverse, or from <from> to <to>; or two-way again.
+                                       People walk both ways. Buses and trams go with the traffic
           turnlanes <segment>|<from node> <toward node> <arrows>|auto
                                        set the turn arrows of the lanes leading to that end of
                                        the segment, leftmost lane first, such as l,t,tr
@@ -315,6 +322,7 @@ public sealed partial class CommandInterpreter(
             "crossing" => SetCrossing(arguments),
             "limit" => SetLimit(arguments),
             "lanes" => SetLanes(arguments),
+            "oneway" => SetOneWay(arguments),
             "turnlanes" => SetTurnLanes(arguments),
             "signals" => SetSignals(arguments),
             "greenwave" => GreenWave(arguments),
@@ -643,7 +651,7 @@ public sealed partial class CommandInterpreter(
             RoadKind.Footpath => "Usage: footpath <from> <to> [x,y[,z]]…, where <from> and <to> are nodes such as n1, or points x,y[,z].",
             RoadKind.Rail => "Usage: rail <from> <to> [x,y[,z]]…, where <from> and <to> are nodes such as n1, or points x,y[,z].",
             RoadKind.Tramway => "Usage: tramway <from> <to> [x,y[,z]]… [limit=<km/h>] [pavements=none|left|right|both], where <from> and <to> are nodes such as n1, or points x,y[,z].",
-            _ => "Usage: road <from> <to> [x,y[,z]]… [limit=<km/h>] [lanes=<n>[/<back>]] [pavements=none|left|right|both] [tram], where <from> and <to> are nodes such as n1, or points x,y[,z].",
+            _ => "Usage: road <from> <to> [x,y[,z]]… [limit=<km/h>] [lanes=<n>[/<back>]] [pavements=none|left|right|both] [tram] [oneway], where <from> and <to> are nodes such as n1, or points x,y[,z].",
         };
         if (arguments.Length < 2)
         {
@@ -653,13 +661,19 @@ public sealed partial class CommandInterpreter(
         double? speedLimit = null;
         (int Forward, int Backward)? lanes = null;
         Pavements? pavements = null;
-        bool track = false;
+        bool track = false, oneWay = false;
         var points = new List<Point3>();
         foreach (string argument in arguments[2..])
         {
             if (kind == RoadKind.Road && !track && argument.Equals("tram", StringComparison.OrdinalIgnoreCase))
             {
                 track = true;
+                continue;
+            }
+
+            if (kind == RoadKind.Road && !oneWay && argument.Equals("oneway", StringComparison.OrdinalIgnoreCase))
+            {
+                oneWay = true;
                 continue;
             }
 
@@ -704,9 +718,9 @@ public sealed partial class CommandInterpreter(
             {
                 string[] counts = argument["lanes=".Length..].Split('/');
                 if (lanes is not null || counts.Length > 2 || !TryParseLanes(counts[0], out int forward)
-                    || !TryParseLanes(counts[^1], out int back))
+                    || !TryParseLanes(counts[^1], out int back) || (forward == 0 && back == 0))
                 {
-                    return Fail("Give the lanes once, as lanes=<n> or lanes=<n>/<back>, with whole numbers of 1 or more.");
+                    return Fail("Give the lanes once, as lanes=<n> or lanes=<n>/<back>, with whole numbers, not both 0.");
                 }
 
                 lanes = (forward, back);
@@ -719,6 +733,17 @@ public sealed partial class CommandInterpreter(
             }
 
             points.Add(point);
+        }
+
+        if (oneWay && lanes is { Forward: 0 })
+        {
+            return Fail("With oneway vehicles go from <from> to <to>, so give lanes that way.");
+        }
+
+        if (oneWay)
+        {
+            // From <from> to <to>: the lanes that way, one if none were given.
+            lanes = (lanes is { Forward: > 0 } asked ? asked.Forward : 1, 0);
         }
 
         var addedNodes = new List<RoadNode>();
@@ -886,11 +911,11 @@ public sealed partial class CommandInterpreter(
             changed: true);
     }
 
-    private static bool TryParseLanes(string text, out int lanes) => TryParseInt(text, out lanes) && lanes >= 1;
+    private static bool TryParseLanes(string text, out int lanes) => TryParseInt(text, out lanes) && lanes >= 0;
 
     private Outcome SetLanes(string[] arguments)
     {
-        const string usage = "Usage: lanes <segment> <n> [<back>], with whole numbers of 1 or more, such as lanes s3 2 1.";
+        const string usage = "Usage: lanes <segment> <n> [<back>], with whole numbers, not both 0, such as lanes s3 2 1.";
         int backward = 0;
         if (arguments.Length is < 2 or > 3
             || !TryParseId(arguments[0], 's', out int value)
@@ -903,6 +928,11 @@ public sealed partial class CommandInterpreter(
         if (arguments.Length == 2)
         {
             backward = forward;
+        }
+
+        if (forward == 0 && backward == 0)
+        {
+            return Fail(usage);
         }
 
         var id = new SegmentId(value);
@@ -925,7 +955,8 @@ public sealed partial class CommandInterpreter(
         return Change<InvalidOperationException>(() =>
         {
             World.SetLanes(id, forward, backward);
-            return $"Road {id} now has {forward} lane(s) from {segment.Start} to {segment.End} and {backward} back.";
+            return $"Road {id} now has {forward} lane(s) from {segment.Start} to {segment.End} and {backward} back."
+                + DescribeCutOff();
         });
     }
 
@@ -963,19 +994,10 @@ public sealed partial class CommandInterpreter(
                 return failure;
             }
 
-            SegmentId[] between = [.. World.Roads.SegmentsAt(toward, TravelModes.Car).Distinct().Where(candidate =>
+            if (RoadBetween(from, toward, out id) is { } none)
             {
-                RoadSegment road = World.Roads.GetSegment(candidate);
-                return (road.Start == from && road.End == toward) || (road.End == from && road.Start == toward);
-            })];
-            if (between.Length != 1)
-            {
-                return Fail(between.Length == 0
-                    ? $"No road runs from {from} to {toward}. Type 'roads' to list them."
-                    : $"More than one road runs from {from} to {toward}. Name one by its number, such as {between[0]}.");
+                return none;
             }
-
-            id = between[0];
         }
 
         if (RefuseFootpath(id) is { } refusal)
@@ -1052,7 +1074,17 @@ public sealed partial class CommandInterpreter(
     private string DescribeLanes(RoadSegment segment)
     {
         var text = new StringBuilder();
-        if (segment.LanesForward != 1 || segment.LanesBackward != 1)
+        if (segment.IsOneWay)
+        {
+            text.Append(CultureInfo.InvariantCulture, $", one-way to {(segment.CanDrive(true) ? segment.End : segment.Start)}");
+        }
+
+        if (!World.Roads.LeadsBack(segment.Id) && segment.Kind == RoadKind.Road)
+        {
+            text.Append(", no way there and back");
+        }
+
+        if (segment.LanesForward > 1 || segment.LanesBackward > 1)
         {
             text.Append(CultureInfo.InvariantCulture, $", lanes {segment.LanesForward}/{segment.LanesBackward}");
         }

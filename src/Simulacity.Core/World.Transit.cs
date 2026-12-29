@@ -106,6 +106,13 @@ public sealed partial class World
                 $"A stop has to be {StopClearOfTracks:0} m or more clear of the tracks of a level crossing."));
         }
 
+        if (!segment.CanDrive(forward) || (both && !segment.CanDrive(!forward)))
+        {
+            throw new ArgumentException(both
+                ? $"Road {at.Segment} is one-way, so it takes one stop, facing the way it goes."
+                : $"Road {at.Segment} is one-way the other way, so nothing would pass the stop.");
+        }
+
         double length = Roads.LengthOf(at.Segment);
         double Junctions(bool atStart) => Junction.At(Roads, atStart ? segment.Start : segment.End)
             ?.StopDistance(new JunctionArm(at.Segment, atStart), AgentOptions.DefaultJunctionRadius) ?? 0;

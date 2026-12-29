@@ -97,7 +97,8 @@ public sealed partial class RoadNetwork
         return setbacks;
     }
 
-    /// <summary>Goes up every time a segment's speed limit changes (decision 0028).</summary>
+    /// <summary>Goes up every time a segment's speed limit changes, or a direction of it opens or closes, so that
+    /// vehicles choose their routes again (decisions 0028 and 0067).</summary>
     internal long SpeedLimitVersion { get; private set; }
 
     /// <summary>
@@ -155,8 +156,8 @@ public sealed partial class RoadNetwork
     /// <param name="start">The node the segment starts at.</param>
     /// <param name="end">The node the segment ends at.</param>
     /// <param name="shape">The segment's shape. A straight line if omitted.</param>
-    /// <param name="lanesForward">The lanes from start to end, 1 or more.</param>
-    /// <param name="lanesBackward">The lanes from end to start, 1 or more.</param>
+    /// <param name="lanesForward">The lanes from start to end, 0 or more (not both 0; decision 0067).</param>
+    /// <param name="lanesBackward">The lanes from end to start, 0 or more.</param>
     /// <param name="kind">A road or a footpath.</param>
     /// <param name="pavements">Which sides of a road have a pavement; ignored for a footpath.</param>
     public RoadSegment AddSegment(
@@ -214,8 +215,8 @@ public sealed partial class RoadNetwork
     /// (or along itself) at the same height, it would join two different nodes that are at the
     /// same place, or joining it would bend a road into another one. Nothing is changed.
     /// </exception>
-    /// <param name="lanesForward">The new road's lanes from start to end, 1 or more. Split roads keep theirs.</param>
-    /// <param name="lanesBackward">The new road's lanes from end to start, 1 or more.</param>
+    /// <param name="lanesForward">The new road's lanes from start to end, 0 or more (not both 0; decision 0067). Split roads keep theirs.</param>
+    /// <param name="lanesBackward">The new road's lanes from end to start, 0 or more.</param>
     /// <param name="kind">A road or a footpath (decision 0049).</param>
     /// <param name="pavements">Which sides of a new road have a pavement; ignored for a footpath.</param>
     public RoadAddition AddRoad(
@@ -486,6 +487,11 @@ public sealed partial class RoadNetwork
             _wide.Add(segment.Id);
         }
 
+        if (segment.IsOneWay)
+        {
+            _oneWays++;
+        }
+
         _segments.Add(segment.Id, segment);
         _segmentsAtNode[start].Add(segment.Id);
         _segmentsAtNode[end].Add(segment.Id);
@@ -513,6 +519,11 @@ public sealed partial class RoadNetwork
         _geometry.Remove(id);
         _segmentGrid?.Remove(id);
         _wide.Remove(id);
+        if (segment.IsOneWay)
+        {
+            _oneWays--;
+        }
+
         if (segment.Kind == RoadKind.Footpath)
         {
             _footpaths--;
@@ -868,11 +879,12 @@ public sealed partial class RoadNetwork
     /// to automatic.
     /// </summary>
     /// <param name="id">The segment.</param>
-    /// <param name="forward">The lanes from the start node to the end node, 1 or more.</param>
-    /// <param name="backward">The lanes from the end node to the start node, 1 or more.</param>
+    /// <param name="forward">The lanes from the start node to the end node, 0 or more.</param>
+    /// <param name="backward">The lanes from the end node to the start node, 0 or more. No lanes one way makes the
+    /// road one-way (decision 0067); it needs a lane one way at least.</param>
     /// <returns>The segment, as it is now.</returns>
     /// <exception cref="KeyNotFoundException">There is no such segment.</exception>
-    /// <exception cref="ArgumentOutOfRangeException">A number of lanes is less than 1.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A number of lanes is below 0, or both are 0.</exception>
     public RoadSegment SetLanes(SegmentId id, int forward, int backward)
     {
         RoadSegment segment = GetSegment(id);
@@ -907,8 +919,17 @@ public sealed partial class RoadNetwork
             _wide.Remove(id);
         }
 
+        var changed = segment with { LanesForward = forward, LanesBackward = backward };
+        _oneWays += (changed.IsOneWay ? 1 : 0) - (segment.IsOneWay ? 1 : 0);
+
+        // Where a direction opens or closes, routes are chosen again, as for a new speed limit (decision 0028).
+        if ((segment.LanesForward == 0) != (forward == 0) || (segment.LanesBackward == 0) != (backward == 0))
+        {
+            SpeedLimitVersion++;
+        }
+
         Version++;
-        return _segments[id] = segment with { LanesForward = forward, LanesBackward = backward };
+        return _segments[id] = changed;
     }
 
     /// <summary>
@@ -1053,10 +1074,15 @@ public sealed partial class RoadNetwork
         }
     }
 
+    // No lanes one way makes a one-way road (decision 0067).
     private static void RequireLanes(int forward, int backward)
     {
-        ArgumentOutOfRangeException.ThrowIfLessThan(forward, 1);
-        ArgumentOutOfRangeException.ThrowIfLessThan(backward, 1);
+        ArgumentOutOfRangeException.ThrowIfNegative(forward);
+        ArgumentOutOfRangeException.ThrowIfNegative(backward);
+        if (forward == 0 && backward == 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(forward), "A road needs a lane one way at least.");
+        }
     }
 
     /// <summary>

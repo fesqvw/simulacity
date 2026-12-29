@@ -5,7 +5,8 @@ namespace Simulacity.Core.Routing;
 
 /// <summary>
 /// Finds the best routes over the road graph and the nodes nearest to a position (decisions 0017 and 0022).
-/// Roads are bidirectional and cost their length along their shape, or the time it takes to drive it. It uses only the public API of
+/// Roads are two-way unless one has no lanes one way, which only people on foot then take (decision 0067), and cost
+/// their length along their shape, or the time it takes to drive it. It uses only the public API of
 /// <see cref="RoadNetwork"/> and keeps nothing between calls.
 /// </summary>
 public static class Router
@@ -75,7 +76,8 @@ public static class Router
             {
                 RoadSegment segment = roads.GetSegment(segmentId);
                 NodeId next = segment.Start == current ? segment.End : segment.Start;
-                if (settled.Contains(next) || segmentId == avoid || (segment.Access & cost.Mode) == 0)
+                if (settled.Contains(next) || segmentId == avoid || (segment.Access & cost.Mode) == 0
+                    || !cost.MayGo(segment, forward: segment.Start == current))
                 {
                     continue;
                 }

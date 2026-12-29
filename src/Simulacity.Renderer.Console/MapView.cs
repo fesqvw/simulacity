@@ -120,6 +120,15 @@ public static class MapView
     /// <summary>The character for a footpath on the ground (decision 0049).</summary>
     public const char Footpath = ',';
 
+    /// <summary>The characters for a one-way road, pointing the way vehicles go: east, north, west and south.</summary>
+    public const string OneWayArrows = "→↑←↓";
+
+    /// <summary>What is added to the key while the map has one-way roads (decision 0067).</summary>
+    public const string OneWayLegend = "   →↑←↓ one-way";
+
+    // How far apart the arrows of a one-way road are, in characters.
+    private const double ArrowSpacing = 8;
+
     /// <summary>The character for a road node.</summary>
     public const char Node = 'o';
 
@@ -315,6 +324,7 @@ public static class MapView
             }
         }
 
+        DrawOneWays(canvas, snapshot, view);
         foreach (BuildingSnapshot building in snapshot.Buildings)
         {
             canvas.DrawBuilding(building);
@@ -365,6 +375,55 @@ public static class MapView
         }
 
         return canvas.Picture();
+    }
+
+    // Arrows along each one-way road: one halfway, and more where it is long enough. Those in tunnel are left out,
+    // and they are drawn over the road, under whatever else is there.
+    private static void DrawOneWays(Canvas canvas, SimulationSnapshot snapshot, MapViewport view)
+    {
+        foreach (RoadSegmentSnapshot segment in snapshot.Roads.Segments)
+        {
+            if (segment.Kind != RoadKindSnapshot.Road || (segment.LanesForward > 0 && segment.LanesBackward > 0))
+            {
+                continue;
+            }
+
+            foreach (RoadStretchSnapshot stretch in segment.Stretches.Where(s => s.Level != RoadLevelKind.Tunnel))
+            {
+                IReadOnlyList<Position> points = stretch.Points;
+
+                // Lengths in characters, so that the arrows keep their distance at every scale.
+                double Characters(int i) => Math.Sqrt(
+                    Math.Pow((points[i].X - points[i - 1].X) / view.MetresPerColumn, 2)
+                    + Math.Pow((points[i].Y - points[i - 1].Y) / view.MetresPerRow, 2));
+
+                double length = 0;
+                for (int i = 1; i < points.Count; i++)
+                {
+                    length += Characters(i);
+                }
+
+                int count = Math.Max(1, (int)(length / ArrowSpacing));
+                double before = 0;
+                for (int i = 1, next = 0; i < points.Count && next < count; i++)
+                {
+                    double piece = Characters(i);
+                    for (; next < count && piece > 0 && length * (next + 0.5) / count <= before + piece; next++)
+                    {
+                        double share = ((length * (next + 0.5) / count) - before) / piece;
+                        Position a = points[i - 1], b = points[i];
+                        double way = segment.LanesForward > 0 ? 1 : -1;
+                        double dx = (b.X - a.X) * way, dy = (b.Y - a.Y) * way;
+                        char arrow = OneWayArrows[Math.Abs(dx) >= Math.Abs(dy) ? (dx >= 0 ? 0 : 2) : (dy >= 0 ? 1 : 3)];
+                        canvas.Plot(
+                            a.X + ((b.X - a.X) * share), a.Y + ((b.Y - a.Y) * share), arrow,
+                            stretch.Level == RoadLevelKind.Bridge ? BridgeLayer : RoadLayer);
+                    }
+
+                    before += piece;
+                }
+            }
+        }
     }
 
     // The part of its line that a train covers, from its back to its front.

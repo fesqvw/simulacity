@@ -27,7 +27,7 @@ public class LaneTests : RoadNetworkTest
 
         Assert.Equal(57, _roads.LanesInto(new JunctionArm(road, false)));
         Assert.Equal(3, _roads.LanesInto(new JunctionArm(road, true)));
-        Assert.Throws<ArgumentOutOfRangeException>(() => _roads.SetLanes(road, 0, 1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => _roads.SetLanes(road, 0, 0)); // 0 one way is one-way.
         Assert.Throws<ArgumentOutOfRangeException>(() => _roads.SetLanes(road, 1, -1));
     }
 

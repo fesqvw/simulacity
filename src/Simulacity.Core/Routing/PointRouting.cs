@@ -25,6 +25,11 @@ internal static class PointRouting
             return null;
         }
 
+        if (!cost.MayGo(roads.GetSegment(from.Segment), fromForward) || !cost.MayGo(roads.GetSegment(to.Segment), toForward))
+        {
+            return null;
+        }
+
         (RouteStep first, double done) = StepAlong(roads, from, fromForward, cost);
         (RouteStep last, double there) = StepAlong(roads, to, toForward, cost);
         start = done;
@@ -52,7 +57,8 @@ internal static class PointRouting
         foreach (bool forward in (ReadOnlySpan<bool>)[true, false])
         {
             (RouteStep step, double done) = StepAlong(roads, from, forward, cost);
-            if (Router.FindRoute(roads, step.To, to, cost, avoid) is { } onward)
+            if (cost.MayGo(roads.GetSegment(from.Segment), forward)
+                && Router.FindRoute(roads, step.To, to, cost, avoid) is { } onward)
             {
                 double total = Part(roads, from.Segment, step.Length - done, cost) + CostOf(onward, cost);
                 if (best is not { } known || total < known.Cost)
@@ -79,7 +85,8 @@ internal static class PointRouting
             return null;
         }
 
-        if (from.Segment == to.Segment)
+        // Straight along the one road, unless it is one-way the other way: then round, if at all.
+        if (from.Segment == to.Segment && cost.MayGo(roads.GetSegment(from.Segment), to.Offset >= from.Offset))
         {
             (RouteStep step, double done) = StepAlong(roads, from, to.Offset >= from.Offset, cost);
             start = done;
@@ -90,7 +97,8 @@ internal static class PointRouting
         foreach (bool forward in (ReadOnlySpan<bool>)[true, false])
         {
             (RouteStep step, double done) = StepAlong(roads, from, forward, cost);
-            if (Best(roads, step.To, to, cost, avoid, toForward: null) is { } onward)
+            if (cost.MayGo(roads.GetSegment(from.Segment), forward)
+                && Best(roads, step.To, to, cost, avoid, toForward: null) is { } onward)
             {
                 double total = Part(roads, from.Segment, step.Length - done, cost) + onward.Cost;
                 if (best is not { } known || total < known.Cost)
@@ -115,7 +123,7 @@ internal static class PointRouting
         (Route Route, double Cost)? best = null;
         foreach (bool forward in (ReadOnlySpan<bool>)[true, false])
         {
-            if (toForward is { } only && forward != only)
+            if ((toForward is { } only && forward != only) || !cost.MayGo(roads.GetSegment(to.Segment), forward))
             {
                 continue;
             }

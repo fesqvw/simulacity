@@ -128,7 +128,7 @@ public sealed class CommuterAssignment
                         continue;
                     }
 
-                    double distance = RoadDistances.Between(world.Roads, reach, group.Key, at);
+                    double distance = RoadDistances.Between(world.Roads, reach, group.Key, at, modes[m]);
                     if (distance > options.MaxCommuteDistance)
                     {
                         continue;
@@ -196,8 +196,18 @@ internal static class RoadDistances
         RoadSegment on = roads.GetSegment(source.Segment);
         var best = new Dictionary<NodeId, double>();
         var queue = new PriorityQueue<NodeId, (double Distance, int Node)>();
-        Offer(on.Start, source.Offset);
-        Offer(on.End, roads.LengthOf(source.Segment) - source.Offset);
+
+        // A car only sets off the ways the road goes (decision 0067).
+        if (modes == TravelModes.Foot || on.CanDrive(false))
+        {
+            Offer(on.Start, source.Offset);
+        }
+
+        if (modes == TravelModes.Foot || on.CanDrive(true))
+        {
+            Offer(on.End, roads.LengthOf(source.Segment) - source.Offset);
+        }
+
         while (queue.TryDequeue(out NodeId current, out (double Distance, int Node) key))
         {
             if (distance.ContainsKey(current) || key.Distance > best[current])
@@ -209,7 +219,7 @@ internal static class RoadDistances
             foreach (SegmentId segmentId in roads.SegmentsAt(current, modes))
             {
                 RoadSegment segment = roads.GetSegment(segmentId);
-                if (modes == TravelModes.Foot && !IsWalkable(segment))
+                if (modes == TravelModes.Foot ? !IsWalkable(segment) : !segment.CanDrive(segment.Start == current))
                 {
                     continue;
                 }
@@ -242,16 +252,19 @@ internal static class RoadDistances
     /// The distance from one point to another, given the distances from the first to the nodes; infinity if it is
     /// out of their reach.
     /// </summary>
-    public static double Between(RoadNetwork roads, Dictionary<NodeId, double> reach, RoadPoint from, RoadPoint to)
+    public static double Between(
+        RoadNetwork roads, Dictionary<NodeId, double> reach, RoadPoint from, RoadPoint to, TravelModes modes = TravelModes.Car)
     {
         RoadSegment segment = roads.GetSegment(to.Segment);
-        double best = from.Segment == to.Segment ? Math.Abs(to.Offset - from.Offset) : double.PositiveInfinity;
-        if (reach.TryGetValue(segment.Start, out double start))
+        bool onFoot = modes == TravelModes.Foot;
+        double best = from.Segment == to.Segment && (onFoot || segment.CanDrive(to.Offset >= from.Offset))
+            ? Math.Abs(to.Offset - from.Offset) : double.PositiveInfinity;
+        if ((onFoot || segment.CanDrive(true)) && reach.TryGetValue(segment.Start, out double start))
         {
             best = Math.Min(best, start + to.Offset);
         }
 
-        if (reach.TryGetValue(segment.End, out double end))
+        if ((onFoot || segment.CanDrive(false)) && reach.TryGetValue(segment.End, out double end))
         {
             best = Math.Min(best, end + roads.LengthOf(to.Segment) - to.Offset);
         }

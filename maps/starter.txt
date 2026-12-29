@@ -299,3 +299,16 @@ agent vehicle 1300,100
 send a19 1455,200
 agent person 1455,100
 send a20 1455,200
+
+# --- One-way streets (decision 0067)
+# A road is one-way with 'oneway' as it is drawn (from the first end to the second), or set so with 'oneway' or a
+# 0 in 'lanes'. Vehicles, buses included, only go that way; people walk both ways. The renderers draw arrows. Where
+# a one-way street leads somewhere with no way back, the command says so. Here a one-way block south of the lake
+# road: down one street, along the bottom and up the next.
+road 1455,100 1455,30 oneway
+road 1455,30 1590,30 lanes=2 oneway
+road 1590,30 1590,100
+oneway 1590,30 1590,100
+# A car that has to go the long way: from the near corner it can only leave eastwards.
+agent vehicle 1455,30
+send a21 1455,100
