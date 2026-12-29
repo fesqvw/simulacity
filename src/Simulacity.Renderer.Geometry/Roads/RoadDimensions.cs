@@ -52,6 +52,11 @@ public static class RoadDimensions
     /// </summary>
     public const double StopDistance = 4;
 
+    /// <summary>Half the distance between a track's two rails, and how wide a rail is drawn.</summary>
+    public const double HalfGauge = 0.72;
+
+    public const double TramRailWidth = 0.14;
+
     public const double DeckThickness = 0.9;
 
     public const double RailingHeight = 1.1;

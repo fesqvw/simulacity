@@ -370,7 +370,7 @@ public class AgentCommandTests : InterpreterTest
     [Fact]
     public void The_help_lists_the_agent_and_run_commands()
     {
-        foreach (string command in new[] { "step [n]", "run <seconds> [speed]", "agent <person|vehicle|bus> <node>", "agents ", "send <agent> <node>" })
+        foreach (string command in new[] { "step [n]", "run <seconds> [speed]", "agent <person|vehicle|bus|tram> <node>", "agents ", "send <agent> <node>" })
         {
             Assert.Contains(command, CommandInterpreter.HelpText, StringComparison.Ordinal);
         }

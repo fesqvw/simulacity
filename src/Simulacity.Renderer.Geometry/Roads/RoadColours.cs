@@ -22,6 +22,12 @@ public static class RoadColours
     public static readonly Vector4 TunnelShade = new(0.1f, 0.09f, 0.12f, 0.22f);
 
     public static readonly Vector4 TunnelTrace = new(0.93f, 0.9f, 0.8f, 0.6f);
+    /// <summary>The gravel bed of a tramway, and the paved strip the track lies in along a street.</summary>
+    public static readonly Vector4 Ballast = new(0.47f, 0.40f, 0.32f, 1);
+    public static readonly Vector4 TrackSlab = new(0.42f, 0.40f, 0.38f, 1);
+    public static readonly Vector4 Sleeper = new(0.24f, 0.18f, 0.13f, 1);
+    public static readonly Vector4 TramRail = new(0.80f, 0.83f, 0.87f, 1);
+
     public static readonly Vector4 Red = new(0.95f, 0.12f, 0.1f, 1);
     public static readonly Vector4 Green = new(0.1f, 0.85f, 0.3f, 1);
 }

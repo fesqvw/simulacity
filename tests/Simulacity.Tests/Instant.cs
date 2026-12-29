@@ -25,6 +25,8 @@ internal static class Instant
         {
             Acceleration = double.PositiveInfinity,
             Deceleration = double.PositiveInfinity,
+            TramAcceleration = double.PositiveInfinity,
+            TramDeceleration = double.PositiveInfinity,
             LateralAcceleration = double.PositiveInfinity,
             TimeHeadway = 0,
             VehicleLength = vehicleLength,

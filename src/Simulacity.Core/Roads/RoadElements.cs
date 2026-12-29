@@ -15,6 +15,9 @@ public enum RoadKind
 
     /// <summary>A path for people only.</summary>
     Footpath,
+
+    /// <summary>Track of its own for trams, one track each way, with no other vehicles.</summary>
+    Tramway,
 }
 
 /// <summary>Which sides of a road have a pavement, seen from its start node (decision 0049).</summary>
@@ -49,6 +52,9 @@ public enum TravelModes
 
     /// <summary>Buses.</summary>
     Bus = 4,
+
+    /// <summary>A tram, which goes only where there is track.</summary>
+    Tram = 8,
 }
 
 /// <summary>A road between two nodes of the road graph (decision 0009).</summary>
@@ -81,7 +87,18 @@ public sealed record RoadSegment(
     public const double PavementWidth = 2;
 
     /// <summary>Who may use the segment, which its <see cref="Kind"/> decides.</summary>
-    public TravelModes Access => Kind == RoadKind.Footpath ? TravelModes.Foot : TravelModes.Foot | TravelModes.Car | TravelModes.Bus;
+    public TravelModes Access => Kind switch
+    {
+        RoadKind.Footpath => TravelModes.Foot,
+        RoadKind.Tramway => TravelModes.Foot | TravelModes.Tram,
+        _ => TravelModes.Foot | TravelModes.Car | TravelModes.Bus | (HasTram ? TravelModes.Tram : TravelModes.None),
+    };
+
+    /// <summary>Whether there is tram track in a road. Never set on a tramway, which is all track.</summary>
+    public bool HasTram { get; init; }
+
+    /// <summary>Whether trams can go along it: it is a tramway, or a road with track in it.</summary>
+    public bool CarriesTrams => Kind == RoadKind.Tramway || HasTram;
 
     /// <summary>The width of a lane, in metres.</summary>
     public const double LaneWidth = 3.25;

@@ -11,6 +11,15 @@ public sealed class AgentOptions
     /// <summary>The default length of a bus, in metres.</summary>
     public const double DefaultBusLength = 12;
 
+    /// <summary>The default length of a tram, in metres.</summary>
+    public const double DefaultTramLength = 30;
+
+    /// <summary>The default rate at which a tram picks up speed, in metres per second squared.</summary>
+    public const double DefaultTramAcceleration = 1.2;
+
+    /// <summary>The default rate at which a tram brakes, in metres per second squared.</summary>
+    public const double DefaultTramDeceleration = 1.4;
+
     /// <summary>The default gap kept between a vehicle's front and the back of the one ahead, in metres.</summary>
     public const double DefaultMinimumGap = 2;
 
@@ -96,6 +105,15 @@ public sealed class AgentOptions
     /// <summary>How long a bus is, in metres. No shorter than a car.</summary>
     public double BusLength { get; init; } = DefaultBusLength;
 
+    /// <summary>How long a tram is, in metres. No shorter than a car.</summary>
+    public double TramLength { get; init; } = DefaultTramLength;
+
+    /// <summary><see cref="Acceleration"/> for a tram.</summary>
+    public double TramAcceleration { get; init; } = DefaultTramAcceleration;
+
+    /// <summary><see cref="Deceleration"/> for a tram.</summary>
+    public double TramDeceleration { get; init; } = DefaultTramDeceleration;
+
     /// <summary>The empty road kept between a vehicle's front and the back of the vehicle ahead, in metres. Zero or more.</summary>
     public double MinimumGap { get; init; } = DefaultMinimumGap;
 
@@ -118,6 +136,21 @@ public sealed class AgentOptions
         if (!double.IsFinite(BusLength) || BusLength <= 0)
         {
             throw new ArgumentOutOfRangeException(nameof(BusLength), "The bus length must be a finite number of metres above zero.");
+        }
+
+        if (!double.IsFinite(TramLength) || TramLength <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(TramLength), "The tram length must be a finite number of metres above zero.");
+        }
+
+        if (!(TramAcceleration > 0))
+        {
+            throw new ArgumentOutOfRangeException(nameof(TramAcceleration), "The acceleration must be a number above zero.");
+        }
+
+        if (!(TramDeceleration > 0))
+        {
+            throw new ArgumentOutOfRangeException(nameof(TramDeceleration), "The deceleration must be a number above zero.");
         }
 
         if (!double.IsFinite(MinimumGap) || MinimumGap < 0)

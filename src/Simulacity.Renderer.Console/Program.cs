@@ -237,7 +237,12 @@ internal sealed class Screen
         CrossingSnapshot[] marked = [.. _snapshot.Roads.Nodes.SelectMany(node => node.Crossings ?? [])];
         string crossings = (marked.Any(crossing => crossing.Kind == CrossingKindSnapshot.Zebra) ? MapView.CrossingLegend : string.Empty)
             + (marked.Any(crossing => crossing.Kind == CrossingKindSnapshot.Signalled) ? MapView.WalkLightLegend : string.Empty);
-        lines.Add(new Line((_showSpeedLimits ? MapView.SpeedLimitLegend : MapView.Legend) + footpaths + signals + crossings));
+        string tramTrack = !_showSpeedLimits
+            && _snapshot.Roads.Segments.Any(segment => segment.HasTram || segment.Kind == RoadKindSnapshot.Tramway)
+                ? MapView.TramLegend
+                : string.Empty;
+        lines.Add(new Line(
+            (_showSpeedLimits ? MapView.SpeedLimitLegend : MapView.Legend) + footpaths + tramTrack + signals + crossings));
         lines.Add(new Line(buildingsText, colour ? buildingsColoured : null));
         lines.Add(new Line(agentsText, colour ? agentsColoured : null));
         TransitSnapshot transit = _snapshot.Transit;

@@ -234,7 +234,7 @@ public sealed partial class AgentTechnique
             IReadOnlyList<RouteStep> steps = agent.Route!.Steps;
             RouteStep step = steps[i];
             int count = LanesOn(step);
-            if (count == 1)
+            if (count == 1 || agent.Kind == AgentKind.Tram) // A tram's track is in the lane beside the centre line.
             {
                 return 0;
             }
@@ -298,7 +298,7 @@ public sealed partial class AgentTechnique
 
                 RouteStep step = agent.Route!.Steps[agent.StepIndex];
                 int lanes = LanesOn(step);
-                if (lanes == 1)
+                if (lanes == 1 || agent.Kind == AgentKind.Tram)
                 {
                     agent.Lane = 0;
                     agent.ChoosesLane = false;
@@ -344,6 +344,11 @@ public sealed partial class AgentTechnique
             IReadOnlyList<RouteStep> steps = agent.Route!.Steps;
             double offset = steps[agent.StepIndex].Length - agent.DistanceOnStep;
             int wrong = 0;
+            if (agent.Kind == AgentKind.Tram)
+            {
+                return wrong; // A tram turns where its track goes, whatever the arrows.
+            }
+
             for (int i = agent.StepIndex; i + 1 < steps.Count && offset <= travel; i++)
             {
                 if (plans.JunctionAt(steps[i].To) is not null && !plans.Allowed(steps, i).Contains(LaneOn(agent, i)))
@@ -427,7 +432,7 @@ public sealed partial class AgentTechnique
             IReadOnlyList<RouteStep> steps = agent.Route!.Steps;
             double far = Reaches(agent);
             double offset = steps[agent.StepIndex].Length - agent.DistanceOnStep;
-            double slowest = Math.Max(0, agent.Velocity - (options.Deceleration * deltaSeconds)) * deltaSeconds;
+            double slowest = Math.Max(0, agent.Velocity - (BrakingRate(agent) * deltaSeconds)) * deltaSeconds;
             for (int i = agent.StepIndex + 1; i < steps.Count && offset < far; i++)
             {
                 if (_narrowing.TryGetValue(KeyOn(agent, i), out List<(double Distance, Agent Agent)>? list))
@@ -520,13 +525,13 @@ public sealed partial class AgentTechnique
         /// </summary>
         private bool MayChange(Agent agent)
         {
-            if (agent.Holds.Count > 0 || agent is { StepIndex: 0, DistanceOnStep: 0 })
+            if (agent.Kind == AgentKind.Tram || agent.Holds.Count > 0 || agent is { StepIndex: 0, DistanceOnStep: 0 })
             {
                 return false;
             }
 
             IReadOnlyList<RouteStep> steps = agent.Route!.Steps;
-            double braking = BrakingDistance(agent.Velocity);
+            double braking = BrakingDistance(agent);
             double needed = radius + Math.Max(SpacingBehind(agent), braking);
             double distance = -agent.DistanceOnStep;
             // A junction past there can't begin too near: it takes less than half of the road into it.
@@ -559,7 +564,7 @@ public sealed partial class AgentTechnique
         /// <summary>How far ahead of a vehicle another can be and still make it slow down.</summary>
         private double Reaches(Agent agent)
         {
-            double quickest = agent.Velocity + (options.Acceleration * deltaSeconds);
+            double quickest = agent.Velocity + (AccelerationRate(agent) * deltaSeconds);
 
             // The fastest of the roads it could be on by the end of the step, and no less than its own speed.
             double limit = agent.Speed;
@@ -572,7 +577,7 @@ public sealed partial class AgentTechnique
             }
 
             double speed = Math.Max(agent.Velocity, Math.Min(limit, quickest));
-            return _longest + StoppingDistance(speed) + (speed * options.TimeHeadway);
+            return _longest + StoppingDistance(agent, speed) + (speed * options.TimeHeadway);
         }
 
         /// <summary>
@@ -580,7 +585,7 @@ public sealed partial class AgentTechnique
         /// hard as it can.
         /// </summary>
         private double ComfortableSpeed(Agent agent) =>
-            Math.Max(0, agent.Velocity - (options.Deceleration / 2 * deltaSeconds));
+            Math.Max(0, agent.Velocity - (BrakingRate(agent) / 2 * deltaSeconds));
 
         private bool CanFollow(Agent follower, double distance, Agent leader)
         {

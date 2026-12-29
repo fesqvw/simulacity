@@ -114,7 +114,7 @@ public class MapViewAgentTests
         Assert.Equal((51, 16), AgentColours.Of(MapView.Vehicle));
         Assert.Null(AgentColours.Of('.'));
         Assert.Null(AgentColours.Of(MapView.Residential));
-        Assert.Equal("Agents:  p person  v vehicle  q held-up vehicle  b bus", AgentColours.Legend().Text);
+        Assert.Equal("Agents:  p person  v vehicle  q held-up vehicle  b bus  t tram", AgentColours.Legend().Text);
         Assert.Contains("\u001b[48;5;226;38;5;16mp\u001b[0m person", AgentColours.Legend().Coloured);
         Assert.Equal(AgentColours.Legend().Text.Length, Regex.Replace(AgentColours.Legend().Coloured, "\u001b\\[[0-9;]*m", string.Empty).Length);
     }

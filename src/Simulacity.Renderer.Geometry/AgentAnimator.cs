@@ -4,7 +4,7 @@ namespace Simulacity.Renderer.Geometry;
 
 /// <summary>Where an agent is drawn at one moment, in simulation coordinates.</summary>
 /// <param name="Id">The agent's ID.</param>
-/// <param name="Kind">A person, a car or a bus.</param>
+/// <param name="Kind">A person, a car, a bus or a tram.</param>
 /// <param name="Front">A vehicle's front bumper on the road surface, or where a person stands.</param>
 /// <param name="Back">
 /// A point behind <paramref name="Front"/>; the line from it to the front is the way the agent faces.
@@ -12,7 +12,7 @@ namespace Simulacity.Renderer.Geometry;
 /// <param name="Braking">Whether a vehicle's brake lights are on: it is slowing or standing on the road.</param>
 public readonly record struct AgentPose(int Id, AgentSnapshotKind Kind, Position Front, Position Back, bool Braking)
 {
-    /// <summary>How long a bus is, in metres; 0 for a car or a person.</summary>
+    /// <summary>How long a bus or a tram is, in metres; 0 for a car or a person.</summary>
     public double Length { get; init; }
 }
 
@@ -261,7 +261,7 @@ public sealed class AgentAnimator
             .. _actors.Values
                 .Select(actor => new AgentPose(actor.Id, actor.Kind, actor.DrawnFront, actor.DrawnBack, actor.Braking)
                 {
-                    Length = actor.Kind == AgentSnapshotKind.Bus ? actor.Length : 0,
+                    Length = actor.Kind is AgentSnapshotKind.Bus or AgentSnapshotKind.Tram ? actor.Length : 0,
                 })
                 .Concat(People(time))
                 .OrderBy(pose => pose.Id),

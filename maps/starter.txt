@@ -57,7 +57,7 @@ road 900,100 900,680
 ## Lake
 # A long bridge 6 m over the lake, and a road along its north shore.
 road 900,100 1300,100 980,100,6 1240,100,6
-road 900,210 1300,210
+road 900,210 1300,210 tram  # With tram track: see Trams below.
 
 ## Hill
 # A road at ground level all the way, so it follows the hill up and down through these points. It is a fast road: 80 km/h.
@@ -240,3 +240,17 @@ agent person 100,100
 send a14 1300,210
 agent person 900,300
 send a15 100,100
+
+# --- Trams
+# A tram line along the north shore of the lake. It runs in the street there ('road … tram' on that road lays track
+# in the lane beside the centre line each way; 'tram <segment> on|off' does so later) and on past it on a tramway,
+# track of its own that no other vehicle may use. 'stop … mode=tram' adds a tram stop: a tram stops in its lane, so
+# traffic behind it waits or goes round. The renderers draw tramways as ';', tram stops as 'h' and trams as 't'.
+tramway 1300,210 1570,210
+stop Shore 960,207 both mode=tram
+stop Boathouse 1220,207 both mode=tram
+stop Meadow 1500,207 both mode=tram
+line tram 3 Shore Boathouse Meadow return every=150
+# Someone who takes the tram: added after the line, like the bus riders.
+agent person 900,210
+send a16 1570,210

@@ -75,7 +75,7 @@ public static class Router
             {
                 RoadSegment segment = roads.GetSegment(segmentId);
                 NodeId next = segment.Start == current ? segment.End : segment.Start;
-                if (settled.Contains(next) || segmentId == avoid)
+                if (settled.Contains(next) || segmentId == avoid || (segment.Access & cost.Mode) == 0)
                 {
                     continue;
                 }
@@ -130,13 +130,13 @@ public static class Router
     /// node with the lowest ID wins a tie. The search goes outwards through the node grid (decision 0016).
     /// </summary>
     public static NodeId? FindNearestNode(RoadNetwork roads, Point3 position, double maxDistance = double.PositiveInfinity) =>
-        FindNearest(roads, position, maxDistance, vehicles: false);
+        FindNearest(roads, position, maxDistance, TravelModes.None);
 
     // A stranded vehicle mustn't be put at a node that only footpaths reach.
-    internal static NodeId? FindNearestRoadNode(RoadNetwork roads, Point3 position) =>
-        FindNearest(roads, position, double.PositiveInfinity, vehicles: true);
+    internal static NodeId? FindNearestRoadNode(RoadNetwork roads, Point3 position, TravelModes mode = TravelModes.Car) =>
+        FindNearest(roads, position, double.PositiveInfinity, mode);
 
-    private static NodeId? FindNearest(RoadNetwork roads, Point3 position, double maxDistance, bool vehicles)
+    private static NodeId? FindNearest(RoadNetwork roads, Point3 position, double maxDistance, TravelModes vehicles)
     {
         ArgumentNullException.ThrowIfNull(roads);
         if (double.IsNaN(maxDistance) || maxDistance < 0)
@@ -152,7 +152,7 @@ public static class Router
             double dx = node.Position.X - position.X, dy = node.Position.Y - position.Y;
             double squared = (dx * dx) + (dy * dy);
             if (squared <= limitSquared && (squared < bestSquared || (squared == bestSquared && node.Id.Value < best?.Value))
-                && (!vehicles || roads.IsForVehicles(node.Id)))
+                && (vehicles == TravelModes.None || roads.IsForVehicles(node.Id, vehicles)))
             {
                 best = node.Id;
                 bestSquared = squared;

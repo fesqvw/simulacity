@@ -89,4 +89,36 @@ public class TransitRenderingTests : InterpreterTest
         Assert.False(stops.IsEmpty);
         Assert.False(routes.IsEmpty);
     }
+
+    [Fact]
+    public async Task The_console_draws_track_tram_stops_and_trams_apart_from_bus_ones()
+    {
+        await RunAllAsync(
+            "road 0,20 80,20 tram", "tramway 0,35 80,35", "road 0,10 80,10",
+            "stop A 37,17 mode=tram", "stop B 65,17 mode=tram", "stop C 40,7", "line tram 7 A B", "step 1");
+        SimulationSnapshot snapshot = _publisher.Published[^1];
+
+        string map = string.Concat(MapView.Draw(snapshot, 80, 20));
+
+        Assert.All(new[] { '"', ';', 'h', 't', 'H' }, symbol => Assert.Contains(symbol, map));
+        string key = TransitKey.Legend(snapshot.Transit, showRoutes: false).Text;
+        Assert.Contains("H bus stop", key);
+        Assert.Contains("h tram stop", key);
+        Assert.Contains("Tram lines: 1", InfoLine.Describe(snapshot, 0, 0, 1));
+    }
+
+    [Fact]
+    public void A_trams_rear_section_follows_its_joint_round_a_corner()
+    {
+        var east = new System.Numerics.Vector3(1, 0, 0);
+        var north = new System.Numerics.Vector3(0, 0, -1);
+
+        System.Numerics.Vector3 straight = TramShape.RearEnd(default, east, null, 15);
+        System.Numerics.Vector3 turning = TramShape.RearEnd(north, north, straight, 15);
+
+        Assert.Equal(new System.Numerics.Vector3(-15, 0, 0), straight);
+        Assert.Equal(15, System.Numerics.Vector3.Distance(turning, north), 3);
+        Assert.InRange(turning.X, -15, -14.9f);
+        Assert.Equal(new System.Numerics.Vector3(0, 0, -15), TramShape.RearEnd(default, -north, straight + (east * 100), 15));
+    }
 }

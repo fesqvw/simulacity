@@ -16,6 +16,12 @@ public enum AgentKind
 
     /// <summary>A bus (decision 0050): a road vehicle that is longer than a car.</summary>
     Bus,
+
+    /// <summary>
+    /// A tram: longer still, on rails. It goes only where there is track, keeps to the lane beside the centre line
+    /// and speeds up and brakes more gently than a car.
+    /// </summary>
+    Tram,
 }
 
 /// <summary>What an agent is doing.</summary>
@@ -77,6 +83,9 @@ public sealed class Agent
     /// <summary>The fastest a bus goes unless told otherwise, in metres per second (80 km/h).</summary>
     public const double DefaultBusTopSpeed = 80 / 3.6;
 
+    /// <summary>The fastest a tram goes, in metres per second: 50 km/h.</summary>
+    public const double DefaultTramTopSpeed = 50 / 3.6;
+
     private double _speed;
     private double? _topSpeed; // Null while it is the same as the speed.
 
@@ -104,8 +113,22 @@ public sealed class Agent
     /// <summary>The line whose vehicle this is (decision 0050), or <see langword="null"/>.</summary>
     public Transit.LineId? Line { get; internal set; }
 
-    /// <summary>Whether it is a line's vehicle waiting at a stop, off the road.</summary>
+    /// <summary>
+    /// Whether it is a line's vehicle waiting at a stop: a bus off the road beside it, a tram standing in its lane.
+    /// </summary>
     public bool IsAtStop { get; internal set; }
+
+    /// <summary>
+    /// Whether it stops in its lane rather than leaving the road: where it is going, it brakes to a stand there and
+    /// is <see cref="IsHalted"/> until sent on. Trams on lines do; buses could.
+    /// </summary>
+    internal bool HaltsInLane { get; set; }
+
+    /// <summary>
+    /// Whether it is standing where it stops, or, not on the road yet, will stand once it is. It is in the way like
+    /// any vehicle, and nobody behind it counts as jammed.
+    /// </summary>
+    public bool IsHalted { get; internal set; }
 
     /// <summary>How many people are on board a line's vehicle.</summary>
     public int Load { get; internal set; }
@@ -359,6 +382,7 @@ public sealed class Agent
     {
         AgentKind.Vehicle => DefaultVehicleTopSpeed,
         AgentKind.Bus => DefaultBusTopSpeed,
+        AgentKind.Tram => DefaultTramTopSpeed,
         _ => null,
     };
 
@@ -367,6 +391,7 @@ public sealed class Agent
     {
         AgentKind.Person => DefaultPersonSpeed,
         AgentKind.Vehicle or AgentKind.Bus => DefaultVehicleSpeed,
+        AgentKind.Tram => Math.Min(DefaultVehicleSpeed, DefaultTramTopSpeed),
         _ => throw new ArgumentOutOfRangeException(nameof(kind)),
     };
 }

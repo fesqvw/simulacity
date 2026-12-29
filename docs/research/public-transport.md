@@ -343,6 +343,20 @@ Buses run empty. Where this differs from the plan above:
 - Split: (1) contract and kinds; (2) `Traffic` halting and tram rules; (3) transit and planner for the mode; (4) renderers. 2 after 1; 3 and 4 alongside.
 - Risks: a dwelling tram on a one-lane street near a junction backs up across it: refuse stops whose tram would stand within its length of a junction; grid jam test with a tram line. Sharp corners: trams keep the car corner speeds.
 
+### As built (3a)
+
+Where this differs from the plan above:
+
+- **Halting** is not an `Agent.HaltAt` distance. A tram's trip ends at its next stop (`Goal`), and on reaching it the tram stays on the road (`Agent.IsHalted`) instead of arriving. `AgentTechnique.DriveOn` gives it the next leg. At the first stop it pulls on to the track and stands; at the last it is removed after dwelling. Trams are not held to half an interval at stops when early, since they would block the road.
+- **Modes** are filtered by `RouteCost.Mode`: `TravelModes.Tram` for trams, `Car` for everything else. `TravelModes.Bus` still stands for "public transport" in the commuters' choice.
+- A tramway has one lane each way and, like a road, pavements to board from. Stop names are unique across buses and trams.
+- A tram stop needs a tram's length of track behind it (both ways for a pair made with `both`), beyond any stop line, and 2 m ahead.
+- **Following a tram** needed three changes in `Traffic`, or cars braked far harder than they may, because a tram is long and brakes gently. A tram moves before whatever waits for its back; in a circle of vehicles waiting for one another, one waiting for a tram is the last to be sent first; and a follower takes a tram to stop no further on than the follower itself would from the tram's speed. A vehicle that can't stop at the line behind a tram's back also brakes all it may. None of this applies without trams, and seeded traffic without them is unchanged.
+- The console draws a street with track as `"`, a tramway as `;`, a tram as `t` and a tram stop as `h`. The 3D renderer works out the rear section's place itself (`TramShape`), so it isn't checked for touching other vehicles.
+- On the starting map the tram runs along the lake's north shore; on the city map it runs in North Street and over its own bridge. On the city map over the first morning 104 of 159 groups drive, 18 walk and 37 ride (before: 109, 23 and 24 of 156), with no trips given up and no hard stops.
+
+For 3b: `TransitMode`, stop and line modes, `AddLineVehicle`, `JourneyPlanner` costs and the snapshot's `TransitModeSnapshot` are the places to add trains. `RoadKind` switches that mean "not a footpath" now mostly mean "drivable or track", so each needs looking at when rail is added.
+
 ## Stage 3b: trains
 
 - `RoadKind.Rail`; `rail <from> <to> [x,y[,z]]…`; `AddRoad` refuses a rail and a road or tramway meeting at the same height ("take one over or under"); rail meeting rail joins (a switch); footpaths may cross only at another height. Refuse rail joints sharper than 45 degrees in a route (`Router` for trains forbids them, so no reversing).

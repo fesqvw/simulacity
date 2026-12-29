@@ -100,7 +100,17 @@ public sealed record TransitSnapshot(IReadOnlyList<StopSnapshot> Stops, IReadOnl
     public static TransitSnapshot None { get; } = new([], []);
 }
 
-/// <summary>A bus stop, which serves one direction of its road.</summary>
+/// <summary>What runs on a line or calls at a stop. A sender that predates trams had only buses.</summary>
+public enum TransitModeSnapshot
+{
+    /// <summary>Buses, on the roads.</summary>
+    Bus,
+
+    /// <summary>Trams, on track.</summary>
+    Tram,
+}
+
+/// <summary>A bus or tram stop, which serves one direction of its road.</summary>
 /// <param name="Id">Its ID.</param>
 /// <param name="Name">Its name. A pair facing each other share one.</param>
 /// <param name="Position">Where it stands, beside the road.</param>
@@ -109,9 +119,12 @@ public sealed record StopSnapshot(int Id, string Name, Position Position, double
 {
     /// <summary>How many people are waiting there. Only some of them are sent as agents.</summary>
     public int Waiting { get; init; }
+
+    /// <summary>What calls there.</summary>
+    public TransitModeSnapshot Mode { get; init; }
 }
 
-/// <summary>A bus line.</summary>
+/// <summary>A bus or tram line.</summary>
 /// <param name="Id">Its ID.</param>
 /// <param name="Name">Its name.</param>
 /// <param name="Colour">Which colour of a renderer's set to draw it in, from 0.</param>
@@ -120,6 +133,9 @@ public sealed record StopSnapshot(int Id, string Name, Position Position, double
 public sealed record LineSnapshot(
     int Id, string Name, int Colour, IReadOnlyList<IReadOnlyList<int>> Stops, IReadOnlyList<IReadOnlyList<int>> Routes)
 {
+    /// <summary>What runs on it.</summary>
+    public TransitModeSnapshot Mode { get; init; }
+
     /// <summary>Why no vehicles run on it, or null if they do.</summary>
     public string? Suspended { get; init; }
 
@@ -256,6 +272,9 @@ public enum RoadKindSnapshot
 
     /// <summary>A path for people only.</summary>
     Footpath,
+
+    /// <summary>Track of its own for trams, one each way.</summary>
+    Tramway,
 }
 
 /// <summary>Which sides of a road have a pavement, seen from its start node (decision 0049).</summary>
@@ -292,6 +311,12 @@ public sealed record RoadSegmentSnapshot(
 {
     /// <summary>A road or a footpath. A sender that predates footpaths had only roads.</summary>
     public RoadKindSnapshot Kind { get; init; }
+
+    /// <summary>
+    /// Whether there is tram track in the road, in the lane beside the centre line each way. False for a tramway,
+    /// which its <see cref="Kind"/> says is all track.
+    /// </summary>
+    public bool HasTram { get; init; }
 
     /// <summary>
     /// Which sides have a pavement, just outside the kerb and 2 m wide. None for a footpath, or if the sender
@@ -389,6 +414,9 @@ public enum AgentSnapshotKind
 
     /// <summary>A bus (decision 0050).</summary>
     Bus,
+
+    /// <summary>A tram, on track.</summary>
+    Tram,
 }
 
 /// <summary>What an agent is doing.</summary>

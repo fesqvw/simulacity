@@ -64,7 +64,7 @@ public sealed partial class World(LandGrid land)
         NodeId start, NodeId end, SegmentShape? shape = null, int lanesForward = 1, int lanesBackward = 1,
         RoadKind kind = RoadKind.Road, Pavements pavements = Pavements.Both)
     {
-        if (kind == RoadKind.Footpath)
+        if (kind is RoadKind.Footpath or RoadKind.Tramway)
         {
             (lanesForward, lanesBackward) = (1, 1);
         }
@@ -118,6 +118,10 @@ public sealed partial class World(LandGrid land)
 
         return Roads.SetLanes(id, forward, backward);
     }
+
+    /// <summary>Lays tram track in a road, or takes it up.</summary>
+    /// <inheritdoc cref="RoadNetwork.SetTram"/>
+    public RoadSegment SetTram(SegmentId id, bool track) => Roads.SetTram(id, track);
 
     private void CheckRoad(IReadOnlyList<Point3> polyline, string subject, int lanesForward, int lanesBackward)
     {

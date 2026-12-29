@@ -56,6 +56,7 @@ public static partial class SnapshotBuilder
                 AgentKind.Person => AgentSnapshotKind.Person,
                 AgentKind.Vehicle => AgentSnapshotKind.Vehicle,
                 AgentKind.Bus => AgentSnapshotKind.Bus,
+                AgentKind.Tram => AgentSnapshotKind.Tram,
                 AgentKind other => throw new InvalidOperationException($"Agent kind {other} has no snapshot equivalent."),
             },
             ToPosition(agent.Position),
@@ -69,14 +70,14 @@ public static partial class SnapshotBuilder
             })
         {
             // The core keeps the speed of the tick an agent arrived in. The snapshot only speaks of agents on the move.
-            Length = agent.Kind == AgentKind.Bus ? agent.Length : 0,
+            Length = agent.Kind is AgentKind.Bus or AgentKind.Tram ? agent.Length : 0,
             Line = agent.Line?.Value,
             Load = agent.Load,
             Capacity = agent.Capacity,
             IsAtStop = agent.IsAtStop,
             CurrentSpeed = agent.State == AgentState.Travelling ? agent.CurrentSpeed : 0,
             IsBlocked = agent.State == AgentState.Travelling && agent.IsBlocked,
-            OnRoad = agent.IsAtStop && simulation.Transit?.StopOf(agent) is { } stop
+            OnRoad = agent.IsAtStop && agent.Kind == AgentKind.Bus && simulation.Transit?.StopOf(agent) is { } stop
                 ? InLayBy(simulation.World.Roads, stop)
                 : agent.State == AgentState.Travelling && agent.Route is { } route && agent.StepIndex < route.Steps.Count
                     ? ToLocation(simulation.World.Roads, agent, route, simulation.Technique is AgentTechnique technique ? technique.NextLane(simulation.World.Roads, agent) : 0)
@@ -146,8 +147,9 @@ public static partial class SnapshotBuilder
             IsLast = last,
             EndDistance = agent.EndsShort(index) ? agent.EndOf(index) : null,
             IsPullingOut = agent.IsPullingOut,
-            // A line's bus that has yet to pull out is still in its lay-by, one lane past the kerb lane.
-            Lane = agent.IsPullingOut && agent.Line is not null ? LanesAlong(roads, step.Segment, step.Forward) : agent.Lane,
+            // A line's bus that has yet to pull out is still in its lay-by, one lane past the kerb lane. A tram
+            // waits on its track.
+            Lane = agent.IsPullingOut && agent is { Line: not null, Kind: AgentKind.Bus } ? LanesAlong(roads, step.Segment, step.Forward) : agent.Lane,
         };
     }
 
@@ -219,7 +221,13 @@ public static partial class SnapshotBuilder
                     [.. roads.PolylineOf(segment.Id).Select(ToPosition)],
                     [.. world.StretchesOf(segment.Id).Select(ToStretch)])
                 {
-                    Kind = segment.Kind == RoadKind.Footpath ? RoadKindSnapshot.Footpath : RoadKindSnapshot.Road,
+                    Kind = segment.Kind switch
+                    {
+                        RoadKind.Footpath => RoadKindSnapshot.Footpath,
+                        RoadKind.Tramway => RoadKindSnapshot.Tramway,
+                        _ => RoadKindSnapshot.Road,
+                    },
+                    HasTram = segment.HasTram,
                     Pavements = ToPavements(segment.Pavements),
                     SpeedLimit = segment.SpeedLimit,
                     StopAtStart = IsButton(roads, segment, segment.Start)
@@ -266,7 +274,7 @@ public static partial class SnapshotBuilder
     }
 
     private static bool IsButton(RoadNetwork roads, RoadSegment segment, NodeId node) =>
-        segment.Kind == RoadKind.Road && roads.CrossingAt(node) is { Kind: CrossingKind.Signalled }
+        segment.Kind != RoadKind.Footpath && roads.CrossingAt(node) is { Kind: CrossingKind.Signalled }
         && Crossings.BetweenJunctions(roads, node);
 
     // The lights vehicles see at a push-button crossing.
@@ -281,7 +289,7 @@ public static partial class SnapshotBuilder
         bool green = technique.PushStageAt(node) == PushStage.Vehicles;
         return
         [
-            .. roads.SegmentsAt(node).Where(id => roads.GetSegment(id).Kind == RoadKind.Road).Distinct().OrderBy(id => id.Value).Select(id =>
+            .. roads.SegmentsAt(node).Where(id => roads.GetSegment(id).Kind != RoadKind.Footpath).Distinct().OrderBy(id => id.Value).Select(id =>
             {
                 RoadSegment segment = roads.GetSegment(id);
                 bool atStart = segment.Start == node;

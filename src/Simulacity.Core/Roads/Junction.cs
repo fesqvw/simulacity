@@ -741,7 +741,8 @@ public sealed class Junction
         TurnArrows exits = TurnArrows.None;
         foreach ((JunctionArm other, _, _) in _arms)
         {
-            if (other != arm)
+            // Nor a tramway, which only trams take, and they pay no heed to arrows.
+            if (other != arm && (_roads.GetSegment(other.Segment).Access & TravelModes.Car) != 0)
             {
                 exits |= TurnOf(arm, other);
             }

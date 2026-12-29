@@ -116,8 +116,12 @@ public sealed partial class AgentTechnique : ISimulationTechnique
     {
         AgentKind.Vehicle => Options.VehicleLength,
         AgentKind.Bus => Options.BusLength,
+        AgentKind.Tram => Options.TramLength,
         _ => 0,
     };
+
+    // How hard an agent brakes and speeds up, which for a tram is gentler.
+    private double BrakingOf(Agent agent) => agent.Kind == AgentKind.Tram ? Options.TramDeceleration : Options.Deceleration;
 
     // The most room that any vehicle now about needs behind it.
     private double LongestSpacing() =>
@@ -218,7 +222,7 @@ public sealed partial class AgentTechnique : ISimulationTechnique
             origin = NearestExistingEnd(roads, agent);
         }
 
-        origin ??= Router.FindNearestRoadNode(roads, agent.Position);
+        origin ??= Router.FindNearestRoadNode(roads, agent.Position, CostFor(agent).Mode);
         if (origin is not { } from)
         {
             return false;
@@ -323,7 +327,7 @@ public sealed partial class AgentTechnique : ISimulationTechnique
             // Turning back, it could find one standing just round the turn and too near to stop behind.
             double room = Math.Max(0, now.Length - agent.DistanceOnStep - LongestSpacing());
             if (TurnsBack(roads, now, onward)
-                && Driving.BrakingDistance(agent.Velocity, Options.Deceleration, deltaSeconds) > room + Epsilon)
+                && Driving.BrakingDistance(agent.Velocity, BrakingOf(agent), deltaSeconds) > room + Epsilon)
             {
                 return;
             }
@@ -430,7 +434,7 @@ public sealed partial class AgentTechnique : ISimulationTechnique
 
             IReadOnlyList<RouteStep> steps = other.Route!.Steps;
             double start = -other.DistanceOnStep;
-            double stop = agent.Length + Options.MinimumGap + Driving.StoppingDistance(other.Velocity, Options.Deceleration, 1);
+            double stop = agent.Length + Options.MinimumGap + Driving.StoppingDistance(other.Velocity, BrakingOf(other), 1);
             for (int i = other.StepIndex; i < steps.Count && start < stop; i++)
             {
                 if (i > other.StepIndex && steps[i].Segment == back.Segment && steps[i].Forward == back.Forward)
@@ -597,10 +601,13 @@ public sealed partial class AgentTechnique : ISimulationTechnique
     private static Route? FindRoute(RoadNetwork roads, Agent agent, NodeId from, NodeId to) =>
         Router.FindRoute(roads, from, to, CostFor(agent));
 
-    private static RouteCost CostFor(Agent agent) =>
-        agent.IsVehicle && agent.Speed > 0 && agent.TopSpeed > 0
+    private static RouteCost CostFor(Agent agent)
+    {
+        RouteCost cost = agent.IsVehicle && agent.Speed > 0 && agent.TopSpeed > 0
             ? RouteCost.TravelTime(agent.TopSpeed, agent.Speed)
             : RouteCost.Length;
+        return agent.Kind == AgentKind.Tram ? cost.For(TravelModes.Tram) : cost;
+    }
 
     private void MoveVehicles(RoadNetwork roads, List<Agent> vehicles, double deltaSeconds)
     {
@@ -678,6 +685,13 @@ public sealed partial class AgentTechnique : ISimulationTechnique
 
             distance -= remaining;
             moved += remaining;
+            if (atGoal && agent.HaltsInLane)
+            {
+                agent.DistanceOnStep = agent.EndOf(agent.StepIndex);
+                agent.IsHalted = true;
+                break;
+            }
+
             if (atGoal)
             {
                 StopAtGoal(roads, agent, agent.Goal!.Value);
@@ -781,6 +795,7 @@ public sealed partial class AgentTechnique : ISimulationTechnique
         agent.At = null;
         agent.Goal = goal;
         agent.IsPullingOut = false;
+        agent.IsHalted = false;
         agent.PlannedSpeedLimits = roads.SpeedLimitVersion;
         agent.Holds.Clear();
         agent.Trail.Clear();
@@ -822,6 +837,7 @@ public sealed partial class AgentTechnique : ISimulationTechnique
         agent.Goal = null;
         agent.GoalForward = null;
         agent.IsPullingOut = false;
+        agent.IsHalted = false;
         agent.State = state;
         agent.Route = null;
         agent.Walk = null;

@@ -63,6 +63,10 @@ public partial class AgentLayer : RenderLayer
     private MultiMesh _paint = null!, _trim = null!, _lamps = null!, _bodies = null!, _heads = null!;
     private MultiMesh _busPaint = null!, _busTrim = null!, _busLamps = null!;
     private MultiMesh _carDots = null!, _personDots = null!, _busDots = null!;
+    private MultiMesh _tramPaint = null!, _tramTrim = null!, _tramLamps = null!, _tramDots = null!;
+
+    // Where the back of each tram's rear section was last drawn.
+    private readonly Dictionary<int, System.Numerics.Vector3> _rearEnds = [];
     private float _vehicleScale = 1;
 
     // Each line bus's colour and line name, and the labels that show the names over them.
@@ -91,10 +95,15 @@ public partial class AgentLayer : RenderLayer
         _busTrim = Add("BusTrim", AgentModels.BusTrim(), trim, colours: false);
         _busLamps = Add("BusLamps", AgentModels.BusLamps(), lamps, colours: true);
 
+        _tramPaint = Add("Trams", AgentModels.TramPaint(), paint, colours: true);
+        _tramTrim = Add("TramTrim", AgentModels.TramTrim(), trim, colours: false);
+        _tramLamps = Add("TramLamps", AgentModels.TramLamps(), lamps, colours: true);
+
         var shader = new Shader { Code = MarkerShader };
         _carDots = AddDots("CarDots", shader, 8, new Color(0.04f, 0.04f, 0.06f));
         _personDots = AddDots("PeopleDots", shader, 6, new Color(1, 1, 1));
         _busDots = AddDots("BusDots", shader, 12, new Color(1, 1, 1));
+        _tramDots = AddDots("TramDots", shader, 14, new Color(0.04f, 0.04f, 0.06f));
     }
 
     public override void Apply(SnapshotUpdate update)
@@ -126,13 +135,16 @@ public partial class AgentLayer : RenderLayer
         int buses = Drawn.Count(pose => pose.Kind == AgentSnapshotKind.Bus);
         Grow(vehicles, _paint, _trim, _lamps, _carDots);
         Grow(buses, _busPaint, _busTrim, _busLamps, _busDots);
-        Grow(Drawn.Count - vehicles - buses, _bodies, _heads, _personDots);
+        int trams = Drawn.Count(pose => pose.Kind == AgentSnapshotKind.Tram);
+        Grow(2 * trams, _tramPaint, _tramTrim);
+        Grow(trams, _tramLamps, _tramDots);
+        Grow(Drawn.Count - vehicles - buses - trams, _bodies, _heads, _personDots);
 
         // Pixels a metre at one metre from the camera.
         Camera3D camera = Context.Camera;
         Vector3 eye = camera.GlobalPosition;
         float focal = GetViewport().GetVisibleRect().Size.Y * 0.5f / MathF.Tan(Mathf.DegToRad(camera.Fov) / 2);
-        int car = 0, person = 0, bus = 0, number = 0;
+        int car = 0, person = 0, bus = 0, tram = 0, number = 0;
         foreach (AgentPose pose in Drawn)
         {
             Transform3D transform = Place(update.Frame, pose);
@@ -173,6 +185,42 @@ public partial class AgentLayer : RenderLayer
                 _busPaint.SetInstanceColor(bus, colour);
                 _busLamps.SetInstanceColor(bus, pose.Braking ? LampOn : LampOff);
                 bus++;
+            }
+            else if (pose.Kind == AgentSnapshotKind.Tram)
+            {
+                float section = (float)pose.Length / 2;
+                bool onLine = _lines.TryGetValue(pose.Id, out (Color Colour, string Name) its);
+                Color colour = onLine ? its.Colour : BusColour;
+                Vector3 joint = transform.Origin - (transform.Basis.X * section);
+                System.Numerics.Vector3 rear = TramShape.RearEnd(
+                    new(joint.X, joint.Y, joint.Z), new(transform.Basis.X.X, transform.Basis.X.Y, transform.Basis.X.Z),
+                    _rearEnds.TryGetValue(pose.Id, out System.Numerics.Vector3 was) ? was : null, section);
+                _rearEnds[pose.Id] = rear;
+
+                Vector3 along = (joint - new Vector3(rear.X, rear.Y, rear.Z)).Normalized();
+                Vector3 side = along.Cross(Vector3.Up).Normalized();
+                var behind = new Transform3D(new Basis(along, side.Cross(along), side), joint);
+                var grown = new Vector3(section / AgentModels.TramSectionLength, 1 + (0.4f * far), 1 + (0.25f * far));
+                Transform3D front = transform.ScaledLocal(grown);
+                behind = behind.ScaledLocal(grown);
+                for (int part = 0; part < 2; part++)
+                {
+                    int index = (2 * tram) + part;
+                    _tramPaint.SetInstanceTransform(index, part == 0 ? front : behind);
+                    _tramTrim.SetInstanceTransform(index, part == 0 ? front : behind);
+                    _tramPaint.SetInstanceColor(index, colour);
+                }
+
+                _tramLamps.SetInstanceTransform(tram, behind);
+                _tramLamps.SetInstanceColor(tram, pose.Braking ? LampOn : LampOff);
+                _tramDots.SetInstanceTransform(tram, new Transform3D(Basis.Identity, joint + Vector3.Up));
+                _tramDots.SetInstanceColor(tram, colour);
+                if (onLine)
+                {
+                    Number(number++, its.Name, joint + new Vector3(0, 6, 0));
+                }
+
+                tram++;
             }
             else
             {

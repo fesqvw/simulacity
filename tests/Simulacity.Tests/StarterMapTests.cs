@@ -141,7 +141,7 @@ public class StarterMapTests
     }
 
     [Fact]
-    public async Task The_buses_of_the_starting_map_go_the_whole_length_of_their_lines()
+    public async Task The_buses_and_trams_of_the_starting_map_go_the_whole_length_of_their_lines()
     {
         await LoadAsync();
         Simulation simulation = _interpreter.Simulation;
@@ -164,11 +164,12 @@ public class StarterMapTests
         Assert.All(simulation.World.Transit.Lines, line => Assert.Null(simulation.World.Transit.Check(line).Suspended));
         Assert.All(["Homes", "Market", "Works", "Quay"], stop => Assert.Contains(("1", stop), ends));
         Assert.All(["West", "North", "Market"], stop => Assert.Contains(("2", stop), ends));
+        Assert.All(["Shore", "Boathouse", "Meadow"], stop => Assert.Contains(("3", stop), ends));
         Assert.DoesNotContain(buses, bus => bus.GaveUp);
     }
 
     [Fact]
-    public async Task People_in_the_starting_map_take_the_bus_and_get_there()
+    public async Task People_in_the_starting_map_take_the_bus_or_the_tram_and_get_there()
     {
         await LoadAsync();
         Simulation simulation = _interpreter.Simulation;
@@ -181,8 +182,8 @@ public class StarterMapTests
             rode.UnionWith(riders.Where(rider => rider.RidingIn is not null));
         }
 
-        Assert.Equal(2, riders.Length);
-        Assert.Equal(2, rode.Count);
+        Assert.Equal(3, riders.Length);
+        Assert.Equal(3, rode.Count);
         Assert.All(riders, rider => Assert.Equal(AgentState.Arrived, rider.State));
     }
 

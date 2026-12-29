@@ -168,6 +168,18 @@ public static class MapView
     /// <summary>The character for a bus stop (decision 0050).</summary>
     public const char Stop = 'H';
 
+    /// <summary>The character for a road with tram track in it.</summary>
+    public const char TramStreet = '"';
+
+    /// <summary>The character for a tramway, where only trams go.</summary>
+    public const char Tramway = ';';
+
+    /// <summary>The character for a tram.</summary>
+    public const char Tram = 't';
+
+    /// <summary>The character for a tram stop.</summary>
+    public const char TramStop = 'h';
+
     /// <summary>The character for anything off the map.</summary>
     public const char OffMap = ' ';
 
@@ -176,6 +188,9 @@ public static class MapView
 
     /// <summary>What is added to the key while the map has footpaths.</summary>
     public const string FootpathLegend = "   , footpath";
+
+    /// <summary>What is added to the key while the map has tram track.</summary>
+    public const string TramLegend = "   \" road with tram track   ; tramway";
 
     /// <summary>What is added to the key while the map has traffic signals.</summary>
     public const string SignalLegend = "   S signals   g green   x red";
@@ -266,7 +281,7 @@ public static class MapView
             {
                 canvas.DrawStretch(
                     stretch, showSpeedLimits && segment.SpeedLimit is { } limit ? SpeedLimitSymbol(limit) : null,
-                    segment.Kind == RoadKindSnapshot.Footpath);
+                    segment.Kind, segment.HasTram);
             }
         }
 
@@ -299,6 +314,7 @@ public static class MapView
                 { Kind: AgentSnapshotKind.Vehicle, IsBlocked: true } => (HeldUpVehicle, HeldUpLayer),
                 { Kind: AgentSnapshotKind.Vehicle } => (Vehicle, VehicleLayer),
                 { Kind: AgentSnapshotKind.Bus } => (Bus, BusLayer),
+                { Kind: AgentSnapshotKind.Tram } => (Tram, BusLayer),
                 _ => (Person, PersonLayer),
             };
             canvas.Plot(
@@ -340,7 +356,8 @@ public static class MapView
                 .. snapshot.Transit.Lines.Where(line => line.Stops.Any(pattern => pattern.Contains(stop.Id)))
                     .Select(line => line.Colour),
             ];
-            canvas.Plot(stop.Position.X, stop.Position.Y, Stop, StopLayer, colours is [var only] ? only : null);
+            char symbol = stop.Mode == TransitModeSnapshot.Tram ? TramStop : Stop;
+            canvas.Plot(stop.Position.X, stop.Position.Y, symbol, StopLayer, colours is [var only] ? only : null);
 
             // How many wait there, after the stop: + for more than nine.
             if (stop.Waiting > 0)
@@ -518,13 +535,18 @@ public static class MapView
             }
         }
 
-        public void DrawStretch(RoadStretchSnapshot stretch, char? speedLimit, bool footpath)
+        public void DrawStretch(RoadStretchSnapshot stretch, char? speedLimit, RoadKindSnapshot kind, bool track)
         {
             (char symbol, int layer) = stretch.Level switch
             {
                 RoadLevelKind.Bridge => (Bridge, BridgeLayer),
                 RoadLevelKind.Tunnel => (Tunnel, TunnelLayer),
-                _ => footpath ? (Footpath, FootpathLayer) : (Road, RoadLayer),
+                _ => kind switch
+                {
+                    RoadKindSnapshot.Footpath => (Footpath, FootpathLayer),
+                    RoadKindSnapshot.Tramway => (Tramway, RoadLayer),
+                    _ => (track ? TramStreet : Road, RoadLayer),
+                },
             };
 
             for (int i = 1; i < stretch.Points.Count; i++)
