@@ -67,3 +67,7 @@ Don't edit an accepted decision to change it. Write a new record and set the old
 | [0050](0050-public-transport.md) | Public transport: lines, stops, timed departures and passengers who choose | Accepted |
 | [0051](0051-rail.md) | Trams, trains and the subway: tracks are segments of the road network | Accepted |
 | [0052](0052-stop-lines-behind-crossings.md) | Stop lines move back behind crossings only where every road has room | Accepted |
+| [0053](0053-bulk-loading-a-world.md) | Whole maps are bulk-loaded, joining nothing | Accepted |
+| [0054](0054-saved-map-files.md) | Saved maps are a versioned, gzipped binary file | Accepted |
+| [0055](0055-openstreetmap-import.md) | Importing OpenStreetMap: roads and paths on flat ground | Accepted |
+| [0056](0056-map-credit-in-snapshot.md) | The snapshot carries the map's credit | Accepted |

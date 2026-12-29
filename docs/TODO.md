@@ -136,16 +136,18 @@ Notes: [research/godot.md](research/godot.md). Decision: [0033](decisions/0033-g
 
 ## OpenStreetMap import
 
-Plan and notes: [research/openstreetmap.md](research/openstreetmap.md). In order:
+Plan: [research/osm/walking-and-transit.md](research/osm/walking-and-transit.md), with [research/openstreetmap.md](research/openstreetmap.md) behind it.
 
-- [ ] Decide how to bulk-load a world and the saved map format
-- [ ] Importer: roads of a 1-2 km area on flat terrain, with a report; synthetic fixtures
+- [x] Bulk load and saved map files (0053, 0054)
+- [x] Importer: roads, footpaths, pavements and marked crossings on flat ground, with a report; credit shown (0055, 0056)
 - [x] Vehicle top speed apart from the speed on unsigned roads (0044)
-- [ ] One-way roads, then roundabouts, road classes and per-kind access
-- [ ] Water, per-building capacity and buildings, then elevation
-- [ ] Faster ticks and commuter assignment; static and dynamic snapshots; A* routing
-- [ ] Lanes, turn restrictions, driving on the left
-- [ ] Show "© OpenStreetMap contributors", and offer altered map data under ODbL
+- [ ] Try the Utrecht test area on current data (needs the download hosts allowed)
+- [ ] One-way roads, then roundabouts, road classes, junction clusters and signals
+- [ ] Public transport from route relations: bus, then tram, then rail
+- [ ] Water, then buildings with their own capacity, then elevation
+- [ ] Faster ticks and commuter assignment; static and dynamic snapshots (2 MB each on the 2 km area); A* routing
+- [ ] Turn restrictions, turn lanes, driving on the left
+- [ ] Offer altered map data under ODbL if anything made from it is shown publicly
 
 ## Other
 - [ ] *(optional)* Utilities: water, electricity
