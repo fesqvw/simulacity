@@ -928,6 +928,7 @@ public sealed partial class AgentTechnique : ISimulationTechnique
         agent.IsPullingOut = false;
         agent.IsHalted = false;
         agent.State = state;
+        agent.CameBy = null;
         agent.Route = null;
         agent.Walk = null;
         agent.WalkStep = 0;

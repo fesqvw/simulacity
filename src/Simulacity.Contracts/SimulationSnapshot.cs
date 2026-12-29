@@ -587,6 +587,12 @@ public sealed record RoadLocationSnapshot(int Segment, bool Forward, double Dist
     public RoadLegSnapshot? Next { get; init; }
 
     /// <summary>
+    /// The segment it came by and the lane it was in there, so a renderer can draw what is still in the turn on to
+    /// this one (decision 0070). Null if it set off on this one, or if the sender predates it.
+    /// </summary>
+    public RoadLegSnapshot? Previous { get; init; }
+
+    /// <summary>
     /// Whether the route ends at the far end of this segment, so a renderer can show it slowing to stop there.
     /// False if the sender predates it.
     /// </summary>

@@ -1,0 +1,99 @@
+using Simulacity.Contracts;
+
+namespace Simulacity.Renderer.Geometry;
+
+/// <summary>
+/// The way a vehicle on the road lies along its lanes and round the turns between them, from one snapshot
+/// (decision 0070): from where it came by, through where it is, to where it goes next.
+/// </summary>
+public sealed class VehiclePath
+{
+    // How finely the way behind the front is measured out, in metres.
+    private const double Step = 0.5;
+
+    private readonly LaneTrack _track;
+    private readonly double _front;
+
+    // Points measured back from the front, and how far each is behind it along the way drawn.
+    private readonly List<(double Behind, Position Point)> _points;
+
+    private VehiclePath(LaneTrack track, double front)
+    {
+        _track = track;
+        _front = front;
+        _points = [(0, track.At(front))];
+    }
+
+    /// <summary>
+    /// The way of a vehicle where a snapshot has it, or null if the network doesn't know its road. The roads it came
+    /// by and goes on to are used where they join on to the one it is on.
+    /// </summary>
+    public static VehiclePath? Of(LaneNetwork network, RoadLocationSnapshot road)
+    {
+        ArgumentNullException.ThrowIfNull(network);
+        ArgumentNullException.ThrowIfNull(road);
+
+        var on = new Leg(road.Segment, road.Forward);
+        if (!network.Contains(on))
+        {
+            return null;
+        }
+
+        var legs = new List<Leg>();
+        var offsets = new List<double>();
+        double front = road.Distance;
+        if (road.Previous is { } previous && new Leg(previous.Segment, previous.Forward) is var before
+            && network.Contains(before) && network.To(before) == network.From(on))
+        {
+            Add(before, previous.Lane);
+            front += network.Length(before);
+        }
+
+        Add(on, road.Lane);
+        if (road.Next is { } next && new Leg(next.Segment, next.Forward) is var after
+            && network.Contains(after) && network.From(after) == network.To(on))
+        {
+            Add(after, next.Lane);
+        }
+
+        return new VehiclePath(new LaneTrack(network, legs, offsets), front);
+
+        void Add(Leg leg, int lane)
+        {
+            legs.Add(leg);
+            offsets.Add(RoadDimensions.LaneCentre(Math.Clamp(lane, 0, network.Lanes(leg) - 1)));
+        }
+    }
+
+    /// <summary>
+    /// The point so many metres behind the front, measured along the way drawn, and the way the vehicle faces
+    /// there.
+    /// </summary>
+    public PathSample Behind(double metres)
+    {
+        metres = Math.Max(0, metres);
+        while (_points[^1].Behind < metres + Step)
+        {
+            Position point = _track.At(_front - (_points.Count * Step));
+            double gap = Math.Sqrt(Square(point.X - _points[^1].Point.X) + Square(point.Y - _points[^1].Point.Y));
+            _points.Add((_points[^1].Behind + gap, point));
+            if (_points.Count > 4000)
+            {
+                break; // A way that doesn't get any longer.
+            }
+        }
+
+        int i = 1;
+        while (i < _points.Count - 1 && _points[i].Behind < metres)
+        {
+            i++;
+        }
+
+        (double from, Position a) = _points[i - 1];
+        (double to, Position b) = _points[i];
+        double t = to > from ? Math.Clamp((metres - from) / (to - from), 0, 1) : 0;
+        return new PathSample(PolylinePath.Lerp(a, b, t), Math.Atan2(a.Y - b.Y, a.X - b.X));
+
+        static double Square(double x) => x * x;
+    }
+}

@@ -316,6 +316,10 @@ public sealed class Agent
     /// </summary>
     internal List<JunctionHold> Holds { get; } = [];
 
+    // The step it left to get on to the one it is on, and the lane it was in there, so that a turn can still be drawn
+    // once past the node (decision 0070). It outlasts a change of route, which drops the steps behind.
+    internal (RouteStep Step, int Lane)? CameBy { get; set; }
+
     /// <summary>The queues its routes go round (decision 0069).</summary>
     internal RoadQueues? Queues { get; set; }
 

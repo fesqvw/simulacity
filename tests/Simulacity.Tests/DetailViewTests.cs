@@ -60,6 +60,29 @@ public class DetailViewTests
     }
 
     [Fact]
+    public void A_vehicle_just_past_a_turn_still_lies_back_along_the_way_it_came()
+    {
+        RoadSegmentSnapshot[] roads = [Road(1, (0, 30), (30, 30)), Road(2, (30, 30), (30, 0)) with { Start = 2, End = 3 }];
+        SimulationSnapshot snapshot = Snapshot(
+            [new RoadNodeSnapshot(1, roads[0].Points[0]), new RoadNodeSnapshot(2, roads[0].Points[^1]), new RoadNodeSnapshot(3, roads[1].Points[^1])],
+            roads) with
+        {
+            Agents =
+            [
+                new AgentSnapshot(1, AgentSnapshotKind.Vehicle, new Position(30, 29, 0), -Math.PI / 2, AgentSnapshotState.Travelling)
+                {
+                    OnRoad = new RoadLocationSnapshot(2, true, 1) { Previous = new RoadLegSnapshot(1, true) },
+                },
+            ],
+        };
+
+        IReadOnlyList<string> map = Draw(snapshot);
+
+        // The road south is at column 48; its back is still west of that lane, on the way in.
+        Assert.Contains(map, row => row[..44].Contains('v'));
+    }
+
+    [Fact]
     public void A_bus_going_north_is_long_up_the_screen_and_shows_its_line()
     {
         SimulationSnapshot snapshot = Snapshot(Road(1, (30, 0), (30, 60))) with

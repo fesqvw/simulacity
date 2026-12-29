@@ -668,6 +668,12 @@ public static class DetailView
         {
             int lanes = road.Forward ? segment.LanesForward : segment.LanesBackward;
 
+            // One on the road lies along its lanes and round the turns between them (decision 0070).
+            if (!road.IsPullingOut && VehiclePath.Of(scene.Lanes, road) is { } way)
+            {
+                return way.Behind;
+            }
+
             // One waiting to pull out stands at the kerb.
             double aside = road.IsPullingOut && agent.Line is null
                 ? RoadDimensions.HalfWidthFor(lanes) + RoadDimensions.KerbWidth

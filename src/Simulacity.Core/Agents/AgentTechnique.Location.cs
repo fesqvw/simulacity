@@ -15,7 +15,14 @@ public readonly record struct RoadLeg(SegmentId Segment, bool Forward, double Le
 /// <param name="Distance">How far along it, the way travelled, in metres.</param>
 /// <param name="Next">The segment it goes on to, or null if there is none or it has been removed.</param>
 /// <param name="IsLast">Whether its trip ends on the segment it is on.</param>
-public readonly record struct AgentRoadPlace(RoadLeg On, double Distance, RoadLeg? Next, bool IsLast);
+public readonly record struct AgentRoadPlace(RoadLeg On, double Distance, RoadLeg? Next, bool IsLast)
+{
+    /// <summary>The segment it came by, or null if it set off on the one it is on or that has been removed.</summary>
+    public RoadLeg? Previous { get; init; }
+
+    /// <summary>The lane it was in on <see cref="Previous"/>.</summary>
+    public int PreviousLane { get; init; }
+}
 
 // Where agents are, for showing them. Routes are only repaired on the next step, so until then one can name a road
 // that has since been split or removed. Nothing here changes anything.
@@ -68,7 +75,24 @@ public sealed partial class AgentTechnique
             }
         }
 
-        return new AgentRoadPlace(here, Math.Min(distance, here.Length), next, endsHere);
+        RoadLeg? previous = null;
+        int previousLane = agent.Lane;
+        if (on > 0)
+        {
+            previous = Leg(pieces[on - 1], forward, null);
+        }
+        else if (agent.CameBy is var (came, lane) && came.To == route.Steps[index].From
+            && PiecesAlong(roads, came) is [.., var last])
+        {
+            previous = Leg(last, came.Forward, null);
+            previousLane = lane;
+        }
+
+        return new AgentRoadPlace(here, Math.Min(distance, here.Length), next, endsHere)
+        {
+            Previous = previous,
+            PreviousLane = previousLane,
+        };
 
         RoadLeg? Leg((SegmentId Id, double Length) piece, bool way, double? endsAt) =>
             roads.ContainsSegment(piece.Id)
