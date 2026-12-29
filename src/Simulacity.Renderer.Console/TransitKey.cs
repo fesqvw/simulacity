@@ -3,7 +3,7 @@ using Simulacity.Contracts;
 
 namespace Simulacity.Renderer.Console;
 
-/// <summary>The colours that tell bus lines apart, and the key under the map that names them (decision 0050).</summary>
+/// <summary>The colours that tell bus and tram lines apart, and the key under the map that names them (decision 0050).</summary>
 public static class TransitKey
 {
     // Red, blue, magenta, purple, green and white: none is what a person or a car is drawn in.
@@ -17,13 +17,17 @@ public static class TransitKey
     /// <summary>The character a line's route is drawn with: its place among the lines, from 1.</summary>
     public static char RouteSymbol(int index) => index < 9 ? (char)('1' + index) : '+';
 
-    /// <summary>The key: what a stop and a bus look like, and each line with the digit of its route.</summary>
+    /// <summary>The key: what stops, buses and trams look like, and each line with the digit of its route.</summary>
     /// <returns>The plain text, and the same with colour codes.</returns>
     public static (string Text, string Coloured) Legend(TransitSnapshot transit, bool showRoutes)
     {
         ArgumentNullException.ThrowIfNull(transit);
 
-        var text = new StringBuilder($"{MapView.Stop} bus stop (digit: people waiting)   {MapView.Bus} bus   ");
+        bool trams = transit.Stops.Any(stop => stop.Mode == TransitModeSnapshot.Tram);
+        bool buses = !trams || transit.Stops.Any(stop => stop.Mode == TransitModeSnapshot.Bus);
+        string busKey = $"{MapView.Stop} bus stop (digit: people waiting)   {MapView.Bus} bus   ";
+        string tramKey = $"{MapView.TramStop} tram stop{(buses ? string.Empty : " (digit: people waiting)")}   {MapView.Tram} tram   ";
+        var text = new StringBuilder((buses ? busKey : string.Empty) + (trams ? tramKey : string.Empty));
         var coloured = new StringBuilder(text.ToString());
         text.Append(showRoutes ? "Routes:" : "Lines (T draws their routes):");
         coloured.Append(showRoutes ? "Routes:" : "Lines (T draws their routes):");
