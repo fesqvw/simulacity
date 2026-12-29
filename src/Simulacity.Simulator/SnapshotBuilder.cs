@@ -5,7 +5,6 @@ using Simulacity.Core.Buildings;
 using Simulacity.Core.Geometry;
 using Simulacity.Core.Land;
 using Simulacity.Core.Roads;
-using Simulacity.Core.Routing;
 using Simulacity.Core.Walking;
 
 namespace Simulacity.Simulator;
@@ -76,7 +75,7 @@ public static partial class SnapshotBuilder
             OnTrack = agent.Kind == AgentKind.Train && simulation.Transit?.TrackOf(agent, TrackBehind) is { } track
                 ? new TrackLocationSnapshot([.. track.Path.Select(ToPosition)], track.Front)
                 : null,
-            Line = agent.Line?.Value,
+            Line = agent.Line is { } line && simulation.World.Transit.Find(line) is not null ? line.Value : null,
             Load = agent.Load,
             Capacity = agent.Capacity,
             IsAtStop = agent.IsAtStop,
@@ -84,9 +83,7 @@ public static partial class SnapshotBuilder
             IsBlocked = agent.State == AgentState.Travelling && agent.IsBlocked,
             OnRoad = agent.IsAtStop && agent.Kind == AgentKind.Bus && simulation.Transit?.StopOf(agent) is { } stop
                 ? InLayBy(simulation.World.Roads, stop)
-                : agent.State == AgentState.Travelling && agent.Route is { } route && agent.StepIndex < route.Steps.Count
-                    ? ToLocation(simulation.World.Roads, agent, route, simulation.Technique is AgentTechnique technique ? technique.NextLane(simulation.World.Roads, agent) : 0)
-                    : null,
+                : ToLocation(simulation, agent),
             OnWalk = agent.State == AgentState.Travelling && agent.Walk is { } walk ? ToWalk(agent, walk) : null,
         };
 
@@ -138,27 +135,41 @@ public static partial class SnapshotBuilder
         }
     }
 
-    private static RoadLocationSnapshot ToLocation(RoadNetwork roads, Agent agent, Route route, int nextLane)
+    private static RoadLocationSnapshot? ToLocation(Simulation simulation, Agent agent)
     {
-        int index = agent.StepIndex;
-        RouteStep step = route.Steps[index];
-        bool last = index + 1 >= route.Steps.Count;
-        return new RoadLocationSnapshot(step.Segment.Value, step.Forward, Math.Min(agent.DistanceOnStep, step.Length))
+        RoadNetwork roads = simulation.World.Roads;
+        if (AgentTechnique.PlaceOnRoads(roads, agent) is not { } place)
         {
-            Next = last
-                ? null
-                : new RoadLegSnapshot(route.Steps[index + 1].Segment.Value, route.Steps[index + 1].Forward)
+            return null;
+        }
+
+        return new RoadLocationSnapshot(place.On.Segment.Value, place.On.Forward, place.Distance)
+        {
+            Next = place.Next is { } next
+                ? new RoadLegSnapshot(next.Segment.Value, next.Forward)
                 {
-                    Lane = nextLane,
-                    EndDistance = agent.EndsShort(index + 1) ? agent.EndOf(index + 1) : null,
-                },
-            IsLast = last,
-            EndDistance = agent.EndsShort(index) ? agent.EndOf(index) : null,
+                    Lane = NextLane(simulation, agent, next),
+                    EndDistance = next.EndDistance,
+                }
+                : null,
+            IsLast = place.IsLast,
+            EndDistance = place.On.EndDistance,
             IsPullingOut = agent.IsPullingOut,
             // A line's bus that has yet to pull out is still in its lay-by, one lane past the kerb lane. A tram
             // waits on its track.
-            Lane = agent.IsPullingOut && agent is { Line: not null, Kind: AgentKind.Bus } ? LanesAlong(roads, step.Segment, step.Forward) : agent.Lane,
+            Lane = agent.IsPullingOut && agent is { Line: not null, Kind: AgentKind.Bus }
+                ? LanesAlong(roads, place.On.Segment, place.On.Forward) : agent.Lane,
         };
+    }
+
+    // Until the next step repairs a route that names a road since split or removed, the technique has no lane to
+    // give: the agent is shown carrying on in its own.
+    private static int NextLane(Simulation simulation, Agent agent, RoadLeg next)
+    {
+        RoadNetwork roads = simulation.World.Roads;
+        return agent.Route!.IsValidIn(roads, agent.StepIndex)
+            ? simulation.Technique is AgentTechnique technique ? technique.NextLane(roads, agent) : 0
+            : Math.Clamp(agent.Lane, 0, Math.Max(0, LanesAlong(roads, next.Segment, next.Forward) - 1));
     }
 
     private static BuildingSnapshot ToBuilding(Building building) =>

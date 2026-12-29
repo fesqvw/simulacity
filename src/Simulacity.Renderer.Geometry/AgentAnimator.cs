@@ -589,7 +589,7 @@ public sealed class AgentAnimator
         {
             if (agent.OnRoad is not { } road || !network.Contains(new Leg(road.Segment, road.Forward)))
             {
-                offRoad.Add(agent);
+                offRoad.Add(agent with { OnRoad = null }); // A road it doesn't know of is as good as none.
                 continue;
             }
 
