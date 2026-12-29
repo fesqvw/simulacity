@@ -48,14 +48,15 @@ public class MapViewportTests
     }
 
     [Fact]
-    public void Zooming_keeps_the_middle_and_stops_at_four_rows_per_cell_and_at_the_whole_map()
+    public void Zooming_keeps_the_middle_and_stops_close_up_and_at_the_whole_map()
     {
         MapViewport view = MapViewport.Initial(Land, 80, 20);
 
         MapViewport closer = view.Zoom(1, Land, 80, 20);
         Assert.Equal(5, closer.MetresPerRow);
         Assert.Equal((500, 250), closer.Centre(80, 20));
-        Assert.Equal(2.5, view.Zoom(10, Land, 80, 20).MetresPerRow);
+        Assert.Equal(0.625, view.Zoom(10, Land, 80, 20).MetresPerRow);
+        Assert.Equal((500, 250), view.Zoom(10, Land, 80, 20).Centre(80, 20));
         Assert.Equal(MapViewport.Fit(Land, 80, 20).MetresPerRow, view.Zoom(-10, Land, 80, 20).MetresPerRow);
     }
 
