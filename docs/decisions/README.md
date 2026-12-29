@@ -71,6 +71,10 @@ Don't edit an accepted decision to change it. Write a new record and set the old
 | [0054](0054-saved-map-files.md) | Saved maps are a versioned, gzipped binary file | Accepted |
 | [0055](0055-openstreetmap-import.md) | Importing OpenStreetMap: roads and paths on flat ground | Accepted |
 | [0056](0056-map-credit-in-snapshot.md) | The snapshot carries the map's credit | Accepted |
+| [0060](0060-crossing-halves.md) | A crossing opens to vehicles half by half | Accepted |
+| [0061](0061-waiting-on-crossings.md) | Vehicles still wait on the crossing where stop lines can't move back | Accepted |
+| [0062](0062-setting-off-the-other-way.md) | A vehicle long unable to pull out tries the other way along the road | Accepted |
+| [0063](0063-replanning-without-hard-stops.md) | A new way is taken only if the vehicle can still stop on it | Accepted |
 | [0065](0065-level-crossings.md) | Level crossings | Accepted |
 | [0066](0066-sharing-rail-junctions.md) | Trains that don't cross share a junction | Accepted |
 | [0067](0067-one-way-roads.md) | One-way roads | Accepted |
