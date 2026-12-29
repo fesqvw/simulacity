@@ -80,3 +80,4 @@ Don't edit an accepted decision to change it. Write a new record and set the old
 | [0067](0067-one-way-roads.md) | One-way roads | Accepted |
 | [0068](0068-console-close-up.md) | A close-up view in the console renderer | Accepted |
 | [0069](0069-routes-go-round-queues.md) | Routes go round queues | Accepted |
+| [0070](0070-turns-drawn-not-simulated.md) | Turns are drawn as curves, not simulated as paths | Accepted |
