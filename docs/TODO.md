@@ -52,7 +52,7 @@
   - [x] 3c: subway
 - [x] Level crossings, and much less train queuing at flat junctions (0065, 0066)
 - [ ] Trains under about 40 s apart still queue; no trams across railways; route choice ignores barrier delays; lane changing ignores the tracks (0065, 0066)
-- [ ] Rail draws riders from buses more than from cars; console rail and crossing drawing not looked at in a terminal (3b, 3c)
+- [ ] Rail draws riders from buses more than from cars (3b, 3c)
 - [ ] A commuter group of up to 10 is drawn as one figure, so a stop can say "15 waiting" and show three; someone left behind twice counts twice; no fuzz test with passengers aboard (2c, 2d)
 - [ ] check-motion.py labels buses as people; some bus fuzz agents give up at pitch 25 (0.5%); car-only fuzz seeds 240 and 324 have hard stops; watch for the screenshot hang on quit (2a, 2b)
 - [ ] With many people crossing, vehicles finish 25-40% fewer trips on the test grids; some crossings have waiting vehicles standing on them; pedestrian lamps can be hidden behind signal gantries (0052)
@@ -77,7 +77,8 @@
 - [x] Most hard stops from vehicles turning back at high speed limits (0047)
 - [ ] A few hard stops remain (6 in about 1.2 million fuzz trips); removing a road or changing a destination can still turn a fast vehicle back (0047)
 - [x] Any number of lanes per direction, with buildings kept clear of the road's width ([0037](decisions/0037-lanes.md))
-- [ ] Draw lanes and turn arrows in the console renderer
+- [x] Draw lanes and turn arrows in the console renderer, and much closer zoom (0068)
+- [ ] Console close-up: turning vehicles follow the two straight roads; buildings beside roads look narrow (0068)
 - [x] Turn lanes and lane preselection ([0039](decisions/0039-lane-choice-and-changing.md))
 - [x] Draw vehicles in their lane and smooth lane changes in the 3D renderer
 - [ ] A few drawn overlaps remain (city map: 9 pairs, 2 over 1 m); holding back to avoid them lets a drawn vehicle drift further from the data

@@ -74,3 +74,4 @@ Don't edit an accepted decision to change it. Write a new record and set the old
 | [0065](0065-level-crossings.md) | Level crossings | Accepted |
 | [0066](0066-sharing-rail-junctions.md) | Trains that don't cross share a junction | Accepted |
 | [0067](0067-one-way-roads.md) | One-way roads | Accepted |
+| [0068](0068-console-close-up.md) | A close-up view in the console renderer | Accepted |
