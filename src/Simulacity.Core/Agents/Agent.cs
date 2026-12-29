@@ -316,6 +316,9 @@ public sealed class Agent
     /// </summary>
     internal List<JunctionHold> Holds { get; } = [];
 
+    /// <summary>The queues its routes go round (decision 0069).</summary>
+    internal RoadQueues? Queues { get; set; }
+
     /// <summary>
     /// How long, in seconds, the vehicle has been kept from taking a junction it could reach, not counting red
     /// lights. Zero once it takes one (decision 0031).

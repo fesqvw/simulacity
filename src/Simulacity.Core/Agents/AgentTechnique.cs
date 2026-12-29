@@ -107,6 +107,7 @@ public sealed partial class AgentTechnique : ISimulationTechnique
 
         var agent = new Agent(new AgentId(_nextId), kind, speed, world.Roads.GetNode(at)) { Length = LengthOf(kind) };
         _nextId++;
+        agent.Queues = Queues;
         _agents.Add(agent);
         if (kind == AgentKind.Person)
         {
@@ -205,7 +206,7 @@ public sealed partial class AgentTechnique : ISimulationTechnique
         // One beside a road sets off from there.
         if (PointOf(roads, agent) is { } point)
         {
-            if (PointRouting.ToNode(roads, point, destination, CostFor(agent), out double start) is not { } away)
+            if (PointRouting.ToNode(roads, point, destination, CostAroundQueues(agent), out double start) is not { } away)
             {
                 return false;
             }
@@ -239,7 +240,7 @@ public sealed partial class AgentTechnique : ISimulationTechnique
             return false;
         }
 
-        Route? route = FindRoute(roads, agent, from, destination);
+        Route? route = Router.FindRoute(roads, from, destination, CostAroundQueues(agent));
         if (route is null)
         {
             return false;
@@ -302,6 +303,8 @@ public sealed partial class AgentTechnique : ISimulationTechnique
         // People first, so that vehicles know who is on the road before they move.
         StepWalkers(roads, walkers, vehicles, deltaSeconds);
         MoveVehicles(roads, vehicles, deltaSeconds);
+        CountQueues(vehicles);
+        ReplanForQueues(roads, vehicles, deltaSeconds);
         DealWithJams(roads, vehicles, deltaSeconds);
         _seconds += deltaSeconds;
     }
@@ -333,7 +336,12 @@ public sealed partial class AgentTechnique : ISimulationTechnique
             return;
         }
 
-        if (!agent.EndsShort(agent.StepIndex) && Onward(roads, agent, now) is { } onward)
+        if (!Queues.IsEmpty)
+        {
+            // Among queues the new way may differ a lot from the old, so it starts further on (decision 0069).
+            TakeAnotherWayAhead(roads, agent, deltaSeconds);
+        }
+        else if (!agent.EndsShort(agent.StepIndex) && Onward(roads, agent, now) is { } onward)
         {
             // Turning back, it could find one standing just round the turn and too near to stop behind.
             double room = Math.Max(0, now.Length - agent.DistanceOnStep - LongestSpacing());

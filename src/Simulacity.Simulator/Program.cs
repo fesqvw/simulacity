@@ -35,7 +35,8 @@ switch (args)
 
 await using var publisher = new NamedPipeStatePublisher();
 publisher.SnapshotDropped += reason => Console.Error.WriteLine($"The renderer wasn't updated. {reason}");
-var interpreter = new CommandInterpreter(new Simulation(new World(new LandGrid(64, 32, 10))), publisher);
+var interpreter = new CommandInterpreter(
+    CommandInterpreter.NewSimulation(new World(new LandGrid(64, 32, 10))), publisher);
 
 Console.WriteLine("Simulacity simulator. Type 'help' for the list of commands.");
 Console.WriteLine("Run the renderer in another terminal to watch the simulation.");

@@ -83,7 +83,7 @@ public static class Router
                 }
 
                 double length = roads.LengthOf(segmentId);
-                double edge = cost.Of(length, segment.SpeedLimit);
+                double edge = cost.Of(length, segment.SpeedLimit) + cost.DelayOn(segment, forward: segment.Start == current);
                 double candidate = distance[current] + edge;
                 bool improves;
                 if (!distance.TryGetValue(next, out double known) || candidate < known - TieTolerance)

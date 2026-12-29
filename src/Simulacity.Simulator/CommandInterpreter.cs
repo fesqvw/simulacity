@@ -498,7 +498,7 @@ public sealed partial class CommandInterpreter(
                 + $"Use at most {MaxMapCells} cells in all, such as 1000 × 1000. The map is unchanged.");
         }
 
-        Simulation = new Simulation(new World(new LandGrid(width, height, cellSize)));
+        Simulation = NewSimulation(new World(new LandGrid(width, height, cellSize)));
         return Ok(
             $"Started an empty map of {width} × {height} cells of {Format(cellSize)} m "
             + $"({Format(width * cellSize)} m × {Format(height * cellSize)} m).",

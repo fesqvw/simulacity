@@ -75,7 +75,7 @@ public sealed partial class CommandInterpreter
         }
 
         World world = World.Load(map, out IReadOnlyList<MapIssue> warnings);
-        Simulation = new Simulation(world);
+        Simulation = NewSimulation(world);
         string text = $"{done}: {Count(map)}.";
         if (warnings.Count > 0)
         {
