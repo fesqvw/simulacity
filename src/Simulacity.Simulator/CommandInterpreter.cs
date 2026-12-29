@@ -43,7 +43,7 @@ public sealed partial class CommandInterpreter(
     /// <summary>Every command, leaving out the aliases <c>?</c> and <c>exit</c>. Only these are run, and each is in <see cref="HelpText"/>.</summary>
     public static IReadOnlyList<string> CommandNames { get; } =
     [
-        "step", "run", "status", "new", "load", "save", "node", "road", "footpath", "tramway", "rail", "tram", "pavements", "crossing", "limit", "lanes", "turnlanes", "signals", "greenwave", "remove", "roads", "building", "remove-building",
+        "step", "run", "status", "new", "load", "save", "import", "node", "road", "footpath", "tramway", "rail", "tram", "pavements", "crossing", "limit", "lanes", "turnlanes", "signals", "greenwave", "remove", "roads", "building", "remove-building",
         "buildings", "stop", "station", "remove-stop", "stops", "line", "remove-line", "lines", "agent", "remove-agent", "agents", "send", "commuters", "land", "height", "hill", "help", "quit",
     ];
 
@@ -61,6 +61,11 @@ public sealed partial class CommandInterpreter(
                                        4000 cells each way and 1000000 in all
           load <file>                  run the commands in a map script, or load a saved map
           save <file.smap>             save the map (not what is happening on it) to load later
+          import <file> [bbox=<s>,<w>,<n>,<e>] [cell=<m>]
+                                       replace the map with the roads and paths of an OpenStreetMap
+                                       file, .osm or .osm.pbf, on flat ground. bbox= takes that area
+                                       (in degrees), else the file's own bounds. It says what it left
+                                       out or changed
           node <x> <y> [z]             add a road node at a world position, in metres
                                        (z defaults to the ground height there)
           road <from> <to> [x,y[,z]]… [limit=<km/h>] [lanes=<n>[/<back>]] [pavements=<sides>]
@@ -296,6 +301,7 @@ public sealed partial class CommandInterpreter(
             "new" => NewMap(arguments),
             "load" => Load(arguments),
             "save" => SaveMap(arguments),
+            "import" => ImportMap(arguments),
             "node" => AddNode(arguments),
             "road" => AddRoad(arguments),
             "footpath" => AddRoad(arguments, RoadKind.Footpath),

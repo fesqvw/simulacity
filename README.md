@@ -113,6 +113,19 @@ Trains run on railway of their own ([stage 3b](docs/research/public-transport.md
 
 The subway is railway in tunnel ([stage 3c](docs/research/public-transport.md)): give rail heights below the ground, as in `rail 150,470,-10 1180,470,-10`. `station Oak 250,470,-10` on it makes a metro station (`mode=train` or `mode=metro` says which), with 90 m platforms, and `line metro M Oak Abbey return` runs 90 m trains of five carriages every 180 s, holding 600. Nothing else differs from a train line; the stairs down are longer. The console draws railway in tunnel as `-` and metro stations as `U`. In the 3D renderer a metro station's way in has a red marker on the pavement, and **U** (or `--underground`) looks through the ground at the track, the station halls and the trains.
 
+### Real streets from OpenStreetMap
+
+`import` loads an area of an [OpenStreetMap](https://www.openstreetmap.org) file, in XML (`.osm`) or PBF (`.osm.pbf`) form ([decision 0055](docs/decisions/0055-openstreetmap-import.md)):
+
+```text
+import utrecht-2km.osm bbox=52.0817,5.1068,52.0997,5.1360
+save utrecht.smap
+```
+
+The box is south, west, north, east in degrees (leave it out to take the bounds the file states), and `cell=<m>` changes the 10 m cells. It takes roads, footpaths, pavements and marked crossings, on flat ground with bridges and tunnels, and prints what it left out or changed. **Not yet:** one-way streets (they become two-way), roundabout priority, traffic signals, buildings, water, heights and public transport. [Getting a file](docs/research/osm/walking-and-transit.md#getting-the-test-area) shows how to download an area. Both renderers show "© OpenStreetMap contributors" for an imported map.
+
+`save <file>` writes the current map (not the agents or the clock) to a compact file that `load` and `--map` read back ([decision 0054](docs/decisions/0054-saved-map-files.md)). To start the simulator with an import, use `--import <file> [--bbox s,w,n,e]`.
+
 The terrain can be shaped with `height` (one corner, or a rectangle of corners) and `hill`. `load <file>` runs a map script (`#` starts a comment at the start of a line or after a space), `new <width> <height>` starts an empty map of up to a million cells ([decision 0027](docs/decisions/0027-input-and-snapshot-limits.md)), and `help` lists every command.
 
 `maps/city.txt` is a larger example: a small city with twelve sets of traffic lights, a three-lane High Street with a green wave, turn lanes, two bus lines, and commuters crossing a river. Load it with `dotnet run --project src/Simulacity.Simulator -- --map maps/city.txt`.
@@ -135,6 +148,7 @@ Left-drag, **WASD** or the arrows move; right or middle drag, **Q**/**E** and **
 | Path | What it is |
 | --- | --- |
 | `src/Simulacity.Core` | The simulation |
+| `src/Simulacity.Import.Osm` | Turns OpenStreetMap files into maps |
 | `src/Simulacity.Contracts` | The interface for sending state to renderers |
 | `src/Simulacity.Transport.NamedPipes` | That interface over named pipes |
 | `src/Simulacity.Simulator` | Console app: takes commands and runs the simulation |

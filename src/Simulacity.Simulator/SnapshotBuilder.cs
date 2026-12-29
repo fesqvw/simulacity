@@ -37,6 +37,7 @@ public static partial class SnapshotBuilder
             },
             Transit = TransitOf(simulation),
             PlaybackSpeed = playbackSpeed,
+            Attribution = world.Info?.Attribution,
             VehicleLength = simulation.Technique is AgentTechnique technique ? technique.Options.VehicleLength : AgentOptions.DefaultVehicleLength,
         };
     }

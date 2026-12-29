@@ -6,6 +6,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Simulacity.Core\Simulacity.Core.csproj" />
+    <ProjectReference Include="..\..\src\Simulacity.Import.Osm\Simulacity.Import.Osm.csproj" />
     <ProjectReference Include="..\..\src\Simulacity.Contracts\Simulacity.Contracts.csproj" />
     <ProjectReference Include="..\..\src\Simulacity.Transport.NamedPipes\Simulacity.Transport.NamedPipes.csproj" />
   </ItemGroup>

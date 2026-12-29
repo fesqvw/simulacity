@@ -141,6 +141,9 @@ public sealed record MapIssue(MapIssueKind Kind, Point3 Where, string Message)
     /// <summary>The index of the segment concerned, if there is one.</summary>
     public int? Segment { get; init; }
 
+    /// <summary>The index of the second segment, for a meeting of two.</summary>
+    public int? OtherSegment { get; init; }
+
     /// <summary>The index of the building concerned, if there is one.</summary>
     public int? Building { get; init; }
 

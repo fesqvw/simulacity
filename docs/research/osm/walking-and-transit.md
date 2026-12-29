@@ -79,6 +79,19 @@ crossings. `railway=subway` with `tunnel=yes` is rail below ground, and already 
 6. **Scale:** tick fixes, lazy commuter assignment, static and dynamic snapshots, A* ([scale.md](scale.md)).
 7. Turn restrictions, turn lanes, driving on the left.
 
+## Measured
+
+The test area from the Valhalla extract below (11.8 MB of PBF, the whole city), on 2026-12-29:
+
+- 2,335 nodes and 2,909 segments: 1,539 pieces of road (73.5 km) and 1,370 of footpath (40.9 km), 555
+  junctions, 67 bridge and 26 tunnel pieces. No segment has more than one lane each way, as 446 one-way
+  ways are two-way for now.
+- Reading 1.1 s, importing 0.26 s, loading 0.1 s. Saved, 77 KB.
+- A snapshot is 2.0 MiB of JSON and takes 35 ms to make, too much to send 10 times a second: step 6.
+- 626 agents under way ran 1,800 ticks in 1.3 s.
+- 15 separate parts for vehicles (the largest has 92% of the road length), so about one random trip in five
+  by car finds no route.
+
 ## Getting the test area
 
 Neither host is reachable from a Claude session (2026-12-29), so run one of these elsewhere.

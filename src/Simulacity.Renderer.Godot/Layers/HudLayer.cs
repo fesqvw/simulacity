@@ -40,6 +40,8 @@ public partial class HudLayer : RenderLayer
     };
 
     private readonly VBoxContainer _heightKey = Column(2);
+    // The credit for the map's data (decision 0056). It is not part of the text that I hides.
+    private readonly Label _attribution = Text(Bright, 13);
     private readonly Label _controlsHint = Text(Dim);
     private readonly GridContainer _controls = new() { Columns = 2, MouseFilter = Control.MouseFilterEnum.Ignore };
     private PanelContainer _status = null!;
@@ -61,6 +63,13 @@ public partial class HudLayer : RenderLayer
         margins.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         _root.AddChild(margins);
         canvas.AddChild(_root);
+        _attribution.AddThemeColorOverride("font_outline_color", new Color(0, 0, 0));
+        _attribution.AddThemeConstantOverride("outline_size", 4);
+        _attribution.HorizontalAlignment = HorizontalAlignment.Right;
+        _attribution.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomRight, Control.LayoutPresetMode.Minsize, 4);
+        _attribution.GrowHorizontal = Control.GrowDirection.Begin;
+        _attribution.GrowVertical = Control.GrowDirection.Begin;
+        canvas.AddChild(_attribution);
         AddChild(canvas);
 
         _status = Panel(Control.SizeFlags.ShrinkBegin, Control.SizeFlags.ShrinkBegin, _heading, _playback, _progress, _counts);
@@ -256,6 +265,7 @@ public partial class HudLayer : RenderLayer
     {
         _root.Visible = Context.Options.Text;
         SnapshotUpdate? update = Context.Latest;
+        _attribution.Text = update?.Current.Attribution ?? string.Empty;
         _status.Visible = _key.Visible = update is not null;
         _controls.Visible = _showControls;
         _controlsHint.Text = _showControls ? "CONTROLS  (F1 hides)" : "F1: controls";

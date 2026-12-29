@@ -326,7 +326,11 @@ public sealed partial class World
             {
                 string what = kind == MapIssueKind.Overlap ? "lie along each other" : "meet without a junction";
                 string pair = id == segment.Id ? $"Road {id} and itself" : $"Roads {segment.Id} and {id}";
-                issues.Add(new MapIssue(kind, where, $"{pair} {what} near {Describe(where)}.") { Segment = segment.Id.Value - 1 });
+                issues.Add(new MapIssue(kind, where, $"{pair} {what} near {Describe(where)}.")
+                {
+                    Segment = segment.Id.Value - 1,
+                    OtherSegment = id.Value - 1,
+                });
             }
         }
     }

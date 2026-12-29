@@ -6,11 +6,12 @@ using Simulacity.Transport.NamedPipes;
 // The simulator: reads commands, owns and runs the simulation, and sends its state to renderers
 // (decisions 0004 and 0005). Start the renderer by hand in another terminal to watch it.
 //
-// It starts with the starting map (decision 0013). Pass --map <file> to load another map script,
-// or --empty to start with an empty 64 × 32 map.
+// It starts with the starting map (decision 0013). Pass --map <file> to load another map script or a
+// saved map, --import <file> [--bbox s,w,n,e] to import OpenStreetMap data, or --empty to start with an empty 64 × 32 map.
 
-const string usage = "Usage: Simulacity.Simulator [--map <script or saved map> | --empty]";
+const string usage = "Usage: Simulacity.Simulator [--map <script or saved map> | --import <file> [--bbox s,w,n,e] | --empty]";
 string? mapPath = Path.Combine(AppContext.BaseDirectory, "maps", "starter.txt");
+(string? importPath, string? importBox) = (null, null);
 switch (args)
 {
     case []:
@@ -20,6 +21,12 @@ switch (args)
         break;
     case ["--map", string path]:
         mapPath = path;
+        break;
+    case ["--import", string path]:
+        (mapPath, importPath) = (null, path);
+        break;
+    case ["--import", string path, "--bbox", string box]:
+        (mapPath, importPath, importBox) = (null, path, box);
         break;
     default:
         Console.Error.WriteLine(usage);
@@ -43,6 +50,16 @@ if (mapPath is not null)
     catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
     {
         Console.Error.WriteLine($"Can't read the map '{mapPath}': {exception.Message}");
+        return 1;
+    }
+}
+
+if (importPath is not null)
+{
+    CommandResult result = await interpreter.ImportAsync(importPath, importBox);
+    Console.WriteLine(result.Output);
+    if (!result.Succeeded)
+    {
         return 1;
     }
 }
