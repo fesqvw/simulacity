@@ -71,7 +71,7 @@ public sealed partial class AgentTechnique
         /// asks for: the one ahead may only just have gone round it.
         /// </summary>
         private double DropBack(Agent agent, double room, Agent leader) =>
-            Math.Max(FollowingSpeed(agent, room, leader), agent.Velocity - (options.Deceleration * deltaSeconds))
+            Math.Max(FollowingSpeed(agent, room, leader), agent.Velocity - (BrakingRate(agent) * deltaSeconds))
             * deltaSeconds;
     }
 }

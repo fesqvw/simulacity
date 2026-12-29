@@ -103,15 +103,14 @@ public sealed partial class TransitSystem
                     continue;
                 }
 
-                // Not on the heels of the one before.
+                // Not on the heels of the one before. One standing in its lane would hold up the road, so doesn't wait.
                 (LineId, int, int) key = (line.Id, run.Pattern, run.Stop);
-                if (_left.TryGetValue(key, out double last) && time - last < line.IntervalSeconds / 2)
+                if (!agent.HaltsInLane && _left.TryGetValue(key, out double last) && time - last < line.IntervalSeconds / 2)
                 {
                     continue;
                 }
 
-                Stop from = _world.Transit.Find(pattern[run.Stop])!, to = _world.Transit.Find(pattern[run.Stop + 1])!;
-                if (!_technique.Drive(_world, agent, from.Forward, to.At, to.Forward))
+                if (!Depart(run, pattern))
                 {
                     Remove(i--);
                     continue;
@@ -122,18 +121,20 @@ public sealed partial class TransitSystem
                 run.Stop++;
                 _left[key] = time;
             }
+            else if (agent.HaltsInLane && agent.State == AgentState.Travelling && !agent.GaveUp)
+            {
+                if (agent is { IsHalted: true, IsPullingOut: false })
+                {
+                    CallAt(run, line, _world.Transit.Find(pattern[run.Stop])!, time);
+                }
+            }
             else if (agent.State != AgentState.Travelling || agent.GaveUp)
             {
                 Stop at = _world.Transit.Find(pattern[run.Stop])!;
-                if (agent.State == AgentState.Arrived && agent.At is { } point && point.Segment == at.At.Segment
+                if (!agent.HaltsInLane && agent.State == AgentState.Arrived && agent.At is { } point && point.Segment == at.At.Segment
                     && Math.Abs(point.Offset - at.At.Offset) < AtStop)
                 {
-                    agent.IsAtStop = true;
-                    run.LastStop = at.Id;
-                    run.Dwell = DwellSeconds;
-                    run.Boarding = 0;
-                    Alight(run, at, time);
-                    Board(run, line, time);
+                    CallAt(run, line, at, time);
                 }
                 else
                 {
@@ -141,6 +142,38 @@ public sealed partial class TransitSystem
                 }
             }
         }
+    }
+
+    private void CallAt(Run run, Line line, Stop at, double time)
+    {
+        run.Agent.IsAtStop = true;
+        run.LastStop = at.Id;
+        run.Dwell = DwellSeconds;
+        run.Boarding = 0;
+        Alight(run, at, time);
+        Board(run, line, time);
+    }
+
+    // Sends a vehicle that has waited its time at a stop on to the next.
+    private bool Depart(Run run, IReadOnlyList<StopId> pattern)
+    {
+        Stop from = _world.Transit.Find(pattern[run.Stop])!, to = _world.Transit.Find(pattern[run.Stop + 1])!;
+        return run.Agent.HaltsInLane
+            ? _technique.DriveOn(_world, run.Agent, to.At, to.Forward)
+            : _technique.Drive(_world, run.Agent, from.Forward, to.At, to.Forward);
+    }
+
+    // A tram has its first stop to halt at before it is on the road: it pulls on to its track towards the next one,
+    // and stands.
+    private bool SetOffToHalt(Agent agent, Stop first, Stop second)
+    {
+        if (!_technique.Drive(_world, agent, first.Forward, second.At, second.Forward))
+        {
+            return false;
+        }
+
+        agent.IsHalted = true;
+        return true;
     }
 
     private void Dispatch(Line line, double time)
@@ -168,7 +201,13 @@ public sealed partial class TransitSystem
             }
 
             Stop first = _world.Transit.Find(line.Patterns[pattern][0])!;
-            Agent agent = _technique.AddBus(_world, first.At, first.Forward, line);
+            Agent agent = _technique.AddLineVehicle(_world, first.At, first.Forward, line);
+            if (agent.HaltsInLane && !SetOffToHalt(agent, first, _world.Transit.Find(line.Patterns[pattern][1])!))
+            {
+                _technique.RemoveAgent(agent);
+                continue;
+            }
+
             _runs.Add(new Run(agent, line.Id, pattern) { Dwell = DwellSeconds, LastStop = first.Id });
             _departures[line.Id] = _departures.GetValueOrDefault(line.Id) + 1;
         }

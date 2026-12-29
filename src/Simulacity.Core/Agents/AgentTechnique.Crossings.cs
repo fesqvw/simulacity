@@ -407,7 +407,6 @@ public sealed partial class AgentTechnique
             var keys = new HashSet<CrossingKey>();
             Func<NodeId, NodeCrossings?> places = technique.CrossingPlacesFor(roads);
             var passages = new List<Passage>();
-            double braking = technique.Options.Deceleration;
             foreach (Agent agent in vehicles)
             {
                 // Standing vehicles never stop a person.
@@ -416,7 +415,7 @@ public sealed partial class AgentTechnique
                     continue;
                 }
 
-                double needed = Driving.BrakingDistance(agent.Velocity, braking, deltaSeconds);
+                double needed = Driving.BrakingDistance(agent.Velocity, technique.BrakingOf(agent), deltaSeconds);
                 PassagesOf(agent, places, agent.Length, needed, passages);
                 foreach (Passage passage in passages)
                 {
@@ -481,17 +480,17 @@ public sealed partial class AgentTechnique
         private double StopAtCrossings(Vehicle vehicle, double travel)
         {
             Agent agent = vehicle.Agent;
-            double braking = BrakingDistance(agent.Velocity);
-            PassagesOf(agent, CrossingsOf, agent.Length, StoppingDistance(travel / deltaSeconds) + 1, _passages);
+            double braking = BrakingDistance(agent);
+            PassagesOf(agent, CrossingsOf, agent.Length, StoppingDistance(agent, travel / deltaSeconds) + 1, _passages);
             double limited = travel;
             CrossingKey? by = null;
             foreach (Passage passage in _passages)
             {
                 double stop = passage.Ahead - Roads.Crossings.StopBefore;
                 if (stop >= -Epsilon && braking <= stop + Epsilon && Crossings.Contains(passage.Key)
-                    && MaxSpeed(Math.Max(0, stop)) * deltaSeconds < limited)
+                    && MaxSpeed(agent, Math.Max(0, stop)) * deltaSeconds < limited)
                 {
-                    limited = MaxSpeed(Math.Max(0, stop)) * deltaSeconds;
+                    limited = MaxSpeed(agent, Math.Max(0, stop)) * deltaSeconds;
                     by = passage.Key;
                 }
             }

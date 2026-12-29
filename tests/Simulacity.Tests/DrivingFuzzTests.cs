@@ -47,7 +47,15 @@ public class DrivingFuzzTests(ITestOutputHelper output)
     public void The_same_holds_with_buses_among_the_cars(int pitch, int lanes) =>
         Run(pitch, lanes, hardStopsAllowed: 0, fast: false, buses: true);
 
-    private void Run(int pitch, int lanes, int hardStopsAllowed, bool fast, bool buses = false)
+    // With track in every road and one vehicle in five a tram, which brakes no harder than 1.4 m/s².
+    [Theory]
+    [InlineData(70, 1)]
+    [InlineData(150, 1)]
+    [InlineData(70, 3)]
+    public void The_same_holds_with_trams_among_the_cars(int pitch, int lanes) =>
+        Run(pitch, lanes, hardStopsAllowed: 0, fast: false, trams: true);
+
+    private void Run(int pitch, int lanes, int hardStopsAllowed, bool fast, bool buses = false, bool trams = false)
     {
         long moves = 0;
         var hardStops = new List<string>();
@@ -66,12 +74,20 @@ public class DrivingFuzzTests(ITestOutputHelper output)
                 }
             }
 
+            if (trams)
+            {
+                foreach (RoadSegment segment in world.Roads.Segments.OrderBy(s => s.Id.Value).ToList())
+                {
+                    world.SetTram(segment.Id, true);
+                }
+            }
+
             var technique = new AgentTechnique();
             var vehicles = new List<Agent>();
             for (int i = 0; i < 80; i++)
             {
                 double? speed = fast ? null : 2 + (random.NextDouble() * 25);
-                AgentKind kind = buses && i % 5 == 0 ? AgentKind.Bus : AgentKind.Vehicle;
+                AgentKind kind = i % 5 != 0 ? AgentKind.Vehicle : buses ? AgentKind.Bus : trams ? AgentKind.Tram : AgentKind.Vehicle;
                 Agent agent = technique.AddAgent(world, kind, nodes[random.Next(nodes.Length)], speed);
                 technique.Send(world, agent, nodes[random.Next(nodes.Length)]);
                 trips += agent.State == AgentState.Travelling ? 1 : 0;
@@ -117,10 +133,10 @@ public class DrivingFuzzTests(ITestOutputHelper output)
 
                         // One whose way changed with a limit can find itself right behind a standing vehicle, the
                         // exception the technique allows for. With cars alone these seeds happen not to.
-                        bool rerouted = buses && tick % 97 == 50 && agent.Route != routeBefore;
-                        if (!rerouted && velocity - agent.Velocity > (Braking * dt) + 1e-6)
+                        bool rerouted = (buses || trams) && tick % 97 == 50 && agent.Route != routeBefore;
+                        if (!rerouted && velocity - agent.Velocity > (BrakingOf(agent) * dt) + 1e-6)
                         {
-                            hardStops.Add($"seed {seed} tick {tick}: {agent.Id} went from {velocity:F2} to {agent.Velocity:F2} m/s");
+                            hardStops.Add($"seed {seed} tick {tick} dt {dt}: {agent.Id} {agent.Kind} went from {velocity:F2} to {agent.Velocity:F2} m/s at step {agent.StepIndex} d {agent.DistanceOnStep:F2} was {distance:F2} len {step.Length:F1} seg {step.Segment} node {step.To} lane {laneBefore}; holds {string.Join(",", agent.Holds.Select(h => $"{h.Node}:{h.ToNode:F1}"))}; near " + string.Join(" | ", vehicles.Where(o => o != agent && o.State == AgentState.Travelling && o.Position.DistanceTo(agent.Position) < 45).Select(o => $"{o.Id} {o.Kind} v {o.Velocity:F2} seg {o.Route!.Steps[o.StepIndex].Segment}{(o.Route.Steps[o.StepIndex].Forward ? "f" : "b")} d {o.DistanceOnStep:F1}/{o.Route.Steps[o.StepIndex].Length:F1} holds {string.Join(",", o.Holds.Select(h => $"{h.Node}:{h.ToNode:F1}"))}")) + $" my way {(step.Forward ? "f" : "b")} next {(agent.StepIndex + 1 < agent.Route!.Steps.Count ? agent.Route.Steps[agent.StepIndex+1].Segment.ToString() : "-")}");
                         }
                     }
 
@@ -146,9 +162,9 @@ public class DrivingFuzzTests(ITestOutputHelper output)
                     if (!junction.IsGreen(arm, lane, signal, time))
                     {
                         onRed += junction.IsAmber(arm, lane, signal, time) ? 0 : 1;
-                        double braked = Math.Max(0, velocity - (Braking * dt));
+                        double braked = Math.Max(0, velocity - (BrakingOf(agent) * dt));
                         Assert.True(
-                            StopsWithin(braked, stop, dt) is false,
+                            StopsWithin(braked, stop, dt, BrakingOf(agent)) is false,
                             $"seed {seed} tick {tick}: {agent.Id} crossed on red at {step.To} from {stop:F1} m at {velocity:F1} m/s");
                     }
                 }
@@ -174,10 +190,13 @@ public class DrivingFuzzTests(ITestOutputHelper output)
         Assert.True(gaveUp < trips / 50, $"{gaveUp} of {trips} trips given up");
     }
 
+    private static double BrakingOf(Agent agent) =>
+        agent.Kind == AgentKind.Tram ? AgentOptions.DefaultTramDeceleration : Braking;
+
     // Whether a vehicle going at a speed this step, then braking all it may, stands within a distance.
-    private static bool StopsWithin(double speed, double distance, double dt)
+    private static bool StopsWithin(double speed, double distance, double dt, double braking)
     {
-        for (; speed > 0; speed -= Braking * dt)
+        for (; speed > 0; speed -= braking * dt)
         {
             distance -= speed * dt;
         }

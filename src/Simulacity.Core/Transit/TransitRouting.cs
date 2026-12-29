@@ -24,13 +24,17 @@ public sealed record LineCheck(string? Suspended, IReadOnlyList<IReadOnlyList<Li
 
 internal static class TransitRouting
 {
-    private static readonly RouteCost Cost =
+    private static readonly RouteCost BusCost =
         RouteCost.TravelTime(Agent.DefaultBusTopSpeed, Agent.DefaultSpeedOf(AgentKind.Bus));
+
+    private static readonly RouteCost TramCost =
+        RouteCost.TravelTime(Agent.DefaultTramTopSpeed, Agent.DefaultSpeedOf(AgentKind.Tram)).For(TravelModes.Tram);
 
     /// <summary>The quickest way from a stop to another, or <see langword="null"/> if there is none.</summary>
     public static LineLeg? Leg(RoadNetwork roads, Stop from, Stop to)
     {
-        if (PointRouting.Directed(roads, from.At, from.Forward, to.At, to.Forward, Cost, out double start) is not { } route)
+        if (PointRouting.Directed(
+                roads, from.At, from.Forward, to.At, to.Forward, from.Mode == TransitMode.Tram ? TramCost : BusCost, out double start) is not { } route)
         {
             return null;
         }

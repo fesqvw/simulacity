@@ -155,7 +155,7 @@ internal static class BuildingRules
             double distance = Math.Sqrt(Square(node.Position.X - centreX) + Square(node.Position.Y - centreY));
             if (distance <= maxDistance
                 && (distance < bestDistance || (distance == bestDistance && node.Id.Value < best?.Value))
-                && roads.RoadsAt(node.Id).Count > 0
+                && roads.SegmentsAt(node.Id, TravelModes.Car).Count > 0
                 && RoadProfile.LevelAt(land, node.Position) == RoadLevel.Ground)
             {
                 best = node.Id;

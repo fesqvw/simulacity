@@ -85,8 +85,14 @@ public static partial class SnapshotBuilder
             stop.Id.Value,
             stop.Name,
             new Position(at.X + (Math.Sin(heading) * aside), at.Y - (Math.Cos(heading) * aside), at.Z),
-            heading);
+            heading)
+        {
+            Mode = ToMode(stop.Mode),
+        };
     }
+
+    private static TransitModeSnapshot ToMode(TransitMode mode) =>
+        mode == TransitMode.Tram ? TransitModeSnapshot.Tram : TransitModeSnapshot.Bus;
 
     private static LineSnapshot ToLine(TransitRegistry transit, Line line)
     {
@@ -99,6 +105,7 @@ public static partial class SnapshotBuilder
             [.. check.Legs.Select(legs => (IReadOnlyList<int>)[.. Segments(legs)])])
         {
             Suspended = check.Suspended,
+            Mode = ToMode(line.Mode),
         };
 
         // The segments of the legs end to end, naming once one that a leg ends on and the next starts on.

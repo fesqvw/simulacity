@@ -39,8 +39,8 @@ road 90,260 500,260 limit=30
 road 800,260 1210,260 limit=30
 road 90,540 500,540 limit=30
 road 800,540 1210,540 limit=30
-road 90,670 500,670 limit=30
-road 800,670 1210,670 limit=30
+road 90,670 500,670 limit=30 tram
+road 800,670 1210,670 limit=30 tram
 
 ## Avenues
 # Station Avenue (x = 360) and Market Avenue (x = 940) are the main north-south roads, at 40 km/h; the rest are 30.
@@ -308,3 +308,13 @@ stop Chapel 290,537 both
 stop Works 1010,397 both
 line bus 1 Gardens Mill East Market return every=200
 line bus 2 Chapel Works return every=200
+# --- Trams
+# Line 3 crosses the river far north of High Street: it runs in North Street, with its track in the lane beside the
+# centre line ('road … tram', above), and between the two halves of the street on a tramway of its own, over a bridge
+# no other vehicle may use. A tram stops in its lane, and traffic behind it waits.
+tramway 500,670 800,670 540,670 620,670,7 680,670,7 760,670
+stop Elm 290,667 both mode=tram
+stop Forge 430,667 both mode=tram
+stop Dock 870,667 both mode=tram
+stop Park 1010,667 both mode=tram
+line tram 3 Elm Forge Dock Park return every=240

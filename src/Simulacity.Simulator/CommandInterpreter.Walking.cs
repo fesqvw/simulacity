@@ -78,7 +78,7 @@ public sealed partial class CommandInterpreter
             return Ok($"Took the marked crossing off node {node}.", changed: true);
         }
 
-        int arms = roads.SegmentsAt(node).Count(id => roads.GetSegment(id).Kind == RoadKind.Road);
+        int arms = roads.SegmentsAt(node).Count(id => roads.GetSegment(id).Kind != RoadKind.Footpath);
         if (arms < 2)
         {
             return Fail($"Node {node} has no road to cross from one side to the other: a crossing needs a road that carries on there.");

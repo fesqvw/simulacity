@@ -16,20 +16,26 @@ public sealed partial class CommandInterpreter
 
     private Outcome AddStop(string[] arguments)
     {
-        const string usage = "Usage: stop <name> <x,y> [both] [mode=bus], with the point on the side of the road to stop on.";
+        const string usage = "Usage: stop <name> <x,y> [both] [mode=bus|tram], with the point on the side of the road to stop on.";
         bool both = false;
         if (arguments.Length < 2)
         {
             return Fail(usage);
         }
 
+        TransitMode? mode = null;
         foreach (string option in arguments[2..])
         {
             if (option.Equals("both", StringComparison.OrdinalIgnoreCase) && !both)
             {
                 both = true;
             }
-            else if (!option.Equals("mode=bus", StringComparison.OrdinalIgnoreCase))
+            else if (mode is null && option.StartsWith("mode=", StringComparison.OrdinalIgnoreCase)
+                && TryParseName(option["mode=".Length..], out TransitMode given) && given is TransitMode.Bus or TransitMode.Tram)
+            {
+                mode = given;
+            }
+            else
             {
                 return Fail(usage);
             }
@@ -41,9 +47,10 @@ public sealed partial class CommandInterpreter
         }
 
         RoadNetwork roads = World.Roads;
-        if (!roads.TryFindRoadNear(point, StopReach, out RoadSegment? road, out double along))
+        if (!roads.TryFindRoadNear(
+                point, StopReach, out RoadSegment? road, out double along, mode == TransitMode.Tram ? TravelModes.Tram : TravelModes.Car))
         {
-            return Fail($"There is no road within {Format(StopReach)} m of {FormatPoint(point)}.");
+            return Fail($"There is no {(mode == TransitMode.Tram ? "track" : "road")} within {Format(StopReach)} m of {FormatPoint(point)}.");
         }
 
         // How far the point is to the left of the road, seen from its start.
@@ -58,7 +65,7 @@ public sealed partial class CommandInterpreter
         try
         {
             IReadOnlyList<Stop> added = World.AddStop(
-                arguments[0], new RoadPoint(road.Id, along), forward: left <= 0, TransitMode.Bus, both);
+                arguments[0], new RoadPoint(road.Id, along), forward: left <= 0, mode ?? TransitMode.Bus, both);
             return Ok(
                 $"Added {(added.Count == 2 ? "stops, one each way," : "a stop")} called {arguments[0]} on road {road.Id}, {Format(along)} m along.",
                 changed: true);
@@ -68,6 +75,8 @@ public sealed partial class CommandInterpreter
             return Fail(exception.Message);
         }
     }
+
+    private static string ModeName(TransitMode? mode) => mode == TransitMode.Tram ? "tram" : "bus";
 
     private Outcome RemoveStop(string[] arguments)
     {
@@ -99,7 +108,7 @@ public sealed partial class CommandInterpreter
             Point3 at = stop.At.PositionIn(World.Roads);
             text.AppendLine().Append(
                 CultureInfo.InvariantCulture,
-                $"  {stop.Name} (bus): road {stop.At.Segment}, {Format(stop.At.Offset)} m along, at {FormatPoint(at)}, heading {Compass(stop)}; {Simulation.Transit?.WaitingAt(stop.Id) ?? 0} waiting");
+                $"  {stop.Name} ({ModeName(stop.Mode)}): road {stop.At.Segment}, {Format(stop.At.Offset)} m along, at {FormatPoint(at)}, heading {Compass(stop)}; {Simulation.Transit?.WaitingAt(stop.Id) ?? 0} waiting");
         }
 
         return text.ToString();
@@ -116,7 +125,7 @@ public sealed partial class CommandInterpreter
 
     private Outcome AddLine(string[] arguments)
     {
-        const string usage = "Usage: line bus <name> <stop> <stop>… [return|loop] [every=<s>] [capacity=<n>].";
+        const string usage = "Usage: line <bus|tram> <name> <stop> <stop>… [return|loop] [every=<s>] [capacity=<n>].";
         if (arguments.Length < 4 || !TryParseName(arguments[0], out TransitMode mode))
         {
             return Fail(usage);
@@ -164,8 +173,8 @@ public sealed partial class CommandInterpreter
         try
         {
             Line line = World.AddLine(
-                arguments[1], mode, stops, shape ?? LineShape.OneWay, every ?? 300, capacity ?? 70);
-            return Ok($"Added bus line {line.Name}: {DescribeLine(line)}.", changed: true);
+                arguments[1], mode, stops, shape ?? LineShape.OneWay, every ?? 300, capacity ?? (mode == TransitMode.Tram ? 200 : 70));
+            return Ok($"Added {ModeName(line.Mode)} line {line.Name}: {DescribeLine(line)}.", changed: true);
         }
         catch (ArgumentException exception)
         {
@@ -213,15 +222,15 @@ public sealed partial class CommandInterpreter
             int out_ = Simulation.Transit?.Vehicles.Count(agent => agent.Line == line.Id) ?? 0;
             text.AppendLine().Append(
                 CultureInfo.InvariantCulture,
-                $"  {line.Name} (bus): {DescribeLine(line)}; {out_} {(out_ == 1 ? "bus" : "buses")} out, {Simulation.Transit?.DeparturesOf(line.Id) ?? 0} sent; {Simulation.Transit?.WaitingFor(line.Id) ?? 0} waiting, {Simulation.Transit?.CarriedOn(line.Id) ?? 0} carried, {Simulation.Transit?.LeftBehindOn(line.Id) ?? 0} left behind");
+                $"  {line.Name} ({ModeName(line.Mode)}): {DescribeLine(line)}; {out_} {(out_ == 1 ? ModeName(line.Mode) : line.Mode == TransitMode.Tram ? "trams" : "buses")} out, {Simulation.Transit?.DeparturesOf(line.Id) ?? 0} sent; {Simulation.Transit?.WaitingFor(line.Id) ?? 0} waiting, {Simulation.Transit?.CarriedOn(line.Id) ?? 0} carried, {Simulation.Transit?.LeftBehindOn(line.Id) ?? 0} left behind");
         }
 
         return text.ToString();
     }
 
-    // A line's buses are run by it alone.
+    // A line's vehicles are run by it alone.
     private Outcome? OwnedByLine(Agent agent) =>
         Simulation.Transit?.Owns(agent) == true
-            ? Fail($"Agent {agent.Id} is a bus of line {World.Transit.Find(agent.Line!.Value)?.Name}, which runs it. Use 'remove-line' to stop the line.")
+            ? Fail($"Agent {agent.Id} is a {KindName(agent)} of line {World.Transit.Find(agent.Line!.Value)?.Name}, which runs it. Use 'remove-line' to stop the line.")
             : null;
 }

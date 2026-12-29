@@ -11,6 +11,15 @@ public sealed partial class World
     /// <summary>Room left between a stop and where a junction begins, or its road's end: a bus and a little more.</summary>
     public const double StopClearance = AgentOptions.DefaultBusLength + 2;
 
+    /// <summary>
+    /// Room left behind a tram stop, against the way it serves, to where a junction begins or its road ends: a tram
+    /// standing there is then clear of it.
+    /// </summary>
+    public const double TramStopClearance = AgentOptions.DefaultTramLength + 2;
+
+    // And ahead of it, where only its front comes.
+    private const double TramStopAhead = 2;
+
     private TransitRegistry? _transit;
 
     /// <summary>The stops and lines.</summary>
@@ -21,7 +30,8 @@ public sealed partial class World
 
     /// <summary>
     /// Adds a stop beside a road, or with <paramref name="both"/> a pair facing each other. A stop is on a road on
-    /// the ground, clear of its junctions and ends by the length of a bus.
+    /// the ground, clear of its junctions and ends by the length of a bus. A tram stop is on a road with track or a
+    /// tramway, with the length of a tram clear behind it, as the tram stands in its lane.
     /// </summary>
     /// <returns>The stops added, the one for <paramref name="forward"/> first.</returns>
     /// <exception cref="ArgumentException">The stop can't be there, or the name is taken. Nothing is changed.</exception>
@@ -39,15 +49,26 @@ public sealed partial class World
         }
 
         RoadSegment segment = Roads.GetSegment(at.Segment);
-        if (segment.Kind != RoadKind.Road)
+        if (mode == TransitMode.Tram)
         {
-            throw new ArgumentException("A stop needs a road, not a footpath.");
+            if (!segment.CarriesTrams)
+            {
+                throw new ArgumentException($"A tram stop needs track: road {at.Segment} has none.");
+            }
+        }
+        else if (segment.Kind != RoadKind.Road)
+        {
+            throw new ArgumentException($"A stop needs a road, not a {(segment.Kind == RoadKind.Tramway ? "tramway" : "footpath")}.");
         }
 
         double length = Roads.LengthOf(at.Segment);
-        double Clearance(NodeId node, bool atStart) => StopClearance
-            + (Junction.At(Roads, node)?.StopDistance(new JunctionArm(at.Segment, atStart), AgentOptions.DefaultJunctionRadius) ?? 0);
-        double low = Clearance(segment.Start, true), high = length - Clearance(segment.End, false);
+        double Junctions(bool atStart) => Junction.At(Roads, atStart ? segment.Start : segment.End)
+            ?.StopDistance(new JunctionArm(at.Segment, atStart), AgentOptions.DefaultJunctionRadius) ?? 0;
+
+        // A tram needs its length behind it, whichever way that is; with a stop each way, at both ends.
+        double Clearance(bool atStart) => Junctions(atStart) + (mode != TransitMode.Tram ? StopClearance
+            : both || atStart == forward ? TramStopClearance : TramStopAhead);
+        double low = Clearance(true), high = length - Clearance(false);
         if (at.Offset < low || at.Offset > high)
         {
             throw new ArgumentException(low > high
@@ -83,7 +104,7 @@ public sealed partial class World
     /// Adds a line along stops given by name. Where a name has a stop each way, the ones that make the line
     /// shortest are taken, and the way back of a return line uses the others.
     /// </summary>
-    /// <exception cref="ArgumentException">There is no such stop, or no way by road along them. Nothing is changed.</exception>
+    /// <exception cref="ArgumentException">There is no such stop, or no way along them. Nothing is changed.</exception>
     public Line AddLine(
         string name, TransitMode mode, IReadOnlyList<string> stops, LineShape shape = LineShape.OneWay,
         double intervalSeconds = 300, int capacity = 70)
@@ -95,9 +116,9 @@ public sealed partial class World
             throw new ArgumentException($"There is already a line called {name}.");
         }
 
-        if (mode != TransitMode.Bus)
+        if (mode is not (TransitMode.Bus or TransitMode.Tram))
         {
-            throw new ArgumentException("Only bus lines can run so far.");
+            throw new ArgumentException("Only bus and tram lines can run so far.");
         }
 
         if (!double.IsFinite(intervalSeconds) || intervalSeconds < 10)
@@ -121,7 +142,9 @@ public sealed partial class World
             IReadOnlyList<Stop> named = [.. Transit.Named(stop).Where(s => s.Mode == mode)];
             if (named.Count == 0)
             {
-                throw new ArgumentException($"There is no stop called {stop}.");
+                throw new ArgumentException(Transit.Named(stop).Count > 0
+                    ? $"{stop} is not a {ModeName(mode)} stop."
+                    : $"There is no stop called {stop}.");
             }
 
             if (platforms.Count > 0 && platforms[^1].Any(s => s.Name == named[0].Name))
@@ -151,7 +174,7 @@ public sealed partial class World
             {
                 if (TransitRouting.Leg(Roads, back[i - 1], back[i]) is null)
                 {
-                    throw new ArgumentException($"There is no way by road back from {back[i - 1].Name} to {back[i].Name}.");
+                    throw new ArgumentException($"There is no way by {WayBy(mode)} back from {back[i - 1].Name} to {back[i].Name}.");
                 }
             }
 
@@ -209,7 +232,7 @@ public sealed partial class World
                     if (!loop)
                     {
                         throw new ArgumentException(
-                            $"There is no way by road from {places[i - 1][0].Name} to {places[i][0].Name}.");
+                            $"There is no way by {WayBy(places[0][0].Mode)} from {places[i - 1][0].Name} to {places[i][0].Name}.");
                     }
 
                     break;
@@ -227,8 +250,12 @@ public sealed partial class World
             }
         }
 
-        return best?.Stops ?? throw new ArgumentException("There is no way by road round those stops.");
+        return best?.Stops ?? throw new ArgumentException($"There is no way by {WayBy(places[0][0].Mode)} round those stops.");
     }
+
+    private static string ModeName(TransitMode mode) => mode == TransitMode.Tram ? "tram" : "bus";
+
+    private static string WayBy(TransitMode mode) => mode == TransitMode.Tram ? "track" : "road";
 
     // Names are single words in commands, which also use return, loop and option=value.
     private static void CheckName(string name)

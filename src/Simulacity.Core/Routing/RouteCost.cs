@@ -13,8 +13,11 @@ public readonly struct RouteCost : IEquatable<RouteCost>
 
     private readonly double _unlimitedSpeed; // On a segment with no limit; at most the free-flow speed.
 
-    private RouteCost(double freeFlowSpeed, double unlimitedSpeed)
+    private readonly TravelModes _mode; // None for a car.
+
+    private RouteCost(double freeFlowSpeed, double unlimitedSpeed, TravelModes mode = TravelModes.None)
     {
+        _mode = mode;
         _freeFlowSpeed = freeFlowSpeed;
         _unlimitedSpeed = Math.Min(freeFlowSpeed, unlimitedSpeed);
     }
@@ -46,6 +49,13 @@ public readonly struct RouteCost : IEquatable<RouteCost>
         return new RouteCost(freeFlowSpeed, unlimitedSpeed);
     }
 
+    /// <summary>Who the route is for, which says where it may go: a car unless said otherwise.</summary>
+    public TravelModes Mode => _mode == TravelModes.None ? TravelModes.Car : _mode;
+
+    /// <summary>The same cost for another kind of vehicle, such as <see cref="TravelModes.Tram"/>.</summary>
+    public RouteCost For(TravelModes mode) =>
+        new(_freeFlowSpeed, _unlimitedSpeed, mode == TravelModes.Car ? TravelModes.None : mode);
+
     /// <summary>Whether this minimises travel time rather than length.</summary>
     public bool IsTravelTime => _freeFlowSpeed > 0;
 
@@ -60,13 +70,13 @@ public readonly struct RouteCost : IEquatable<RouteCost>
 
     /// <inheritdoc />
     public bool Equals(RouteCost other) =>
-        _freeFlowSpeed == other._freeFlowSpeed && _unlimitedSpeed == other._unlimitedSpeed;
+        _freeFlowSpeed == other._freeFlowSpeed && _unlimitedSpeed == other._unlimitedSpeed && _mode == other._mode;
 
     /// <inheritdoc />
     public override bool Equals(object? obj) => obj is RouteCost other && Equals(other);
 
     /// <inheritdoc />
-    public override int GetHashCode() => HashCode.Combine(_freeFlowSpeed, _unlimitedSpeed);
+    public override int GetHashCode() => HashCode.Combine(_freeFlowSpeed, _unlimitedSpeed, _mode);
 
     /// <summary>Whether two costs are the same.</summary>
     public static bool operator ==(RouteCost left, RouteCost right) => left.Equals(right);

@@ -751,7 +751,7 @@ public class VehicleQueueTests
 
             // Behind a long vehicle whose front has gone on to another road, its back is kept clear of too.
             var tails = new Dictionary<int, (RouteStep Step, int Lane, double Past)>();
-            foreach (Agent bus in travelling.Where(agent => agent.Kind == AgentKind.Bus))
+            foreach (Agent bus in travelling.Where(agent => agent.Kind is AgentKind.Bus or AgentKind.Tram))
             {
                 RouteStep now = bus.Route!.Steps[bus.StepIndex];
                 (RouteStep Step, int Lane, double Past)? tail = null;
@@ -791,6 +791,6 @@ public class VehicleQueueTests
         }
 
         private double SpacingBehind(Agent leader) =>
-            leader.Kind == AgentKind.Bus ? leader.Length + AgentOptions.DefaultMinimumGap : spacing;
+            leader.Kind is AgentKind.Bus or AgentKind.Tram ? leader.Length + AgentOptions.DefaultMinimumGap : spacing;
     }
 }

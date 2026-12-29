@@ -7,6 +7,7 @@ using Simulacity.Core.Buildings;
 using Simulacity.Core.Geometry;
 using Simulacity.Core.Land;
 using Simulacity.Core.Roads;
+using Simulacity.Core.Transit;
 using Simulacity.Core.Routing;
 
 namespace Simulacity.Simulator;
@@ -42,7 +43,7 @@ public sealed partial class CommandInterpreter(
     /// <summary>Every command, leaving out the aliases <c>?</c> and <c>exit</c>. Only these are run, and each is in <see cref="HelpText"/>.</summary>
     public static IReadOnlyList<string> CommandNames { get; } =
     [
-        "step", "run", "status", "new", "load", "node", "road", "footpath", "pavements", "crossing", "limit", "lanes", "turnlanes", "signals", "greenwave", "remove", "roads", "building", "remove-building",
+        "step", "run", "status", "new", "load", "node", "road", "footpath", "tramway", "tram", "pavements", "crossing", "limit", "lanes", "turnlanes", "signals", "greenwave", "remove", "roads", "building", "remove-building",
         "buildings", "stop", "remove-stop", "stops", "line", "remove-line", "lines", "agent", "remove-agent", "agents", "send", "commuters", "land", "height", "hill", "help", "quit",
     ];
 
@@ -99,6 +100,11 @@ public sealed partial class CommandInterpreter(
                                        that speed (default: what a vehicle does on those roads).
                                        All get the green and left times of the first node that
                                        has signals. Write nodes here as n1 or x,y
+          tramway <from> <to> [x,y[,z]]… [limit=<km/h>] [pavements=…]
+                                       add track of its own for trams, one each way, which no
+                                       other vehicle may use
+          tram <segment> <on|off>      lay tram track in a road, or take it up. 'road … tram'
+                                       adds a road with track in it
           remove <segment>             remove a road segment (its nodes stay)
           roads                        list the road nodes and segments, with their speed limits,
                                        lanes, turn arrows, pavements and footpaths
@@ -106,18 +112,19 @@ public sealed partial class CommandInterpreter(
                                        on a land cell
           remove-building <building>   remove a building
           buildings                    list the buildings
-          stop <name> <x,y> [both] [mode=bus]
-                                       add a bus stop on the road by the point, on that side of
-                                       it (traffic keeps right); with both, one each side
+          stop <name> <x,y> [both] [mode=bus|tram]
+                                       add a stop on the road or tramway by the point, on that
+                                       side of it (traffic keeps right); with both, one each side
           remove-stop <name>           remove the stops of that name
           stops                        list the stops
-          line bus <name> <stop> <stop>… [return|loop] [every=<s>] [capacity=<n>]
-                                       run buses along stops, one every s seconds (default 300),
-                                       each holding n (default 70). With return they also come
-                                       back; with loop they go on from the last to the first
-          remove-line <name>           remove a line and its buses
-          lines                        list the lines and their buses
-          agent <person|vehicle|bus> <node>
+          line <bus|tram> <name> <stop> <stop>… [return|loop] [every=<s>] [capacity=<n>]
+                                       run buses or trams along stops of their kind, one every
+                                       s seconds (default 300), each holding n (default 70 on a
+                                       bus, 200 on a tram). With return they also come back;
+                                       with loop they go on from the last to the first
+          remove-line <name>           remove a line and its vehicles
+          lines                        list the lines and their vehicles
+          agent <person|vehicle|bus|tram> <node>
                                        put an agent on a road node: n1, or a point x,y[,z]
           remove-agent <agent>         take an agent off the map (not a commuter's)
           agents                       list the agents, what they are doing and where
@@ -260,6 +267,8 @@ public sealed partial class CommandInterpreter(
             "node" => AddNode(arguments),
             "road" => AddRoad(arguments),
             "footpath" => AddRoad(arguments, RoadKind.Footpath),
+            "tramway" => AddRoad(arguments, RoadKind.Tramway),
+            "tram" => SetTram(arguments),
             "pavements" => SetPavements(arguments),
             "crossing" => SetCrossing(arguments),
             "limit" => SetLimit(arguments),
@@ -539,14 +548,53 @@ public sealed partial class CommandInterpreter(
         return $"Day {s.Day}, {Format(s.TimeOfDayHours)} h. Residents {s.Residents}: {s.Employed} employed, {s.Unemployed} unemployed " +
                $"({s.UnconnectedResidents} not on a road). Jobs {s.Jobs}, {s.Vacancies} vacant. " +
                $"{s.Commuters} commuter groups: {s.AtHome} at home, {s.AtWork} at work, {s.Travelling} travelling. " +
-               $"{s.Walk} walk, {s.Drive} drive and {s.Ride} take the bus.";
+               $"{s.Walk} walk, {s.Drive} drive and {s.Ride} take {(HasTramLines ? "public transport" : "the bus")}.";
     }
+
+    private Outcome SetTram(string[] arguments)
+    {
+        const string usage = "Usage: tram <segment> <on|off>, such as tram s3 on.";
+        if (arguments.Length != 2 || !TryParseId(arguments[0], 's', out int value)
+            || arguments[1].ToLowerInvariant() is not (("on" or "off") and var word))
+        {
+            return Fail(usage);
+        }
+
+        var id = new SegmentId(value);
+        if (!World.Roads.ContainsSegment(id))
+        {
+            return Fail($"There is no road {id}. Type 'roads' to list them.");
+        }
+
+        bool track = word == "on";
+        if (World.Roads.GetSegment(id) is { Kind: RoadKind.Road } road && road.HasTram == track)
+        {
+            return Ok($"Road {id} already has {(track ? "tram track" : "no tram track")}.");
+        }
+
+        try
+        {
+            World.SetTram(id, track);
+        }
+        catch (InvalidOperationException exception)
+        {
+            return Fail(exception.Message);
+        }
+
+        Simulation.Transit?.Tidy();
+        return Ok(track ? $"Laid tram track in road {id}." : $"Took the tram track out of road {id}.", changed: true);
+    }
+
+    private bool HasTramLines => World.Transit.Lines.Any(line => line.Mode == TransitMode.Tram);
 
     private Outcome AddRoad(string[] arguments, RoadKind kind = RoadKind.Road)
     {
-        string usage = kind == RoadKind.Footpath
-            ? "Usage: footpath <from> <to> [x,y[,z]]…, where <from> and <to> are nodes such as n1, or points x,y[,z]."
-            : "Usage: road <from> <to> [x,y[,z]]… [limit=<km/h>] [lanes=<n>[/<back>]] [pavements=none|left|right|both], where <from> and <to> are nodes such as n1, or points x,y[,z].";
+        string usage = kind switch
+        {
+            RoadKind.Footpath => "Usage: footpath <from> <to> [x,y[,z]]…, where <from> and <to> are nodes such as n1, or points x,y[,z].",
+            RoadKind.Tramway => "Usage: tramway <from> <to> [x,y[,z]]… [limit=<km/h>] [pavements=none|left|right|both], where <from> and <to> are nodes such as n1, or points x,y[,z].",
+            _ => "Usage: road <from> <to> [x,y[,z]]… [limit=<km/h>] [lanes=<n>[/<back>]] [pavements=none|left|right|both] [tram], where <from> and <to> are nodes such as n1, or points x,y[,z].",
+        };
         if (arguments.Length < 2)
         {
             return Fail(usage);
@@ -555,9 +603,21 @@ public sealed partial class CommandInterpreter(
         double? speedLimit = null;
         (int Forward, int Backward)? lanes = null;
         Pavements? pavements = null;
+        bool track = false;
         var points = new List<Point3>();
         foreach (string argument in arguments[2..])
         {
+            if (kind == RoadKind.Road && !track && argument.Equals("tram", StringComparison.OrdinalIgnoreCase))
+            {
+                track = true;
+                continue;
+            }
+
+            if (kind == RoadKind.Tramway && argument.StartsWith("lanes=", StringComparison.OrdinalIgnoreCase))
+            {
+                return Fail($"A tramway has one track each way. {usage}");
+            }
+
             if (kind == RoadKind.Footpath && argument.Contains('=', StringComparison.Ordinal))
             {
                 return Fail($"A footpath has no limit, lanes or pavements. {usage}");
@@ -641,6 +701,14 @@ public sealed partial class CommandInterpreter(
                     World.Roads.SetSpeedLimit(segment.Id, limit);
                 }
             }
+
+            if (track)
+            {
+                foreach (RoadSegment segment in addition.Segments)
+                {
+                    World.SetTram(segment.Id, true);
+                }
+            }
         }
         finally
         {
@@ -660,7 +728,11 @@ public sealed partial class CommandInterpreter(
             text.Append(CultureInfo.InvariantCulture, $"Added node {node.Id} at {FormatPoint(node.Position)}.").AppendLine();
         }
 
-        text.Append(DescribeAddition(start, end, addition, kind == RoadKind.Footpath ? "footpath" : "road"));
+        text.Append(DescribeAddition(start, end, addition, kind.ToString().ToLowerInvariant()));
+        if (track)
+        {
+            text.AppendLine().Append("The new road has tram track.");
+        }
         if (pavements is { } given && given != Pavements.Both)
         {
             text.AppendLine().Append(CultureInfo.InvariantCulture, $"Pavements of the new road: {given.ToString().ToLowerInvariant()}.");
@@ -1182,9 +1254,11 @@ public sealed partial class CommandInterpreter(
         foreach (RoadSegment segment in roads.Segments.OrderBy(segment => segment.Id.Value))
         {
             string limit = segment.SpeedLimit is { } speed ? $", limit {FormatLimit(speed)}" : string.Empty;
-            string kind = segment.Kind == RoadKind.Footpath ? ", footpath" : string.Empty;
-            string lanes = segment.Kind == RoadKind.Footpath ? string.Empty : DescribeLanes(segment);
-            string pavements = segment.Kind == RoadKind.Road && segment.Pavements != Pavements.Both
+            string kind = segment.Kind == RoadKind.Road
+                ? segment.HasTram ? ", tram track" : string.Empty
+                : ", " + segment.Kind.ToString().ToLowerInvariant();
+            string lanes = segment.Kind == RoadKind.Road ? DescribeLanes(segment) : string.Empty;
+            string pavements = segment.Kind != RoadKind.Footpath && segment.Pavements != Pavements.Both
                 ? $", pavements {segment.Pavements.ToString().ToLowerInvariant()}"
                 : string.Empty;
             text.AppendLine().Append(
@@ -1265,7 +1339,7 @@ public sealed partial class CommandInterpreter(
 
     private Outcome AddAgent(string[] arguments)
     {
-        const string usage = "Usage: agent <person|vehicle|bus> <node>, where the node is such as n1, or a point x,y[,z] where a node is.";
+        const string usage = "Usage: agent <person|vehicle|bus|tram> <node>, where the node is such as n1, or a point x,y[,z] where a node is.";
         if (arguments.Length != 2
             || !TryParseName(arguments[0], out AgentKind kind))
         {
@@ -1350,7 +1424,7 @@ public sealed partial class CommandInterpreter(
             agent.State == AgentState.Travelling
                 ? agent.Kind == AgentKind.Person
                     ? Simulation.Transit?.Passengers.Contains(agent) == true
-                        ? $"Sent person {id} to node {destination} by bus."
+                        ? $"Sent person {id} to node {destination} by {(HasTramLines ? "public transport" : "bus")}."
                         : $"Sent person {id} to node {destination}, {Format(agent.Walk!.TotalLength)} m on foot."
                     : $"Sent {KindName(agent)} {id} to node {destination}, {Format(agent.Route!.TotalLength)} m by road."
                 : $"Agent {id} is already at node {destination}.",
@@ -1381,9 +1455,9 @@ public sealed partial class CommandInterpreter(
     private string DescribeActivity(Agent agent) => agent.State switch
     {
         AgentState.Travelling when agent.RidingIn is { Line: { } on } bus =>
-            $"riding bus {bus.Id} of line {World.Transit.Find(on)?.Name} to node {agent.Destination}",
+            $"riding {KindName(bus)} {bus.Id} of line {World.Transit.Find(on)?.Name} to node {agent.Destination}",
         AgentState.Travelling when agent.WaitingAt is { } stop =>
-            $"waiting at {World.Transit.Find(stop)?.Name} for a bus to node {agent.Destination}",
+            $"waiting at {World.Transit.Find(stop)?.Name} for a {ModeName(World.Transit.Find(stop)?.Mode)} to node {agent.Destination}",
         AgentState.Travelling =>
             $"travelling to node {agent.Destination}, {Format(agent.Progress)} of {Format(agent.Route?.TotalLength ?? agent.Walk!.TotalLength)} m, now at {FormatPoint(agent.Position)}",
         AgentState.Arrived when agent.Node is { } node => $"arrived at node {node}",

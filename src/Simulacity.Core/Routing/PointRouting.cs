@@ -20,7 +20,7 @@ internal static class PointRouting
         out double start, SegmentId? avoid = null)
     {
         start = 0;
-        if (!roads.ContainsSegment(from.Segment) || !roads.ContainsSegment(to.Segment))
+        if (!Usable(roads, from.Segment, cost) || !Usable(roads, to.Segment, cost))
         {
             return null;
         }
@@ -43,7 +43,7 @@ internal static class PointRouting
         RoadNetwork roads, RoadPoint from, NodeId to, RouteCost cost, out double start, SegmentId? avoid = null)
     {
         start = 0;
-        if (!roads.ContainsSegment(from.Segment))
+        if (!Usable(roads, from.Segment, cost))
         {
             return null;
         }
@@ -74,7 +74,7 @@ internal static class PointRouting
         RoadNetwork roads, RoadPoint from, RoadPoint to, RouteCost cost, out double start, SegmentId? avoid = null)
     {
         start = 0;
-        if (!roads.ContainsSegment(from.Segment) || !roads.ContainsSegment(to.Segment))
+        if (!Usable(roads, from.Segment, cost) || !Usable(roads, to.Segment, cost))
         {
             return null;
         }
@@ -107,7 +107,7 @@ internal static class PointRouting
     private static (Route Route, double Cost)? Best(
         RoadNetwork roads, NodeId from, RoadPoint to, RouteCost cost, SegmentId? avoid, bool? toForward = null)
     {
-        if (!roads.ContainsSegment(to.Segment) || avoid == to.Segment)
+        if (!Usable(roads, to.Segment, cost) || avoid == to.Segment)
         {
             return null;
         }
@@ -133,6 +133,10 @@ internal static class PointRouting
 
         return best;
     }
+
+    // Whether there is such a segment and whoever the route is for may go on it.
+    private static bool Usable(RoadNetwork roads, SegmentId segment, RouteCost cost) =>
+        roads.ContainsSegment(segment) && (roads.GetSegment(segment).Access & cost.Mode) != 0;
 
     // The whole step along a point's segment one way, and how far along it the point is.
     private static (RouteStep Step, double Distance) StepAlong(RoadNetwork roads, RoadPoint at, bool forward, RouteCost cost)

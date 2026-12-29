@@ -45,6 +45,7 @@ public sealed class RoadNetwork
     // The segments with more than one lane in a direction, which reach further than the spatial index knows.
     private readonly HashSet<SegmentId> _wide = [];
     private int _footpaths;
+    private int _tramways;
     private readonly NodeGrid _nodeGrid = new();
     private readonly SegmentGrid? _segmentGrid;
     private int _nextNodeId = 1;
@@ -180,7 +181,7 @@ public sealed class RoadNetwork
             throw new ArgumentOutOfRangeException(nameof(pavements));
         }
 
-        if (kind == RoadKind.Footpath)
+        if (kind is RoadKind.Footpath or RoadKind.Tramway)
         {
             (lanesForward, lanesBackward) = (1, 1);
         }
@@ -304,7 +305,7 @@ public sealed class RoadNetwork
             }
 
             splits.Add((id, PlanPieces(other.Start, other.End, geometry.Polyline, geometry.PlanDistances, inner, newNodes, other.SpeedLimit,
-                other.LanesForward, other.LanesBackward, other.Kind, other.Pavements)));
+                other.LanesForward, other.LanesBackward, other.Kind, other.Pavements, other.HasTram)));
         }
 
         List<Piece> roadPieces = PlanPieces(
@@ -363,7 +364,8 @@ public sealed class RoadNetwork
             piece.LanesForward,
             piece.LanesBackward,
             piece.Kind,
-            piece.Pavements))];
+            piece.Pavements,
+            piece.HasTram))];
 
     /// <summary>
     /// Checks the pieces that change height to reach a node: the caller's check, and that they don't
@@ -391,7 +393,7 @@ public sealed class RoadNetwork
                 if (!removed.Contains(id))
                 {
                     RoadSegment segment = _segments[id];
-                    CheckNoLooseMeeting(piece, new Piece(segment.Start, segment.End, _geometry[id].Polyline, null, 1, 1, false, segment.Kind, segment.Pavements));
+                    CheckNoLooseMeeting(piece, new Piece(segment.Start, segment.End, _geometry[id].Polyline, null, 1, 1, false, segment.Kind, segment.Pavements, segment.HasTram));
                 }
             }
 
@@ -438,14 +440,20 @@ public sealed class RoadNetwork
 
     private RoadSegment AddSegmentUnchecked(
         NodeId start, NodeId end, SegmentShape shape, double? speedLimit, int lanesForward, int lanesBackward,
-        RoadKind kind, Pavements pavements)
+        RoadKind kind, Pavements pavements,
+        bool hasTram = false)
     {
         var segment = new RoadSegment(
             new SegmentId(_nextSegmentId++), start, end, shape, speedLimit, lanesForward, lanesBackward,
-            kind, kind == RoadKind.Footpath ? Pavements.None : pavements);
+            kind, kind == RoadKind.Footpath ? Pavements.None : pavements)
+        { HasTram = hasTram && kind == RoadKind.Road };
         if (kind == RoadKind.Footpath)
         {
             _footpaths++;
+        }
+        else if (kind == RoadKind.Tramway)
+        {
+            _tramways++;
         }
 
         if (lanesForward > 1 || lanesBackward > 1)
@@ -483,6 +491,10 @@ public sealed class RoadNetwork
         if (segment.Kind == RoadKind.Footpath)
         {
             _footpaths--;
+        }
+        else if (segment.Kind == RoadKind.Tramway)
+        {
+            _tramways--;
         }
 
         _arrows.Remove(new JunctionArm(id, true));
@@ -578,8 +590,10 @@ public sealed class RoadNetwork
     {
         IReadOnlyList<SegmentId> all = SegmentsAt(id);
 
-        // Every kind lets people on foot use it, and only footpaths keep anyone off.
-        if ((modes & TravelModes.Foot) != 0 || _footpaths == 0)
+        // Every kind lets people on foot use it. Footpaths keep every vehicle off, and tramways all but trams; only
+        // roads with track let trams on.
+        if ((modes & TravelModes.Foot) != 0
+            || (_footpaths == 0 && _tramways == 0 && (modes & (TravelModes.Car | TravelModes.Bus)) != 0))
         {
             return modes == TravelModes.None ? [] : all;
         }
@@ -601,11 +615,12 @@ public sealed class RoadNetwork
         return some ?? all;
     }
 
-    /// <summary>The segments at a node that vehicles may use.</summary>
-    internal IReadOnlyList<SegmentId> RoadsAt(NodeId id) => SegmentsAt(id, TravelModes.Car);
+    /// <summary>The segments at a node that vehicles of any kind may use: roads and tramways.</summary>
+    internal IReadOnlyList<SegmentId> RoadsAt(NodeId id) => SegmentsAt(id, TravelModes.Car | TravelModes.Tram);
 
-    /// <summary>Whether a vehicle could be at a node: it isn't one with footpaths and nothing else.</summary>
-    internal bool IsForVehicles(NodeId id) => _segmentsAtNode[id].Count == 0 || RoadsAt(id).Count > 0;
+    /// <summary>Whether a vehicle of a kind could be at a node: it isn't one with only ways closed to it.</summary>
+    internal bool IsForVehicles(NodeId id, TravelModes mode = TravelModes.Car) =>
+        _segmentsAtNode[id].Count == 0 || SegmentsAt(id, mode).Count > 0;
 
     /// <summary>A segment's shape as a polyline from its start node to its end node.</summary>
     /// <exception cref="KeyNotFoundException">There is no such segment.</exception>
@@ -718,12 +733,12 @@ public sealed class RoadNetwork
     /// The road (not footpath) nearest a point in plan, no farther than <paramref name="reach"/> metres, and how far
     /// along it in plan the nearest place is.
     /// </summary>
-    public bool TryFindRoadNear(Point3 near, double reach, [NotNullWhen(true)] out RoadSegment? road, out double along)
+    public bool TryFindRoadNear(Point3 near, double reach, [NotNullWhen(true)] out RoadSegment? road, out double along, TravelModes modes = TravelModes.Car)
     {
         road = null;
         along = 0;
         double nearest = reach * reach;
-        foreach (RoadSegment segment in _segments.Values.Where(s => s.Kind == RoadKind.Road).OrderBy(s => s.Id.Value))
+        foreach (RoadSegment segment in _segments.Values.Where(s => (s.Access & modes) != 0).OrderBy(s => s.Id.Value))
         {
             (double there, double squared) = Polyline.Nearest(PolylineOf(segment.Id), near, reverse: false);
             if (squared <= nearest && (road is null || squared < nearest))
@@ -774,7 +789,7 @@ public sealed class RoadNetwork
         var newNodes = new List<RoadNode>();
         RoadNode node = PlanNode(PointAt(line, distances, best), newNodes);
         List<Piece> pieces = PlanPieces(segment.Start, segment.End, line, distances, [new Cut(best, node.Id)], newNodes,
-            segment.SpeedLimit, segment.LanesForward, segment.LanesBackward, segment.Kind, segment.Pavements);
+            segment.SpeedLimit, segment.LanesForward, segment.LanesBackward, segment.Kind, segment.Pavements, segment.HasTram);
         node = AddNode(node.Position);
         ReplaceWithPieces(id, pieces);
         return node;
@@ -833,6 +848,11 @@ public sealed class RoadNetwork
     {
         RoadSegment segment = GetSegment(id);
         RequireRoad(segment);
+        if (segment.Kind == RoadKind.Tramway)
+        {
+            throw new InvalidOperationException($"{segment.Id} is a tramway, which has one track each way.");
+        }
+
         RequireLanes(forward, backward);
         if (segment.LanesForward == forward && segment.LanesBackward == backward)
         {
@@ -954,6 +974,31 @@ public sealed class RoadNetwork
 
         Version++;
         return _segments[id] = segment with { Pavements = pavements };
+    }
+
+    /// <summary>
+    /// Lays tram track in a road, or takes it up. Lines that no longer have a way are suspended.
+    /// </summary>
+    /// <returns>The segment, as it is now.</returns>
+    /// <exception cref="KeyNotFoundException">There is no such segment.</exception>
+    /// <exception cref="InvalidOperationException">The segment is a footpath or a tramway.</exception>
+    public RoadSegment SetTram(SegmentId id, bool track)
+    {
+        RoadSegment segment = GetSegment(id);
+        if (segment.Kind != RoadKind.Road)
+        {
+            throw new InvalidOperationException(segment.Kind == RoadKind.Tramway
+                ? $"{segment.Id} is a tramway, which is all track; remove it instead."
+                : $"{segment.Id} is a footpath, which can't have tram track.");
+        }
+
+        if (segment.HasTram == track)
+        {
+            return segment;
+        }
+
+        Version++;
+        return _segments[id] = segment with { HasTram = track };
     }
 
     private static void RequireRoad(RoadSegment segment)
@@ -1177,7 +1222,7 @@ public sealed class RoadNetwork
     /// </summary>
     private List<Piece> PlanPieces(
         NodeId start, NodeId end, IReadOnlyList<Point3> polyline, double[] distances, List<Cut> cuts, List<RoadNode> newNodes,
-        double? speedLimit, int lanesForward, int lanesBackward, RoadKind kind, Pavements pavements)
+        double? speedLimit, int lanesForward, int lanesBackward, RoadKind kind, Pavements pavements, bool hasTram = false)
     {
         List<Cut> stops = [new Cut(0, start), .. cuts, new Cut(distances[^1], end)];
         var pieces = new List<Piece>();
@@ -1217,7 +1262,7 @@ public sealed class RoadNetwork
 
             points.Add(PositionOf(to.Node));
             return new Piece(
-                from.Node, to.Node, points, speedLimit, lanesForward, lanesBackward, IsBentAt(from) || IsBentAt(to), kind, pavements);
+                from.Node, to.Node, points, speedLimit, lanesForward, lanesBackward, IsBentAt(from) || IsBentAt(to), kind, pavements, hasTram);
         }
 
         // The polyline's own ends are at its end nodes already. Only a cut can move it.
@@ -1332,7 +1377,7 @@ public sealed class RoadNetwork
     /// </summary>
     private sealed record Piece(
         NodeId Start, NodeId End, IReadOnlyList<Point3> Polyline, double? SpeedLimit, int LanesForward, int LanesBackward, bool Bent,
-        RoadKind Kind, Pavements Pavements);
+        RoadKind Kind, Pavements Pavements, bool HasTram);
 
     /// <summary>A place to split a polyline, and the node to split it at.</summary>
     private readonly record struct Cut(double Distance, NodeId Node);

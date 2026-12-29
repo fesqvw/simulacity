@@ -89,7 +89,7 @@ public sealed partial class AgentTechnique
                 origin = HasNotSetOff(agent) ? agent.Route!.Steps[0].From : NearestExistingEnd(roads, agent);
             }
 
-            origin ??= Router.FindNearestRoadNode(roads, agent.Position);
+            origin ??= Router.FindNearestRoadNode(roads, agent.Position, cost.Mode);
             route = origin is { } node ? PointRouting.FromNode(roads, node, destination, cost) : null;
             from = default;
         }
@@ -146,7 +146,7 @@ public sealed partial class AgentTechnique
     private Route? OnwardTo(RoadNetwork roads, Agent agent, RouteStep now, RoadPoint goal)
     {
         double there = now.Forward ? goal.Offset : now.Length - goal.Offset;
-        double stop = Driving.StoppingDistance(agent.Velocity, Options.Deceleration, 1);
+        double stop = Driving.StoppingDistance(agent.Velocity, BrakingOf(agent), 1);
         return goal.Segment == now.Segment && there >= agent.DistanceOnStep + stop
             ? new Route(now.To, [])
             : PointRouting.FromNode(roads, now.To, goal, CostFor(agent));
@@ -208,7 +208,8 @@ public sealed partial class AgentTechnique
             {
                 RouteStep step = agent.Route!.Steps[agent.StepIndex];
                 Wanted wanted = plans.WantedOn(agent.Route.Steps, agent.StepIndex);
-                int lanes = LanesOn(step), best = int.MaxValue;
+                // A tram's track is in the lane beside the centre line.
+                int lanes = agent.Kind == AgentKind.Tram ? 1 : LanesOn(step), best = int.MaxValue;
                 for (int lane = 0; lane < lanes; lane++)
                 {
                     best = Math.Min(best, wanted.Miss(lane));
@@ -380,7 +381,7 @@ public sealed partial class AgentTechnique
             Agent agent = vehicle.Agent;
             IReadOnlyList<RouteStep> steps = agent.Route!.Steps;
             double start = -agent.DistanceOnStep;
-            double far = _longest + StoppingDistance(travel / deltaSeconds);
+            double far = _longest + StoppingDistance(agent, travel / deltaSeconds);
             for (int i = agent.StepIndex; i < steps.Count && start < far; i++)
             {
                 if (_claimedAt.TryGetValue(KeyOn(agent, i), out List<(double At, double Spacing)>? points))
@@ -389,7 +390,7 @@ public sealed partial class AgentTechnique
                     foreach ((double at, double room) in points)
                     {
                         double stop = start + at - room;
-                        if (stop >= -Epsilon && BrakingDistance(agent.Velocity) <= stop + Epsilon)
+                        if (stop >= -Epsilon && BrakingDistance(agent) <= stop + Epsilon)
                         {
                             nearest = Math.Min(nearest, stop);
                         }
@@ -397,7 +398,7 @@ public sealed partial class AgentTechnique
 
                     if (nearest < double.PositiveInfinity)
                     {
-                        return Math.Min(travel, MaxSpeed(nearest) * deltaSeconds);
+                        return Math.Min(travel, MaxSpeed(agent, nearest) * deltaSeconds);
                     }
                 }
 

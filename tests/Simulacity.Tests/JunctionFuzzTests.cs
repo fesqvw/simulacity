@@ -41,7 +41,14 @@ public class JunctionFuzzTests(ITestOutputHelper output)
     [InlineData(25, 3)]
     public void The_same_holds_with_buses_among_the_cars(int pitch, int lanes) => Run(pitch, lanes, fast: false, buses: true);
 
-    private void Run(int pitch, int lanes, bool fast, bool buses = false)
+    // With track in every road and one vehicle in five a tram, 30 m long and slow to stop.
+    [Theory]
+    [InlineData(70, 1)]
+    [InlineData(150, 1)]
+    [InlineData(70, 3)]
+    public void The_same_holds_with_trams_among_the_cars(int pitch, int lanes) => Run(pitch, lanes, fast: false, trams: true);
+
+    private void Run(int pitch, int lanes, bool fast, bool buses = false, bool trams = false)
     {
         int gaveUp = 0, trips = 0, visits = 0, shared = 0;
         for (int seed = 0; seed < (fast ? 30 : 60); seed++)
@@ -57,12 +64,20 @@ public class JunctionFuzzTests(ITestOutputHelper output)
                 }
             }
 
+            if (trams)
+            {
+                foreach (RoadSegment segment in world.Roads.Segments.OrderBy(s => s.Id.Value).ToList())
+                {
+                    world.SetTram(segment.Id, true);
+                }
+            }
+
             var technique = new AgentTechnique();
             var vehicles = new List<Agent>();
             for (int i = 0; i < 80; i++)
             {
                 double? speed = fast ? null : 2 + (random.NextDouble() * 18);
-                AgentKind kind = buses && i % 5 == 0 ? AgentKind.Bus : AgentKind.Vehicle;
+                AgentKind kind = i % 5 != 0 ? AgentKind.Vehicle : buses ? AgentKind.Bus : trams ? AgentKind.Tram : AgentKind.Vehicle;
                 Agent agent = technique.AddAgent(world, kind, nodes[random.Next(nodes.Length)], speed);
                 technique.Send(world, agent, nodes[random.Next(nodes.Length)]);
                 trips += agent.State == AgentState.Travelling ? 1 : 0;

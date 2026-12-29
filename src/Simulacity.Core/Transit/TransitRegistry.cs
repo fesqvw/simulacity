@@ -132,7 +132,8 @@ public sealed class TransitRegistry
                 Stop from = Find(pattern[i - 1])!, to = Find(pattern[i])!;
                 if (TransitRouting.Leg(_roads, from, to) is not { } leg)
                 {
-                    return new LineCheck($"there is no way by road from {from.Name} to {to.Name}", []);
+                    return new LineCheck(
+                        $"there is no way by {(line.Mode == TransitMode.Tram ? "track" : "road")} from {from.Name} to {to.Name}", []);
                 }
 
                 legs.Add(leg);
