@@ -15,6 +15,10 @@ public static class AgentModels
     public const float BusLength = 12;
     public const float BusWidth = 2.4f;
 
+    /// <summary>The length and width of one of the two sections a tram is drawn in.</summary>
+    public const float TramSectionLength = 15;
+    public const float TramWidth = 2.65f;
+
     private static readonly Vector4 White = new(1, 1, 1, 1);
     private static readonly Vector4 Glass = new(0.16f, 0.21f, 0.27f, 1);
     private static readonly Vector4 Rubber = new(0.07f, 0.07f, 0.08f, 1);
@@ -108,6 +112,51 @@ public static class AgentModels
         float half = BusWidth / 2;
         Box(mesh, new(-BusLength - 0.03f, 0.75f, -half + 0.15f), new(-BusLength + 0.04f, 1.05f, -half + 0.6f), White);
         Box(mesh, new(-BusLength - 0.03f, 0.75f, half - 0.6f), new(-BusLength + 0.04f, 1.05f, half - 0.15f), White);
+        return mesh;
+    }
+
+    /// <summary>The painted panels of one section of a tram: a deep skirt, its window posts and roof.</summary>
+    public static MeshData TramPaint()
+    {
+        var mesh = new MeshData();
+        float half = TramWidth / 2;
+        const float back = -TramSectionLength + 0.35f; // A gap for the joint.
+        Box(mesh, new(back, 0.3f, -half), new(0, 1.15f, half), White);
+        for (float x = back; x <= 0; x += (-back - 0.2f) / 8)
+        {
+            Box(mesh, new(x, 1.15f, -half), new(x + 0.2f, 2.75f, half), White);
+        }
+
+        Box(mesh, new(back, 2.75f, -half), new(0, 3.2f, half), White);
+        return mesh;
+    }
+
+    /// <summary>A section's windows, bogie, the joint behind it, and its roof gear with the collector on top.</summary>
+    public static MeshData TramTrim()
+    {
+        var mesh = new MeshData();
+        float half = TramWidth / 2;
+        const float back = -TramSectionLength + 0.35f;
+        var dark = new Vector4(0.2f, 0.21f, 0.23f, 1);
+        Box(mesh, new(back + 0.1f, 1.15f, -half + 0.05f), new(0.02f, 2.75f, half - 0.05f), Glass);
+        Box(mesh, new(-TramSectionLength, 0.5f, -half + 0.3f), new(back, 2.9f, half - 0.3f), Rubber);
+        Box(mesh, new(-9.5f, 0, -half + 0.25f), new(-5.5f, 0.3f, half - 0.25f), Rubber);
+        Box(mesh, new(-11, 3.2f, -0.8f), new(-4, 3.5f, 0.8f), dark);
+        Box(mesh, new(-7.6f, 3.5f, -0.06f), new(-7.45f, 4.3f, 0.06f), dark);
+        Box(mesh, new(-7.9f, 4.3f, -0.9f), new(-7.2f, 4.4f, 0.9f), dark);
+        Box(mesh, new(-0.02f, 0.6f, -half + 0.2f), new(0.05f, 0.85f, -half + 0.7f), Headlight);
+        Box(mesh, new(-0.02f, 0.6f, half - 0.7f), new(0.05f, 0.85f, half - 0.2f), Headlight);
+        return mesh;
+    }
+
+    /// <summary>A tram's rear lamps.</summary>
+    public static MeshData TramLamps()
+    {
+        var mesh = new MeshData();
+        float half = TramWidth / 2;
+        const float back = -TramSectionLength;
+        Box(mesh, new(back - 0.03f, 0.75f, -half + 0.3f), new(back + 0.04f, 1.05f, -half + 0.75f), White);
+        Box(mesh, new(back - 0.03f, 0.75f, half - 0.75f), new(back + 0.04f, 1.05f, half - 0.3f), White);
         return mesh;
     }
 

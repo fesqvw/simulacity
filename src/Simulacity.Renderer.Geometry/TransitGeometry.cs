@@ -20,6 +20,9 @@ public static class TransitGeometry
     private static readonly Vector4 Glass = new(0.55f, 0.72f, 0.80f, 1);
     private static readonly Vector4 Plate = new(0.95f, 0.95f, 0.95f, 1);
 
+    private static readonly Vector4 Platform = new(0.80f, 0.78f, 0.74f, 1);
+    private static readonly Vector4 Edge = new(0.97f, 0.80f, 0.10f, 1);
+
     /// <summary>A line's colour.</summary>
     /// <param name="colour">The line's <see cref="LineSnapshot.Colour"/>.</param>
     public static Vector4 Colour(int colour) => Colours[Math.Abs(colour) % Colours.Length];
@@ -45,6 +48,12 @@ public static class TransitGeometry
             return new Position(x, y, Draping.HeightAt(terrain, stop.Position with { X = x, Y = y }) + up);
         }
 
+        if (stop.Mode == TransitModeSnapshot.Tram)
+        {
+            AddTramStop();
+            return;
+        }
+
         // The shelter stands back from the road, so that a bus in the lay-by is clear of it.
         Solids.AddBox(mesh, frame, At(-4, 2.2, 0), ahead, 4, 0.12, 2.3, Glass);
         foreach (double along in (double[])[-6, -2])
@@ -60,6 +69,29 @@ public static class TransitGeometry
         {
             Vector4 colour = lineColours.Count == 0 ? Plate : Colour(lineColours[i]);
             Solids.AddBox(mesh, frame, At(0.8, 1.2, 3.1 + (0.6 * i)), ahead, 1.1, 0.3, 0.55, colour);
+        }
+
+        // A platform as long as a tram with a yellow edge, two shelters on it, and a sign like a T over them.
+        void AddTramStop()
+        {
+            Solids.AddBox(mesh, frame, At(-14, 1.1, 0), ahead, 30, 1.8, 0.35, Platform);
+            Solids.AddBox(mesh, frame, At(-14, 0.3, 0.05), ahead, 30, 0.3, 0.33, Edge);
+            foreach (double middle in (double[])[-21, -8])
+            {
+                Solids.AddBox(mesh, frame, At(middle, 1.9, 0.35), ahead, 5, 0.12, 2.2, Glass);
+                Solids.AddBox(mesh, frame, At(middle - 2.3, 1.2, 0.35), ahead, 0.18, 0.18, 2.3, Frame);
+                Solids.AddBox(mesh, frame, At(middle + 2.3, 1.2, 0.35), ahead, 0.18, 0.18, 2.3, Frame);
+                Solids.AddBox(mesh, frame, At(middle, 1.3, 2.65), ahead, 6, 1.8, 0.18, Frame);
+            }
+
+            double top = 4.4 + (0.6 * Math.Max(0, lineColours.Count - 1));
+            Solids.AddBox(mesh, frame, At(1, 1.3, 0.35), ahead, 0.2, 0.2, top, Frame);
+            Solids.AddBox(mesh, frame, At(1, 1.3, top + 0.35), ahead, 2, 0.35, 0.45, Plate);
+            for (int i = 0; i < Math.Max(lineColours.Count, 1); i++)
+            {
+                Vector4 colour = lineColours.Count == 0 ? Plate : Colour(lineColours[i]);
+                Solids.AddBox(mesh, frame, At(1, 1.3, 3.2 + (0.6 * i)), ahead, 0.7, 0.32, 0.55, colour);
+            }
         }
     }
 

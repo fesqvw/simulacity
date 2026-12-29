@@ -77,6 +77,12 @@ public static class RoadMeshBuilder
 
         public MeshData Trace { get; } = new();
 
+        private readonly HashSet<int> _tramways =
+            [.. layout.Segments.Where(s => s.Kind == RoadKindSnapshot.Tramway).Select(s => s.Id)];
+
+        private readonly HashSet<int> _track =
+            [.. layout.Segments.Where(s => s.HasTram || s.Kind == RoadKindSnapshot.Tramway).Select(s => s.Id)];
+
         // How many roads meet at each end of each segment.
         private readonly Dictionary<(int, bool), int> _degree = layout.Junctions
             .SelectMany(j => j.Arms.Select(a => (Key: (a.Segment, a.AtStart), j.Arms.Count)))
@@ -128,11 +134,20 @@ public static class RoadMeshBuilder
             double leftWidth = RoadDimensions.HalfWidthFor(segment.LanesBackward);
             double rightWidth = RoadDimensions.HalfWidthFor(segment.LanesForward);
             double leftOuter = leftWidth + RoadDimensions.KerbWidth, rightOuter = rightWidth + RoadDimensions.KerbWidth;
-            Strip(centre, -rightWidth, leftWidth, RoadDimensions.SurfaceLift, RoadColours.Asphalt);
+            bool tramway = segment.Kind == RoadKindSnapshot.Tramway;
+            Strip(centre, -rightWidth, leftWidth, RoadDimensions.SurfaceLift, tramway ? RoadColours.Ballast : RoadColours.Asphalt);
             Strip(centre, leftWidth, leftOuter, RoadDimensions.KerbLift, RoadColours.Kerb);
             Strip(centre, -rightOuter, -rightWidth, RoadDimensions.KerbLift, RoadColours.Kerb);
-            Markings(segment, path, centre, from, to);
-            Arrows(segment, path, from, to);
+            if (!tramway)
+            {
+                Markings(segment, path, centre, from, to);
+                Arrows(segment, path, from, to);
+            }
+
+            if (tramway || segment.HasTram)
+            {
+                Track(path, centre, tramway, from, to);
+            }
 
             // A cutting is only as wide as the road, so there are no pavements in it.
             bool pavementLeft = level != RoadLevelKind.Tunnel && segment.Pavements.HasFlag(PavementsSnapshot.Left);
@@ -165,6 +180,71 @@ public static class RoadMeshBuilder
             {
                 Embankment(right);
                 Embankment(leftReversed);
+            }
+        }
+
+        // A track each way, in the lane beside the middle line: on sleepers on a tramway, and set in a paved
+        // strip in a street.
+        private void Track(PolylinePath path, IReadOnlyList<Position> centre, bool tramway, double from, double to)
+        {
+            double middle = RoadDimensions.LaneCentre(0);
+            foreach (double track in (double[])[-middle, middle])
+            {
+                if (tramway)
+                {
+                    for (double at = from + 0.4; at + 0.3 < to; at += 1.4)
+                    {
+                        Strip([path.At(at).Position, path.At(at + 0.3).Position], track - 1.2, track + 1.2, RoadDimensions.MarkingLift - 0.015, RoadColours.Sleeper);
+                    }
+                }
+                else
+                {
+                    Strip(centre, track - 1.1, track + 1.1, RoadDimensions.SurfaceLift + 0.015, RoadColours.TrackSlab);
+                }
+
+                Rails(centre, track);
+            }
+        }
+
+        // The two rails of a track whose middle is some metres left of a way.
+        private void Rails(IReadOnlyList<Position> way, double offset)
+        {
+            const double half = RoadDimensions.TramRailWidth / 2;
+            foreach (double rail in (double[])[offset - RoadDimensions.HalfGauge, offset + RoadDimensions.HalfGauge])
+            {
+                Strip(way, rail - half, rail + half, RoadDimensions.MarkingLift + 0.01, RoadColours.TramRail);
+            }
+        }
+
+        // The track across a junction, from each road that has it to each other one.
+        private void TrackAcross(RoadJunction junction)
+        {
+            RoadArm[] arms = [.. junction.Arms.Where(arm => _track.Contains(arm.Segment))];
+            double middle = RoadDimensions.LaneCentre(0);
+            foreach (RoadArm from in arms)
+            {
+                foreach (RoadArm to in arms)
+                {
+                    if (from == to)
+                    {
+                        continue;
+                    }
+
+                    // In on the left of the one, seen looking away from the node, and out on the right of the other.
+                    Position a = Mouth(from, middle), b = Mouth(to, -middle);
+                    double ax = -Math.Cos(from.Heading), ay = -Math.Sin(from.Heading);
+                    double bx = -Math.Cos(to.Heading), by = -Math.Sin(to.Heading);
+                    double cross = (ax * by) - (ay * bx);
+                    double t = Math.Abs(cross) > 0.05 ? (((b.X - a.X) * by) - ((b.Y - a.Y) * bx)) / cross : double.NaN;
+                    Position bend = Math.Abs(t) < 30
+                        ? new Position(a.X + (ax * t), a.Y + (ay * t), (a.Z + b.Z) / 2)
+                        : PolylinePath.Lerp(a, b, 0.5);
+                    const int pieces = 10;
+                    Rails(
+                        [.. Enumerable.Range(0, pieces + 1).Select(k => PolylinePath.Lerp(
+                            PolylinePath.Lerp(a, bend, (double)k / pieces), PolylinePath.Lerp(bend, b, (double)k / pieces), (double)k / pieces))],
+                        0);
+                }
             }
         }
 
@@ -258,9 +338,11 @@ public static class RoadMeshBuilder
             {
                 Draping.AddTriangle(
                     Surface, frame, surface, junction.Position, boundary[k], boundary[(k + 1) % boundary.Count],
-                    RoadDimensions.SurfaceLift, RoadColours.Asphalt);
+                    RoadDimensions.SurfaceLift,
+                    junction.Arms.All(arm => _tramways.Contains(arm.Segment)) ? RoadColours.Ballast : RoadColours.Asphalt);
             }
 
+            TrackAcross(junction);
             int arms = junction.Arms.Count;
             for (int i = 0; i < junction.Edges.Count; i++)
             {

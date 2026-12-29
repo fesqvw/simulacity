@@ -106,4 +106,19 @@ public class TransitRenderingTests : InterpreterTest
         Assert.Contains("h tram stop", key);
         Assert.Contains("Tram lines: 1", InfoLine.Describe(snapshot, 0, 0, 1));
     }
+
+    [Fact]
+    public void A_trams_rear_section_follows_its_joint_round_a_corner()
+    {
+        var east = new System.Numerics.Vector3(1, 0, 0);
+        var north = new System.Numerics.Vector3(0, 0, -1);
+
+        System.Numerics.Vector3 straight = TramShape.RearEnd(default, east, null, 15);
+        System.Numerics.Vector3 turning = TramShape.RearEnd(north, north, straight, 15);
+
+        Assert.Equal(new System.Numerics.Vector3(-15, 0, 0), straight);
+        Assert.Equal(15, System.Numerics.Vector3.Distance(turning, north), 3);
+        Assert.InRange(turning.X, -15, -14.9f);
+        Assert.Equal(new System.Numerics.Vector3(0, 0, -15), TramShape.RearEnd(default, -north, straight + (east * 100), 15));
+    }
 }
