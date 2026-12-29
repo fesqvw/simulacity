@@ -227,6 +227,16 @@ public sealed partial class AgentTechnique
             }
 
             double remaining = Math.Max(0, steps[agent.WalkStep].Length - agent.DistanceOnWalk);
+            double open = RoomBeforeBarriers(roads, agent, steps[agent.WalkStep]);
+            if (open < Math.Min(distance, remaining))
+            {
+                agent.DistanceOnWalk += open;
+                moved += open;
+                agent.IsAtKerb = true;
+                PlaceOnWalk(agent);
+                break;
+            }
+
             if (distance < remaining)
             {
                 agent.DistanceOnWalk += distance;

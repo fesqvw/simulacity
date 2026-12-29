@@ -32,34 +32,19 @@ public class TrainTests : InterpreterTest
     }
 
     [Theory]
-    [InlineData("rail 100,20 100,180", "take one over or under")]
-    [InlineData("road 100,20 100,180", null)]
-    public async Task A_road_and_a_railway_never_meet_at_the_same_height(string command, string? why)
-    {
-        await RunAllAsync("road 20,100 420,100");
-        if (why is null)
-        {
-            await RunAllAsync("new 200 80 10", "rail 20,100 420,100");
-            why = "take one over or under";
-        }
-
-        int before = World.Roads.Segments.Count;
-        CommandResult result = await _interpreter.ExecuteAsync(command);
-
-        Assert.False(result.Succeeded);
-        Assert.Contains(why, result.Output);
-        Assert.Equal(before, World.Roads.Segments.Count);
-    }
-
-    [Theory]
-    [InlineData("footpath 100,20 100,180")]
-    [InlineData("tramway 100,20 100,180")]
-    [InlineData("road 20,140 20,300")] // From the end of the railway.
-    public async Task Nothing_else_joins_a_railway_on_the_level(string command)
+    [InlineData("tramway 100,20 100,180", "trams")]
+    [InlineData("road 20,140 20,300", "take one over or under")] // From the end of the railway.
+    [InlineData("road 100,110 100,300", "40 m of road")] // Ending just short of it.
+    public async Task Some_things_cannot_meet_a_railway_on_the_level(string command, string why)
     {
         await RunAllAsync("rail 20,140 420,140");
+        int before = World.Roads.Segments.Count;
 
-        Assert.Contains("take one over or under", (await _interpreter.ExecuteAsync(command)).Output);
+        CommandResult result = await _interpreter.ExecuteAsync(command);
+
+        Assert.False(result.Succeeded, result.Output);
+        Assert.Contains(why, result.Output);
+        Assert.Equal(before, World.Roads.Segments.Count);
     }
 
     [Fact]

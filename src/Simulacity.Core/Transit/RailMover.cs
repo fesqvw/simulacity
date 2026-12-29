@@ -85,7 +85,7 @@ internal sealed class Train
 /// another. A train that only other trains' junctions keep waiting has the next turn on them, before any that asked
 /// later, so that a busy line can't keep a crossing to itself.
 /// </summary>
-internal sealed class RailMover(World world)
+internal sealed class RailMover(World world, AgentTechnique technique)
 {
     public const double Acceleration = 1;
     public const double Braking = 1;
@@ -98,6 +98,11 @@ internal sealed class RailMover(World world)
 
     /// <summary>The fewest segments that make a node a junction of the railway.</summary>
     private const int JunctionArms = 3;
+
+    // How far short of a level crossing's road a train stands, and how long before it gets there it asks for it.
+    private const double CrossingStand = 2;
+    private const double CrossingNoticeSeconds = 20;
+    private const double CrossingNotice = 50;
 
     private readonly List<Train> _trains = [];
     private readonly Dictionary<NodeId, Train> _holders = [];
@@ -153,6 +158,8 @@ internal sealed class RailMover(World world)
         {
             Move(train, deltaSeconds);
         }
+
+        technique.OpenCrossings();
     }
 
     private void Move(Train train, double deltaSeconds)
@@ -161,6 +168,7 @@ internal sealed class RailMover(World world)
         HoldWhereItIs(train);
         if (train.Target - train.Front < 1e-6)
         {
+            AskForCrossings(train, 0, deltaSeconds);
             train.Speed = 0;
             train.Standing = 0;
             Report(train, 0, deltaSeconds, blocked: false);
@@ -187,6 +195,9 @@ internal sealed class RailMover(World world)
         double room = RoomBehindNext(train, train.Front + StoppingDistance(train.Speed + Acceleration) + train.Speed + Gap + 50) - Gap;
         bool blocked = room < limit || limit < train.Target - train.Front;
         limit = Math.Max(0, Math.Min(limit, room));
+        double open = AskForCrossings(train, limit, deltaSeconds);
+        blocked |= open < limit;
+        limit = open;
 
         // The fastest it can go this step and still stop in what is left.
         double step = Braking * deltaSeconds;
@@ -203,6 +214,80 @@ internal sealed class RailMover(World world)
         train.Standing = move <= 1e-6 ? train.Standing + deltaSeconds : 0;
         Release(train);
         Report(train, deltaSeconds > 0 ? move / deltaSeconds : 0, deltaSeconds, blocked && move <= 1e-6);
+    }
+
+    // Asks for the level crossings a train is coming to, and returns how far it may go: not on to the tracks of one
+    // that isn't ready, nor of one that it couldn't get off again.
+    private double AskForCrossings(Train train, double limit, double deltaSeconds)
+    {
+        if (!world.Roads.HasLevelCrossings)
+        {
+            return limit;
+        }
+
+        double speed = train.Speed + (Acceleration * deltaSeconds);
+        double reach = train.Front + StoppingDistance(speed) + (speed * CrossingNoticeSeconds) + CrossingNotice;
+        foreach ((LevelCrossing crossing, double at) in CrossingsOn(train))
+        {
+            double near = at - crossing.RailReach, far = at + crossing.RailReach;
+            if (near < train.Front)
+            {
+                technique.AskForCrossing(world.Roads, crossing, train.Agent.Id, isOver: true); // It is on it.
+                continue;
+            }
+
+            double stand = Math.Max(0, near - CrossingStand - train.Front);
+            if (near - CrossingStand > reach || near - CrossingStand > train.Target)
+            {
+                break;
+            }
+
+            // Only with room to get clear: any junction that would hold it on the tracks is taken first.
+            double clear = Math.Min(far + train.Length, train.End);
+            foreach ((NodeId node, double junction) in Junctions(train))
+            {
+                if (junction - Foul < clear && junction + Foul > train.Front && !Holds(train, node) && !TryReserve(train, junction))
+                {
+                    return Math.Min(limit, stand);
+                }
+            }
+
+            if (train.Front + limit < Math.Min(clear, train.Target) - 1e-6)
+            {
+                return Math.Min(limit, stand);
+            }
+
+            // Too close to stop, it has had the crossing already, unless a road has just been built in its way.
+            if (!technique.AskForCrossing(world.Roads, crossing, train.Agent.Id, isOver: false)
+                && StoppingDistance(Math.Max(0, train.Speed - Braking)) <= stand + 1)
+            {
+                return Math.Min(limit, stand);
+            }
+        }
+
+        return limit;
+    }
+
+    // The level crossings on a train's way that its back has yet to clear, nearest first, with how far along each is.
+    private IEnumerable<(LevelCrossing Crossing, double At)> CrossingsOn(Train train)
+    {
+        foreach (TrackStep step in train.Path)
+        {
+            if (step.Start + step.Length <= train.Back)
+            {
+                continue;
+            }
+
+            IEnumerable<LevelCrossing> here = world.Roads.LevelCrossings.Where(crossing => crossing.Rail == step.Segment);
+            foreach (LevelCrossing crossing in step.Forward ? here : here.Reverse())
+            {
+                double at = step.Start + (step.Forward ? crossing.RailAlong : step.Length - crossing.RailAlong);
+                if (at + crossing.RailReach > train.Back)
+                {
+                    yield return (crossing, at);
+                }
+            }
+        }
     }
 
     private void Report(Train train, double speed, double deltaSeconds, bool blocked)
@@ -222,6 +307,8 @@ internal sealed class RailMover(World world)
     }
 
     private static double StoppingDistance(double speed) => speed * speed / (2 * Braking);
+
+    private bool Holds(Train train, NodeId node) => _holders.GetValueOrDefault(node) == train;
 
     private bool IsJunction(NodeId node) => world.Roads.SegmentsAt(node).Count >= JunctionArms;
 

@@ -280,3 +280,22 @@ line metro M Central Docks return every=180
 # Someone who takes the subway.
 agent person 300,300
 send a18 900,400
+
+# --- Level crossings (decision 0065)
+# A road or footpath drawn across a railway at its height gets a level crossing: barriers and red lights shut it well
+# before a train comes, people and vehicles wait, and a vehicle drives on to it only with room to get off again. It
+# needs 40 m of road each side (10 m of footpath), and trams can't cross. 'crossings' lists them. The renderers draw
+# 'X' while one is open and '!' while it is shut; the 3D one draws the barriers. Here a short shuttle crosses a road
+# that leaves the lake road eastwards, and a footpath.
+road 1300,100 1590,100
+road 1455,100 1455,200
+rail 1320,150 1590,150
+footpath 1500,125 1500,175
+station Yard 1360,150
+station Sidings 1550,150
+line train 5 Yard Sidings return every=90
+# A car and a walker who have to wait at the barriers.
+agent vehicle 1300,100
+send a19 1455,200
+agent person 1455,100
+send a20 1455,200

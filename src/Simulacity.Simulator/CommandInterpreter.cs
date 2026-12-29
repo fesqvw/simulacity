@@ -43,7 +43,7 @@ public sealed partial class CommandInterpreter(
     /// <summary>Every command, leaving out the aliases <c>?</c> and <c>exit</c>. Only these are run, and each is in <see cref="HelpText"/>.</summary>
     public static IReadOnlyList<string> CommandNames { get; } =
     [
-        "step", "run", "status", "new", "load", "node", "road", "footpath", "tramway", "rail", "tram", "pavements", "crossing", "limit", "lanes", "turnlanes", "signals", "greenwave", "remove", "roads", "building", "remove-building",
+        "step", "run", "status", "new", "load", "node", "road", "footpath", "tramway", "rail", "tram", "pavements", "crossing", "limit", "lanes", "turnlanes", "signals", "greenwave", "remove", "roads", "crossings", "building", "remove-building",
         "buildings", "stop", "station", "remove-stop", "stops", "line", "remove-line", "lines", "agent", "remove-agent", "agents", "send", "commuters", "land", "height", "hill", "help", "quit",
     ];
 
@@ -105,13 +105,16 @@ public sealed partial class CommandInterpreter(
                                        other vehicle may use
           rail <from> <to> [x,y[,z]]…
                                        add railway, one track each way. It joins railway it
-                                       crosses at the same height, but never meets a road there:
-                                       take one over or under. No bend or turn sharper than 45°
+                                       crosses at the same height. A road or footpath it crosses
+                                       there gets a level crossing with barriers: not trams,
+                                       at 30° or more, with 40 m of road each side (10 m of
+                                       footpath). No bend or turn sharper than 45°
           tram <segment> <on|off>      lay tram track in a road, or take it up. 'road … tram'
                                        adds a road with track in it
           remove <segment>             remove a road segment (its nodes stay)
           roads                        list the road nodes and segments, with their speed limits,
                                        lanes, turn arrows, pavements and footpaths
+          crossings                    list the level crossings and what their barriers are doing
           building <type> <x> <y>      add a residential, commercial or industrial building
                                        on a land cell
           remove-building <building>   remove a building
@@ -289,6 +292,7 @@ public sealed partial class CommandInterpreter(
             "greenwave" => GreenWave(arguments),
             "remove" => RemoveRoad(arguments),
             "roads" => Ok(ListRoads()),
+            "crossings" => Ok(ListLevelCrossings()),
             "building" => AddBuilding(arguments),
             "remove-building" => RemoveBuilding(arguments),
             "buildings" => Ok(ListBuildings()),
@@ -1250,6 +1254,33 @@ public sealed partial class CommandInterpreter(
     }
 
     private static string FormatLimit(double metresPerSecond) => $"{Format(SpeedLimits.ToKilometresPerHour(metresPerSecond))} km/h";
+
+    private string ListLevelCrossings()
+    {
+        RoadNetwork roads = World.Roads;
+        if (roads.LevelCrossings.Count == 0)
+        {
+            return "There are no level crossings. A road or footpath drawn across a railway at its height makes one.";
+        }
+
+        var text = new StringBuilder();
+        text.Append(CultureInfo.InvariantCulture, $"Level crossings ({roads.LevelCrossings.Count}):");
+        foreach (LevelCrossing crossing in roads.LevelCrossings)
+        {
+            string barriers = (Simulation.Technique as AgentTechnique)?.LevelCrossingStateOf(roads, crossing) switch
+            {
+                LevelCrossingState.Warning => "lights flashing",
+                LevelCrossingState.Closed => "barriers down",
+                _ => "open",
+            };
+            string what = roads.GetSegment(crossing.Road).Kind == RoadKind.Footpath ? "Footpath" : "Road";
+            text.AppendLine().Append(
+                CultureInfo.InvariantCulture,
+                $"  {what} {crossing.Road} over railway {crossing.Rail} at {FormatPoint(crossing.Position)}: {barriers}");
+        }
+
+        return text.ToString();
+    }
 
     private string ListRoads()
     {

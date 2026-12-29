@@ -235,7 +235,8 @@ internal static class BuildingRules
                 AccessClearance + (Junction.At(roads, node)?.StopDistance(new JunctionArm(id, atStart), AgentOptions.DefaultJunctionRadius) ?? 0);
         }
 
-        return best;
+        // Nothing stands on a railway (decision 0065).
+        return best is { } found ? roads.ClearOfTracks(found) : null;
     }
 
     /// <summary>The cell's box, pulled in a little so that roads along its edges don't count as inside it.</summary>

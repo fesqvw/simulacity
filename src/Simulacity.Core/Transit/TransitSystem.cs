@@ -34,7 +34,7 @@ public sealed partial class TransitSystem
     {
         _world = world;
         _technique = technique;
-        _rail = new RailMover(world);
+        _rail = new RailMover(world, technique);
     }
 
     /// <summary>The trains, which the technique doesn't know of (decision 0051).</summary>

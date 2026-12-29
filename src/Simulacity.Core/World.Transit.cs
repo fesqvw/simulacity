@@ -12,6 +12,9 @@ public sealed partial class World
     /// <summary>Room left between a stop and where a junction begins, or its road's end: a bus and a little more.</summary>
     public const double StopClearance = AgentOptions.DefaultBusLength + 2;
 
+    /// <summary>How clear of a level crossing's tracks a bus stop is, in metres.</summary>
+    public const double StopClearOfTracks = 16;
+
     /// <summary>
     /// Room left behind a tram stop, against the way it serves, to where a junction begins or its road ends: a tram
     /// standing there is then clear of it.
@@ -97,6 +100,12 @@ public sealed partial class World
             throw new ArgumentException($"A stop needs a road, not a {instead}.");
         }
 
+        if (Roads.TrackZonesOn(at.Segment).Any(zone => at.Offset > zone.From - StopClearOfTracks && at.Offset < zone.To + StopClearOfTracks))
+        {
+            throw new ArgumentException(FormattableString.Invariant(
+                $"A stop has to be {StopClearOfTracks:0} m or more clear of the tracks of a level crossing."));
+        }
+
         double length = Roads.LengthOf(at.Segment);
         double Junctions(bool atStart) => Junction.At(Roads, atStart ? segment.Start : segment.End)
             ?.StopDistance(new JunctionArm(at.Segment, atStart), AgentOptions.DefaultJunctionRadius) ?? 0;
@@ -155,6 +164,12 @@ public sealed partial class World
             return low > high
                 ? FormattableString.Invariant($"Railway {at.Segment} is too short for a station: it is {length:0.#} m and needs {2 * low:0.#}.")
                 : FormattableString.Invariant($"A station on railway {at.Segment} has to be {low:0.#} to {high:0.#} m along it, clear of its ends; this is {at.Offset:0.#} m.");
+        }
+
+        if (Roads.LevelCrossings.Any(crossing => crossing.Rail == at.Segment
+            && Math.Abs(crossing.RailAlong - at.Offset) < half + crossing.RailReach + RailMover.Foul))
+        {
+            return "A station can't be on a level crossing: move it clear of the road.";
         }
 
         IReadOnlyList<Point3> line = Roads.PolylineOf(at.Segment);

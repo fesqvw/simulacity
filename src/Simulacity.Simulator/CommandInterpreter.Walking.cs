@@ -59,6 +59,12 @@ public sealed partial class CommandInterpreter
                     return Fail($"That is within {Format(LeastFromEnd)} m of node {end}: name the node, or a point further from it.");
                 }
 
+                if (roads.LevelCrossings.Any(level => level.Road == found.Id
+                    && Math.Abs(level.RoadAlong - along) < LevelCrossing.RoadClearance))
+                {
+                    return Fail($"That is within {Format(LevelCrossing.RoadClearance)} m of a level crossing: give a point further from it.");
+                }
+
                 RoadNode added = roads.SplitAt(found.Id, point);
                 roads.SetCrossing(added.Id, new Crossing(kind.Value));
                 return Ok(

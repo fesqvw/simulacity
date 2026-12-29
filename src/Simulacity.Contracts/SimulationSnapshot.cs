@@ -201,7 +201,43 @@ public sealed record LandSnapshot(
     IReadOnlyList<double> CornerElevations);
 
 /// <summary>The road graph, with nodes and segments sorted by ID.</summary>
-public sealed record RoadsSnapshot(IReadOnlyList<RoadNodeSnapshot> Nodes, IReadOnlyList<RoadSegmentSnapshot> Segments);
+public sealed record RoadsSnapshot(IReadOnlyList<RoadNodeSnapshot> Nodes, IReadOnlyList<RoadSegmentSnapshot> Segments)
+{
+    private readonly IReadOnlyList<LevelCrossingSnapshot> _levelCrossings = [];
+
+    /// <summary>Where roads and footpaths cross a railway on the level (decision 0065).</summary>
+    public IReadOnlyList<LevelCrossingSnapshot> LevelCrossings
+    {
+        get => _levelCrossings;
+        init => _levelCrossings = value ?? [];
+    }
+}
+
+/// <summary>What the barriers of a level crossing are doing.</summary>
+public enum LevelCrossingStateSnapshot
+{
+    /// <summary>Barriers up and lights out.</summary>
+    Open,
+
+    /// <summary>Lights flashing and barriers coming down.</summary>
+    Warning,
+
+    /// <summary>Barriers down.</summary>
+    Closed,
+}
+
+/// <summary>A level crossing (decision 0065).</summary>
+/// <param name="Road">The road or footpath.</param>
+/// <param name="Rail">The railway.</param>
+/// <param name="Position">Where their middle lines meet.</param>
+/// <param name="RoadHeading">The direction of the road there, in radians anticlockwise from east.</param>
+/// <param name="RailHeading">The direction of the railway.</param>
+/// <param name="RoadReach">How far along the road from the middle the barriers are, either way.</param>
+/// <param name="RoadHalfWidth">Half the width of the road with its pavements.</param>
+/// <param name="State">What the barriers are doing.</param>
+public sealed record LevelCrossingSnapshot(
+    int Road, int Rail, Position Position, double RoadHeading, double RailHeading, double RoadReach,
+    double RoadHalfWidth, LevelCrossingStateSnapshot State);
 
 /// <summary>A road node: an intersection or a dead end.</summary>
 public sealed record RoadNodeSnapshot(int Id, Position Position)
