@@ -78,6 +78,7 @@ public static partial class OsmImporter
         builder.MergeShort();
         builder.DropDuplicates();
         builder.DropSmallParts();
+        builder.OpenOneWayTraps();
         MapData map = builder.ToMap(LandData.Flat(Math.Max(1, (int)across), Math.Max(1, (int)down), options.CellSize)) with
         {
             Info = new MapInfo(Attribution, $"{options.Source}, area {box}"),

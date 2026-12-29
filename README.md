@@ -122,7 +122,7 @@ import utrecht-2km.osm bbox=52.0817,5.1068,52.0997,5.1360
 save utrecht.smap
 ```
 
-The box is south, west, north, east in degrees (leave it out to take the bounds the file states), and `cell=<m>` changes the 10 m cells. It takes roads, footpaths, pavements and marked crossings, on flat ground with bridges and tunnels, and prints what it left out or changed. **Not yet:** one-way streets (they become two-way), roundabout priority, traffic signals, buildings, water, heights and public transport. [Getting a file](docs/research/osm/walking-and-transit.md#getting-the-test-area) shows how to download an area. Both renderers show "© OpenStreetMap contributors" for an imported map.
+The box is south, west, north, east in degrees (leave it out to take the bounds the file states), and `cell=<m>` changes the 10 m cells. It takes roads, footpaths, pavements and marked crossings, on flat ground with bridges and tunnels, and prints what it left out or changed. **One-way streets** are kept, roundabouts and motorways included; a piece with no way back, such as one cut at the edge of the area, becomes two-way and the report says how many. **Not yet:** buses against the traffic, turn restrictions, roundabout priority, traffic signals, buildings, water, heights and public transport. [Getting a file](docs/research/osm/walking-and-transit.md#getting-the-test-area) shows how to download an area. Both renderers show "© OpenStreetMap contributors" for an imported map.
 
 `save <file>` writes the current map (not the agents or the clock) to a compact file that `load` and `--map` read back ([decision 0054](docs/decisions/0054-saved-map-files.md)). To start the simulator with an import, use `--import <file> [--bbox s,w,n,e]`.
 
@@ -130,7 +130,7 @@ The terrain can be shaped with `height` (one corner, or a rectangle of corners) 
 
 `maps/city.txt` is a larger example: a small city with twelve sets of traffic lights, a three-lane High Street with a green wave, turn lanes, two bus lines, and commuters crossing a river. Load it with `dotnet run --project src/Simulacity.Simulator -- --map maps/city.txt`.
 
-Roads can have any number of lanes each way (`road ... lanes=3`). Cars choose the lane for their next turn in advance and change lanes on the way. `turnlanes` sets which way each lane may turn, `signals <node> <green> left=<s> offset=<s>` adds a protected left turn and shifts the cycle, and `greenwave` times a row of lights together.
+Roads can be one-way (`road ... oneway`, `oneway s3`, or 0 lanes one way; [decision 0067](docs/decisions/0067-one-way-roads.md)): vehicles go only that way, people walk both ways, and both renderers draw arrows. Roads can have any number of lanes each way (`road ... lanes=3`). Cars choose the lane for their next turn in advance and change lanes on the way. `turnlanes` sets which way each lane may turn, `signals <node> <green> left=<s> offset=<s>` adds a protected left turn and shifts the cycle, and `greenwave` times a row of lights together.
 
 ## The 3D renderer
 
