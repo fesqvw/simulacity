@@ -53,7 +53,9 @@ public sealed class Simulation
     public double ElapsedSeconds => Tick * TickSeconds;
 
     /// <summary>The agents, in ID order. Empty if the technique isn't agent-based.</summary>
-    public IReadOnlyList<Agent> Agents => Technique is AgentTechnique agents ? agents.Agents : [];
+    public IReadOnlyList<Agent> Agents => Technique is not AgentTechnique agents ? []
+        : Transit?.Trains.Any() == true ? [.. agents.Agents.Concat(Transit.Trains).OrderBy(agent => agent.Id.Value)]
+        : agents.Agents;
 
     /// <summary>Advances the simulation by one tick of <see cref="TickSeconds"/> seconds.</summary>
     public void Step()

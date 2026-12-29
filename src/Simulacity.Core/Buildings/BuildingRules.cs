@@ -185,8 +185,15 @@ internal static class BuildingRules
     public static RoadPoint? NearestAccessPoint(
         LandGrid land, RoadNetwork roads, Building building, double maxDistance, TravelModes modes = TravelModes.Car)
     {
+        return NearestPoint(
+            land, roads, (building.X + 0.5) * land.CellSize, (building.Y + 0.5) * land.CellSize, maxDistance, modes);
+    }
+
+    /// <summary>As <see cref="NearestAccessPoint"/>, from any place in plan.</summary>
+    internal static RoadPoint? NearestPoint(
+        LandGrid land, RoadNetwork roads, double x, double y, double maxDistance, TravelModes modes)
+    {
         bool onFoot = modes == TravelModes.Foot;
-        double x = (building.X + 0.5) * land.CellSize, y = (building.Y + 0.5) * land.CellSize;
         RoadPoint? best = null;
         double nearest = maxDistance;
         foreach (SegmentId id in roads.SegmentsIn(x - maxDistance, y - maxDistance, x + maxDistance, y + maxDistance)

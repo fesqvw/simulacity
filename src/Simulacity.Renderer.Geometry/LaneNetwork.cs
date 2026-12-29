@@ -45,7 +45,7 @@ public sealed class LaneNetwork
             }
 
             _roads[segment.Id] = new Road(segment, centre, distances, OffGround(segment));
-            if (segment.Kind != RoadKindSnapshot.Footpath) // Nothing drives there.
+            if (segment.Kind is not (RoadKindSnapshot.Footpath or RoadKindSnapshot.Rail)) // Nothing drives there.
             {
                 Add(segment.Start, new Leg(segment.Id, true));
                 Add(segment.End, new Leg(segment.Id, false));

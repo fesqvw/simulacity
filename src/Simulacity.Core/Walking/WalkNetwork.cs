@@ -123,6 +123,11 @@ public sealed class WalkNetwork
 
         foreach (RoadSegment segment in roads.Segments.OrderBy(segment => segment.Id.Value))
         {
+            if (segment.Kind == RoadKind.Rail)
+            {
+                continue; // Nobody walks along the line.
+            }
+
             IReadOnlyList<Point3> points = roads.PolylineOf(segment.Id);
             if (segment.Kind == RoadKind.Footpath)
             {
@@ -161,6 +166,11 @@ public sealed class WalkNetwork
         foreach (SegmentId id in roads.SegmentsAt(node.Id).Distinct().OrderBy(id => id.Value))
         {
             RoadSegment segment = roads.GetSegment(id);
+            if (segment.Kind == RoadKind.Rail)
+            {
+                continue;
+            }
+
             bool atStart = segment.Start == node.Id;
             IReadOnlyList<Point3> points = roads.PolylineOf(id);
             IReadOnlyList<Point3> outward = atStart ? points : [.. points.Reverse()];

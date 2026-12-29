@@ -18,7 +18,15 @@ public sealed class TransitRegistry
     private int _nextStop = 1;
     private int _nextLine = 1;
 
-    internal TransitRegistry(RoadNetwork roads) => _roads = roads;
+    private readonly World _world;
+
+    internal TransitRegistry(World world)
+    {
+        _world = world;
+        _roads = world.Roads;
+    }
+
+    private bool FitsPlatform(Stop stop) => _world.PlatformProblem(stop.At, stop.Mode) is null;
 
     /// <summary>The stops, in ID order.</summary>
     public IReadOnlyCollection<Stop> Stops
@@ -118,6 +126,13 @@ public sealed class TransitRegistry
         var patterns = new List<IReadOnlyList<LineLeg>>();
         foreach (IReadOnlyList<StopId> pattern in line.Patterns)
         {
+            // A road added across a station's line splits it, maybe leaving no room for the platform.
+            if (World.IsStation(line.Mode)
+                && pattern.Any(id => Find(id) is { } stop && !FitsPlatform(stop)))
+            {
+                return new LineCheck("a station no longer fits its track", []);
+            }
+
             var legs = new List<LineLeg>();
             for (int i = 0; i < pattern.Count; i++)
             {
@@ -133,7 +148,7 @@ public sealed class TransitRegistry
                 if (TransitRouting.Leg(_roads, from, to) is not { } leg)
                 {
                     return new LineCheck(
-                        $"there is no way by {(line.Mode == TransitMode.Tram ? "track" : "road")} from {from.Name} to {to.Name}", []);
+                        $"there is no way by {World.WayBy(line.Mode)} from {from.Name} to {to.Name}", []);
                 }
 
                 legs.Add(leg);

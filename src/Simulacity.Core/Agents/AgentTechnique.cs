@@ -100,6 +100,11 @@ public sealed partial class AgentTechnique : ISimulationTechnique
             throw new ArgumentException($"There is no node {at}.", nameof(at));
         }
 
+        if (kind == AgentKind.Train)
+        {
+            throw new ArgumentException("Trains are run by lines.", nameof(kind));
+        }
+
         var agent = new Agent(new AgentId(_nextId), kind, speed, world.Roads.GetNode(at)) { Length = LengthOf(kind) };
         _nextId++;
         _agents.Add(agent);
@@ -110,6 +115,12 @@ public sealed partial class AgentTechnique : ISimulationTechnique
 
         return agent;
     }
+
+    /// <summary>
+    /// A new train. It isn't one of this technique's agents, as the running of the lines moves it, but has an ID
+    /// among theirs.
+    /// </summary>
+    internal Agent NewTrain(AgentKind kind) => new(new AgentId(_nextId++), kind);
 
     /// <summary>How long an agent of a kind is, in metres.</summary>
     public double LengthOf(AgentKind kind) => kind switch

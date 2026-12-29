@@ -1,4 +1,5 @@
 using Simulacity.Core.Agents;
+using Simulacity.Core.Buildings;
 using Simulacity.Core.Geometry;
 using Simulacity.Core.Roads;
 using Simulacity.Core.Transit;
@@ -17,13 +18,22 @@ public sealed partial class World
     /// </summary>
     public const double TramStopClearance = AgentOptions.DefaultTramLength + 2;
 
+    /// <summary>The farthest a station is from the pavement or footpath it is reached from, in metres.</summary>
+    public const double StationReach = 100;
+
+    // How far off the middle of the line, on the side a track is on, the middle of a platform is.
+    private const double PlatformAside = 4.5;
+
+    // How far the height of a station's track may vary and still count as level.
+    private const double LevelTolerance = 0.5;
+
     // And ahead of it, where only its front comes.
     private const double TramStopAhead = 2;
 
     private TransitRegistry? _transit;
 
     /// <summary>The stops and lines.</summary>
-    public TransitRegistry Transit => _transit ??= new TransitRegistry(Roads);
+    public TransitRegistry Transit => _transit ??= new TransitRegistry(this);
 
     /// <summary>Goes up whenever a stop or a line is added, moved or removed.</summary>
     public long TransitVersion => Transit.Version;
@@ -49,6 +59,26 @@ public sealed partial class World
         }
 
         RoadSegment segment = Roads.GetSegment(at.Segment);
+        if (IsStation(mode))
+        {
+            if (PlatformProblem(at, mode) is { } problem)
+            {
+                throw new ArgumentException(problem);
+            }
+
+            foreach (bool way in both ? [forward, !forward] : (bool[])[forward])
+            {
+                if (EntranceOf(at, way) is null)
+                {
+                    throw new ArgumentException(FormattableString.Invariant(
+                        $"There is no pavement or footpath within {StationReach:0} m to get to the station from."));
+                }
+            }
+
+            Stop Platform(bool way) => Transit.Add(name, at with { OnLeft = !way }, way, mode);
+            return both ? [Platform(forward), Platform(!forward)] : [Platform(forward)];
+        }
+
         if (mode == TransitMode.Tram)
         {
             if (!segment.CarriesTrams)
@@ -58,7 +88,13 @@ public sealed partial class World
         }
         else if (segment.Kind != RoadKind.Road)
         {
-            throw new ArgumentException($"A stop needs a road, not a {(segment.Kind == RoadKind.Tramway ? "tramway" : "footpath")}.");
+            string instead = segment.Kind switch
+            {
+                RoadKind.Tramway => "tramway",
+                RoadKind.Rail => "railway",
+                _ => "footpath",
+            };
+            throw new ArgumentException($"A stop needs a road, not a {instead}.");
         }
 
         double length = Roads.LengthOf(at.Segment);
@@ -85,6 +121,77 @@ public sealed partial class World
         // The side of the road that is on a vehicle's right, so that it needn't cross to pull out.
         Stop Add(bool way) => Transit.Add(name, at with { OnLeft = !way }, way, mode);
         return both ? [Add(forward), Add(!forward)] : [Add(forward)];
+    }
+
+    /// <summary>Whether a mode's stops are stations, on the railway and reached on foot from the street.</summary>
+    public static bool IsStation(TransitMode mode) => mode is TransitMode.Train or TransitMode.Metro;
+
+    /// <summary>How long a station's platforms are for a mode, which is as long as its trains, in metres.</summary>
+    public static double PlatformLength(TransitMode mode) =>
+        mode == TransitMode.Metro ? AgentOptions.DefaultMetroLength : AgentOptions.DefaultTrainLength;
+
+    /// <summary>Whether a place on a segment is underground, where a station is a metro station unless said otherwise.</summary>
+    public bool IsUnderground(RoadPoint at)
+    {
+        Point3 point = Polyline.SampleAt(Roads.PolylineOf(at.Segment), at.Offset).Position;
+        return Land.TryGetGroundElevation(point, out double ground) && point.Z < ground - 1;
+    }
+
+    /// <summary>
+    /// Why a station's platform can't be at a place on the railway, or <see langword="null"/> if it can: it is
+    /// all on one segment, level, and clear of the segment's ends.
+    /// </summary>
+    internal string? PlatformProblem(RoadPoint at, TransitMode mode)
+    {
+        if (!Roads.ContainsSegment(at.Segment) || Roads.GetSegment(at.Segment).Kind != RoadKind.Rail)
+        {
+            return "A station needs a railway.";
+        }
+
+        double length = Roads.LengthOf(at.Segment), half = PlatformLength(mode) / 2;
+        double low = half + RailMover.Foul, high = length - low;
+        if (at.Offset < low || at.Offset > high)
+        {
+            return low > high
+                ? FormattableString.Invariant($"Railway {at.Segment} is too short for a station: it is {length:0.#} m and needs {2 * low:0.#}.")
+                : FormattableString.Invariant($"A station on railway {at.Segment} has to be {low:0.#} to {high:0.#} m along it, clear of its ends; this is {at.Offset:0.#} m.");
+        }
+
+        IReadOnlyList<Point3> line = Roads.PolylineOf(at.Segment);
+        double[] heights = [.. Enumerable.Range(0, 9).Select(k => Polyline.SampleAt(line, at.Offset + (half * (k - 4) / 4)).Position.Z)];
+        return heights.Max() - heights.Min() > LevelTolerance ? "A station has to be on level track." : null;
+    }
+
+    /// <summary>The middle of the platform a stop's trains call at, beside their track.</summary>
+    public Point3 PlatformOf(Stop stop)
+    {
+        ArgumentNullException.ThrowIfNull(stop);
+        return PlatformAt(stop.At, stop.Forward);
+    }
+
+    private Point3 PlatformAt(RoadPoint at, bool forward)
+    {
+        PolylineSample there = Polyline.SampleAt(Roads.PolylineOf(at.Segment), at.Offset);
+        double heading = there.Heading + (forward ? 0 : Math.PI);
+        return new Point3(
+            there.Position.X + (Math.Sin(heading) * PlatformAside), there.Position.Y - (Math.Cos(heading) * PlatformAside),
+            there.Position.Z);
+    }
+
+    /// <summary>
+    /// The place on the nearest pavement or footpath that a station is reached from, or <see langword="null"/> if
+    /// there is none within <see cref="StationReach"/>. It is worked out when asked.
+    /// </summary>
+    public RoadPoint? EntranceOf(Stop stop)
+    {
+        ArgumentNullException.ThrowIfNull(stop);
+        return EntranceOf(stop.At, stop.Forward);
+    }
+
+    private RoadPoint? EntranceOf(RoadPoint at, bool forward)
+    {
+        Point3 platform = PlatformAt(at, forward);
+        return BuildingRules.NearestPoint(Land, Roads, platform.X, platform.Y, StationReach, TravelModes.Foot);
     }
 
     /// <summary>Removes the stops with a name. Lines that used them are suspended.</summary>
@@ -116,9 +223,9 @@ public sealed partial class World
             throw new ArgumentException($"There is already a line called {name}.");
         }
 
-        if (mode is not (TransitMode.Bus or TransitMode.Tram))
+        if (!Enum.IsDefined(mode))
         {
-            throw new ArgumentException("Only bus and tram lines can run so far.");
+            throw new ArgumentException("There is no such kind of line.");
         }
 
         if (!double.IsFinite(intervalSeconds) || intervalSeconds < 10)
@@ -253,9 +360,14 @@ public sealed partial class World
         return best?.Stops ?? throw new ArgumentException($"There is no way by {WayBy(places[0][0].Mode)} round those stops.");
     }
 
-    private static string ModeName(TransitMode mode) => mode == TransitMode.Tram ? "tram" : "bus";
+    private static string ModeName(TransitMode mode) => mode.ToString().ToLowerInvariant();
 
-    private static string WayBy(TransitMode mode) => mode == TransitMode.Tram ? "track" : "road";
+    internal static string WayBy(TransitMode mode) => mode switch
+    {
+        TransitMode.Bus => "road",
+        TransitMode.Tram => "track",
+        _ => "railway",
+    };
 
     // Names are single words in commands, which also use return, loop and option=value.
     private static void CheckName(string name)

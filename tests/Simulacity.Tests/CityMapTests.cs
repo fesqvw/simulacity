@@ -5,6 +5,7 @@ using Simulacity.Core.Geometry;
 using Simulacity.Core.Land;
 using Simulacity.Core.Roads;
 using Simulacity.Core.Routing;
+using Simulacity.Core.Transit;
 using Simulacity.Simulator;
 
 namespace Simulacity.Tests;
@@ -177,7 +178,12 @@ public class CityMapTests
         CommuterStatistics commuters = simulation.Commuters!.Statistics;
         Assert.True(commuters is { Walk: > 10, Drive: > 80, Ride: > 10 }, commuters.ToString());
         Assert.True(riders.Count >= commuters.Ride, $"{riders.Count} rides");
-        Assert.All(World.Transit.Lines, line => Assert.True(simulation.Transit!.CarriedOn(line.Id) > 100));
+        // The train runs along the foot of the map, so it is the way for few. The metro, through the middle, takes
+        // some of the riders from the buses.
+        Assert.All(World.Transit.Lines, line => Assert.True(
+            simulation.Transit!.CarriedOn(line.Id)
+                >= (line.Mode switch { TransitMode.Train => 20, TransitMode.Metro => 50, _ => 100 }),
+            $"{line.Name} carried {simulation.Transit!.CarriedOn(line.Id)}"));
         Assert.True(longest < 900, $"Someone waited {longest} s.");
         Assert.Empty(simulation.Transit!.Passengers);
         Assert.Equal(commuters.Commuters, commuters.AtHome);

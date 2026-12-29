@@ -64,7 +64,7 @@ public sealed partial class World(LandGrid land)
         NodeId start, NodeId end, SegmentShape? shape = null, int lanesForward = 1, int lanesBackward = 1,
         RoadKind kind = RoadKind.Road, Pavements pavements = Pavements.Both)
     {
-        if (kind is RoadKind.Footpath or RoadKind.Tramway)
+        if (kind is RoadKind.Footpath or RoadKind.Tramway or RoadKind.Rail)
         {
             (lanesForward, lanesBackward) = (1, 1);
         }
@@ -73,8 +73,13 @@ public sealed partial class World(LandGrid land)
         ArgumentOutOfRangeException.ThrowIfLessThan(lanesBackward, 1);
         if (Roads.ContainsNode(start) && Roads.ContainsNode(end) && start != end)
         {
-            CheckRoad((shape ?? PolylineShape.Straight)
-                .ToPolyline(Roads.GetNode(start).Position, Roads.GetNode(end).Position), "The road", lanesForward, lanesBackward);
+            IReadOnlyList<Point3> polyline = (shape ?? PolylineShape.Straight)
+                .ToPolyline(Roads.GetNode(start).Position, Roads.GetNode(end).Position);
+            CheckRoad(polyline, "The road", lanesForward, lanesBackward);
+            if (kind == RoadKind.Rail)
+            {
+                CheckCurves(polyline);
+            }
         }
 
         // Joining roads can change their heights next to a junction, so those pieces are checked too.
@@ -122,6 +127,21 @@ public sealed partial class World(LandGrid land)
     /// <summary>Lays tram track in a road, or takes it up.</summary>
     /// <inheritdoc cref="RoadNetwork.SetTram"/>
     public RoadSegment SetTram(SegmentId id, bool track) => Roads.SetTram(id, track);
+
+    // A train can't take a sharp bend (decision 0051).
+    private static void CheckCurves(IReadOnlyList<Point3> polyline)
+    {
+        for (int i = 2; i < polyline.Count; i++)
+        {
+            double before = Math.Atan2(polyline[i - 1].Y - polyline[i - 2].Y, polyline[i - 1].X - polyline[i - 2].X);
+            double after = Math.Atan2(polyline[i].Y - polyline[i - 1].Y, polyline[i].X - polyline[i - 1].X);
+            if (Math.Abs(Math.IEEERemainder(after - before, 2 * Math.PI)) > Simulacity.Core.Transit.RailRouting.SharpestTurn)
+            {
+                throw new ArgumentException(
+                    $"A railway can't bend by more than 45 degrees at once, as this one would near {Describe(polyline[i - 1])}.");
+            }
+        }
+    }
 
     private void CheckRoad(IReadOnlyList<Point3> polyline, string subject, int lanesForward, int lanesBackward)
     {

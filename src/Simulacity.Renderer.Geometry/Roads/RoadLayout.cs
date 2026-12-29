@@ -109,7 +109,7 @@ public sealed class RoadLayout
             }
 
             Paths[segment.Id] = path;
-            if (segment.Kind == RoadKindSnapshot.Footpath)
+            if (segment.Kind is RoadKindSnapshot.Footpath or RoadKindSnapshot.Rail)
             {
                 continue; // It is no part of a junction.
             }

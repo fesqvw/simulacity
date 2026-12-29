@@ -37,7 +37,7 @@ public static partial class SnapshotBuilder
         World world = simulation.World;
         TransitSystem? running = simulation.Transit;
         return new(
-            [.. world.Transit.Stops.Select(stop => ToStop(world.Roads, stop) with { Waiting = running?.WaitingAt(stop.Id) ?? 0 })],
+            [.. world.Transit.Stops.Select(stop => (World.IsStation(stop.Mode) ? ToStation(world, stop) : ToStop(world.Roads, stop)) with { Waiting = running?.WaitingAt(stop.Id) ?? 0 })],
             [
                 .. world.Transit.Lines.Select(line => ToLine(world.Transit, line) with
                 {
@@ -91,8 +91,27 @@ public static partial class SnapshotBuilder
         };
     }
 
-    private static TransitModeSnapshot ToMode(TransitMode mode) =>
-        mode == TransitMode.Tram ? TransitModeSnapshot.Tram : TransitModeSnapshot.Bus;
+    private static StopSnapshot ToStation(World world, Stop stop)
+    {
+        double heading = Polyline.SampleAt(world.Roads.PolylineOf(stop.At.Segment), stop.At.Offset).Heading
+            + (stop.Forward ? 0 : Math.PI);
+        return new StopSnapshot(
+            stop.Id.Value, stop.Name, ToPosition(world.PlatformOf(stop)),
+            Math.Atan2(Math.Sin(heading), Math.Cos(heading)))
+        {
+            Mode = ToMode(stop.Mode),
+            Length = World.PlatformLength(stop.Mode),
+            Entrance = world.EntranceOf(stop) is { } way ? ToPosition(way.PositionIn(world.Roads)) : null,
+        };
+    }
+
+    private static TransitModeSnapshot ToMode(TransitMode mode) => mode switch
+    {
+        TransitMode.Tram => TransitModeSnapshot.Tram,
+        TransitMode.Train => TransitModeSnapshot.Train,
+        TransitMode.Metro => TransitModeSnapshot.Metro,
+        _ => TransitModeSnapshot.Bus,
+    };
 
     private static LineSnapshot ToLine(TransitRegistry transit, Line line)
     {

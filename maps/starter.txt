@@ -254,3 +254,29 @@ line tram 3 Shore Boathouse Meadow return every=150
 # Someone who takes the tram: added after the line, like the bus riders.
 agent person 900,210
 send a16 1570,210
+
+# --- Trains (decision 0051)
+# 'rail' adds railway, one track each way: it joins railway as roads join each other, but never meets a road or path at
+# the same height, so it goes over or under them. 'station' puts a platform beside each track by the point, reached on
+# foot from a pavement within 100 m, and 'line train' runs trains between stations. This one runs along the south edge
+# of the map and crosses the river on a bridge. The renderers draw railway as '%', stations as 'T' and trains as 'r'.
+rail 20,10 980,10 560,10 595,10,6 645,10,6 680,10
+station Fields 160,10
+station Harbour 860,10
+line train 4 Fields Harbour return every=200
+# Someone who takes the train: added after the line, like the bus riders.
+agent person 100,100
+send a17 900,100
+
+# --- Subway (decision 0051)
+# Railway given heights below the ground runs in tunnel, under whatever is above it. A station there is a metro
+# station ('mode=' says otherwise), and 'line metro' runs longer trains more often. This one runs 10 m under downtown
+# and the river. The renderers draw railway in tunnel as '-' and metro stations as 'U'; in the 3D one, U looks
+# through the ground.
+rail 140,350,-10 920,350,-10
+station Central 250,350,-10
+station Docks 820,350,-10
+line metro M Central Docks return every=180
+# Someone who takes the subway.
+agent person 300,300
+send a18 900,400

@@ -169,7 +169,7 @@ public class StarterMapTests
     }
 
     [Fact]
-    public async Task People_in_the_starting_map_take_the_bus_or_the_tram_and_get_there()
+    public async Task People_in_the_starting_map_take_the_bus_tram_train_or_subway_and_get_there()
     {
         await LoadAsync();
         Simulation simulation = _interpreter.Simulation;
@@ -182,8 +182,8 @@ public class StarterMapTests
             rode.UnionWith(riders.Where(rider => rider.RidingIn is not null));
         }
 
-        Assert.Equal(3, riders.Length);
-        Assert.Equal(3, rode.Count);
+        Assert.Equal(5, riders.Length);
+        Assert.Equal(5, rode.Count);
         Assert.All(riders, rider => Assert.Equal(AgentState.Arrived, rider.State));
     }
 

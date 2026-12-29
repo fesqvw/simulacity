@@ -27,6 +27,9 @@ public sealed class Arguments
     /// <summary>Start with the bus lines' routes shown, as T does.</summary>
     public bool BusRoutes { get; private set; }
 
+    /// <summary>Start looking through the ground, as U does.</summary>
+    public bool Underground { get; private set; }
+
     /// <summary>A file to write every snapshot received to.</summary>
     public string? Capture { get; private set; }
 
@@ -79,6 +82,9 @@ public sealed class Arguments
                     break;
                 case "--routes":
                     result.BusRoutes = true;
+                    break;
+                case "--underground":
+                    result.Underground = true;
                     break;
                 case "--capture":
                     result.Capture = Value();

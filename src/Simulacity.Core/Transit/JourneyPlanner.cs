@@ -1,4 +1,5 @@
 using Simulacity.Core.Agents;
+using Simulacity.Core.Geometry;
 using Simulacity.Core.Roads;
 using Simulacity.Core.Walking;
 
@@ -38,6 +39,14 @@ public sealed class JourneyPlanner
     public const double MaxStopWalk = 500;
 
     private const double RideWeight = 1.2;
+
+    // How much farther a metre of height counts as on the stairs of a station.
+    private const double StairsWeight = 3;
+
+    /// <summary>How far the way between a station's platform and the pavement counts as, in metres.</summary>
+    internal static double StairsMetres(Point3 from, Point3 to) =>
+        Math.Sqrt(((to.X - from.X) * (to.X - from.X)) + ((to.Y - from.Y) * (to.Y - from.Y)))
+        + (StairsWeight * Math.Abs(to.Z - from.Z));
 
     private readonly World _world;
     private readonly AgentTechnique _technique;
@@ -298,18 +307,33 @@ public sealed class JourneyPlanner
             int vertex = walk.Nodes.Count;
             foreach (Stop stop in world.Transit.Stops)
             {
-                if (walk.Beside(Roads, stop.At) is not { } beside)
+                // A station is reached by stairs from a place on the pavement, which is a place of its own.
+                bool station = World.IsStation(stop.Mode);
+                RoadPoint? way = station ? world.EntranceOf(stop) : stop.At;
+                if (way is not { } point || walk.Beside(Roads, point) is not { } beside)
                 {
                     continue;
                 }
 
-                _stops[stop.Id] = vertex;
+                if (station)
+                {
+                    double stairs = StairsMetres(point.PositionIn(Roads), world.PlatformOf(stop));
+                    _stops[stop.Id] = vertex + 1;
+                    Link(vertex, vertex + 1, stairs);
+                    Link(vertex + 1, vertex, stairs);
+                }
+                else
+                {
+                    _stops[stop.Id] = vertex;
+                }
+
                 if (!onEdge.TryGetValue(beside.Edge.Id, out var list))
                 {
                     onEdge[beside.Edge.Id] = list = [];
                 }
 
-                list.Add((vertex++, beside.Distance));
+                list.Add((vertex, beside.Distance));
+                vertex += station ? 2 : 1;
             }
 
             foreach (WalkEdge edge in walk.Edges)

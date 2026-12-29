@@ -18,6 +18,9 @@ public enum RoadKind
 
     /// <summary>Track of its own for trams, one track each way, with no other vehicles.</summary>
     Tramway,
+
+    /// <summary>Railway for trains, one track each way (decision 0051). It never meets a road at the same height.</summary>
+    Rail,
 }
 
 /// <summary>Which sides of a road have a pavement, seen from its start node (decision 0049).</summary>
@@ -55,6 +58,9 @@ public enum TravelModes
 
     /// <summary>A tram, which goes only where there is track.</summary>
     Tram = 8,
+
+    /// <summary>A train, which goes only on railway.</summary>
+    Train = 16,
 }
 
 /// <summary>A road between two nodes of the road graph (decision 0009).</summary>
@@ -91,6 +97,7 @@ public sealed record RoadSegment(
     {
         RoadKind.Footpath => TravelModes.Foot,
         RoadKind.Tramway => TravelModes.Foot | TravelModes.Tram,
+        RoadKind.Rail => TravelModes.Train,
         _ => TravelModes.Foot | TravelModes.Car | TravelModes.Bus | (HasTram ? TravelModes.Tram : TravelModes.None),
     };
 

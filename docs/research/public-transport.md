@@ -367,12 +367,35 @@ For 3b: `TransitMode`, stop and line modes, `AddLineVehicle`, `JourneyPlanner` c
 - Split: contract; `RailMover` (new files only); station access and planner; renderers (track, platforms, train model, console `%`, `r`).
 - Risks: deadlock at flat junctions (fuzz test with a triangle junction and two lines, long run); trains longer than a segment (all distances are along the route, not the segment); curves drawn with polylines look angular.
 
+### As built (3b)
+
+Where this differs from the plan above:
+
+- **Meeting rules** are in `RoadNetwork.AddSegment`'s caller checks (`RequireSameSort`), so a road, footpath or tramway can't cross, join or end on railway at the same height, and the other way round. A railway also can't bend more than 45 degrees at one point of a polyline. A sharper joint between two segments is allowed, but `RailRouting` takes no train through it.
+- **Routing** is its own small search (`Core/Transit/RailRouting`) over segments travelled one way, not `Router`, which has no notion of a turn too sharp to take. `LineLeg` still holds a `Route`.
+- **Platforms** are all within one segment, level to 0.5 m, with 10 m to each end of the segment. A line is suspended if a new junction has squeezed one of its stations. A stop's `At` is the middle of the platform; a train stands with its front half its length beyond it.
+- **Platforms are not reserved.** Braking distance plus 20 m behind the train ahead is enough at a platform; only nodes with three or more arms are reserved. A junction closer to another than a train's length plus 20 m is taken with it, and the line beyond must be clear up to where the whole train can stand. A junction is taken by one train at a time, whichever way it goes across.
+- **Fairness at junctions** was not in the plan. With lowest ID first alone, a line with short headways could keep a crossing to itself for ever. A train that only others' junctions keep waiting now has the next turn on them, before any that asked later. More trains than the junctions can take still queue for minutes; one that has stood 600 s short of a station is taken off and its passengers put out.
+- **Access** is not an edge in the walk graph. The way in (`World.EntranceOf`) is the nearest pavement or footpath within 100 m of the platform, worked out when asked. A passenger walks there, then spends the time of the stairs (distance plus 3 m for each metre of height) going straight to the platform, and the same the other way. `JourneyPlanner` adds the same length between the way in and the platform. So the walk graph is cached by roads alone.
+- Stations are stops like any other: `stop <name> <x,y> mode=train` adds one side. `station` always adds both.
+- Trains are not in the technique's agents; `Simulation.Agents` merges them in by ID. The snapshot sends each train the line it lies along (`AgentSnapshot.OnTrack`), from 100 m behind its back to its front, and the renderers draw it on that.
+- On the starting map the line runs along the south edge and over the river on its own bridge; on the city map it runs south of Mill Street. On the city map over the first morning the mode shares are as before the line (104 of 159 groups drive, 18 walk, 37 ride): 10 of the riders who took the bus now take the train each way.
+
 ## Stage 3c: subway
 
 - `TransitMode.Metro`: a line on rail whose track is below ground (tunnels follow from height, 0012). No new movement code. Defaults: 90 m, 600, every 180 s.
 - Stations underground get the stairs link; `station` accepts a height (`x,y,z`).
 - Snapshot: nothing new. Godot: underground station boxes, entrances at the surface, a key to see through the ground (`U`); trains in tunnel already draw as tunnel agents do. Console: `U` for a metro station.
 - Risks: `RoadProfile` at tunnel mouths and building rules over shallow track; seeing anything underground in the renderer.
+
+### As built (3c)
+
+Where this differs from the plan above:
+
+- A station is a metro station if its track is more than 1 m below the ground where it is put; `mode=` on `station` or `stop` says otherwise. A metro line takes only metro stations and a train line only train stations, wherever their track is, so a metro may run in the open.
+- Trains of both kinds are `AgentKind.Train`; a metro one is 90 m long. The snapshot adds only `TransitModeSnapshot.Metro`, for stops and lines.
+- The 3D renderer's **U** fades the ground, roads and junctions and puts away buildings, trees and crossing markings. Track in tunnel is drawn at its true depth (`RoadMeshes.Underground`), and underground stations as halls open at the top. A metro station's way in has a tall red marker.
+- On the starting map the metro runs 10 m under downtown and the river. On the city map it runs under the middle, between High Street and Church Street; over the first morning 104 of 159 groups drive, 17 walk and 38 ride (with the train alone: 104, 18 and 37). It carries 75 over the first day, taken mostly from bus 2.
 
 ## Left for later
 

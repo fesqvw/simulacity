@@ -180,6 +180,21 @@ public static class MapView
     /// <summary>The character for a tram stop.</summary>
     public const char TramStop = 'h';
 
+    /// <summary>The character for railway on the ground (decision 0051). On a bridge it is as any bridge.</summary>
+    public const char Rail = '%';
+
+    /// <summary>The character for a train, along the whole of its length.</summary>
+    public const char Train = 'r';
+
+    /// <summary>The character for the platform of a train station.</summary>
+    public const char TrainStation = 'T';
+
+    /// <summary>The character for railway below the ground.</summary>
+    public const char RailTunnel = '-';
+
+    /// <summary>The character for the platform of a metro station.</summary>
+    public const char MetroStation = 'U';
+
     /// <summary>The character for anything off the map.</summary>
     public const char OffMap = ' ';
 
@@ -191,6 +206,12 @@ public static class MapView
 
     /// <summary>What is added to the key while the map has tram track.</summary>
     public const string TramLegend = "   \" road with tram track   ; tramway";
+
+    /// <summary>What is added to the key while the map has railway.</summary>
+    public const string RailLegend = "   % railway";
+
+    /// <summary>What is added to the key while railway runs underground.</summary>
+    public const string RailTunnelLegend = "   - railway tunnel";
 
     /// <summary>What is added to the key while the map has traffic signals.</summary>
     public const string SignalLegend = "   S signals   g green   x red";
@@ -309,6 +330,13 @@ public static class MapView
         // shows, and a held-up vehicle shows over both; of two alike, the one with the higher ID.
         foreach (AgentSnapshot agent in snapshot.Agents)
         {
+            int? tint = agent.Line is { } on && lineColours.TryGetValue(on, out int colour) ? colour : null;
+            if (agent is { Kind: AgentSnapshotKind.Train, OnTrack: { } track })
+            {
+                DrawTrain(canvas, track, agent.Length, tint);
+                continue;
+            }
+
             (char symbol, int layer) = agent switch
             {
                 { Kind: AgentSnapshotKind.Vehicle, IsBlocked: true } => (HeldUpVehicle, HeldUpLayer),
@@ -317,12 +345,35 @@ public static class MapView
                 { Kind: AgentSnapshotKind.Tram } => (Tram, BusLayer),
                 _ => (Person, PersonLayer),
             };
-            canvas.Plot(
-                agent.Position.X, agent.Position.Y, symbol, layer,
-                agent.Line is { } line && lineColours.TryGetValue(line, out int colour) ? colour : null);
+            canvas.Plot(agent.Position.X, agent.Position.Y, symbol, layer, tint);
         }
 
         return canvas.Picture();
+    }
+
+    // The part of its line that a train covers, from its back to its front.
+    private static void DrawTrain(Canvas canvas, TrackLocationSnapshot track, double length, int? colour)
+    {
+        double from = track.Front - length, along = 0;
+        for (int i = 1; i < track.Path.Count; i++)
+        {
+            Position a = track.Path[i - 1], b = track.Path[i];
+            double x = b.X - a.X, y = b.Y - a.Y, z = b.Z - a.Z;
+            double piece = Math.Sqrt((x * x) + (y * y) + (z * z));
+            double start = Math.Max(from, along), end = Math.Min(track.Front, along + piece);
+            if (piece > 0 && end > start)
+            {
+                Position At(double distance)
+                {
+                    double share = (distance - along) / piece;
+                    return new Position(Lerp(a.X, b.X, share), Lerp(a.Y, b.Y, share), Lerp(a.Z, b.Z, share));
+                }
+
+                canvas.DrawLine(At(start), At(end), Train, BusLayer, colour);
+            }
+
+            along += piece;
+        }
     }
 
     // Each line's way along the roads, in its digit. Where lines share a road the last one shows.
@@ -356,7 +407,13 @@ public static class MapView
                 .. snapshot.Transit.Lines.Where(line => line.Stops.Any(pattern => pattern.Contains(stop.Id)))
                     .Select(line => line.Colour),
             ];
-            char symbol = stop.Mode == TransitModeSnapshot.Tram ? TramStop : Stop;
+            char symbol = stop.Mode switch
+            {
+                TransitModeSnapshot.Tram => TramStop,
+                TransitModeSnapshot.Train => TrainStation,
+                TransitModeSnapshot.Metro => MetroStation,
+                _ => Stop,
+            };
             canvas.Plot(stop.Position.X, stop.Position.Y, symbol, StopLayer, colours is [var only] ? only : null);
 
             // How many wait there, after the stop: + for more than nine.
@@ -540,11 +597,12 @@ public static class MapView
             (char symbol, int layer) = stretch.Level switch
             {
                 RoadLevelKind.Bridge => (Bridge, BridgeLayer),
-                RoadLevelKind.Tunnel => (Tunnel, TunnelLayer),
+                RoadLevelKind.Tunnel => (kind == RoadKindSnapshot.Rail ? RailTunnel : Tunnel, TunnelLayer),
                 _ => kind switch
                 {
                     RoadKindSnapshot.Footpath => (Footpath, FootpathLayer),
                     RoadKindSnapshot.Tramway => (Tramway, RoadLayer),
+                    RoadKindSnapshot.Rail => (Rail, RoadLayer),
                     _ => (track ? TramStreet : Road, RoadLayer),
                 },
             };

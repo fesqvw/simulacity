@@ -55,6 +55,7 @@ public static class HudText
         int vehicles = snapshot.Agents.Count(agent => agent.Kind == AgentSnapshotKind.Vehicle);
         int buses = snapshot.Agents.Count(agent => agent.Kind == AgentSnapshotKind.Bus);
         int trams = snapshot.Agents.Count(agent => agent.Kind == AgentSnapshotKind.Tram);
+        int trains = snapshot.Agents.Count(agent => agent.Kind == AgentSnapshotKind.Train);
         int travelling = snapshot.Agents.Count(agent => agent.State == AgentSnapshotState.Travelling);
         int heldUp = snapshot.Agents.Count(agent => agent.IsBlocked);
         int stopped = snapshot.Agents.Count(agent => agent.IsBlocked && agent.CurrentSpeed < StoppedSpeed);
@@ -62,12 +63,12 @@ public static class HudText
         [
             string.Create(
                 CultureInfo.InvariantCulture,
-                $"Waiting {(snapshot.Transit.Stops.Any(stop => stop.Mode == TransitModeSnapshot.Tram) ? "at stops" : "for buses")}: {snapshot.Transit.Stops.Sum(stop => stop.Waiting)}   Riding: {snapshot.Agents.Where(agent => agent.Kind is AgentSnapshotKind.Bus or AgentSnapshotKind.Tram).Sum(agent => agent.Load)}"),
+                $"Waiting {(snapshot.Transit.Stops.Any(stop => stop.Mode != TransitModeSnapshot.Bus) ? "at stops" : "for buses")}: {snapshot.Transit.Stops.Sum(stop => stop.Waiting)}   Riding: {snapshot.Agents.Where(agent => agent.Kind is AgentSnapshotKind.Bus or AgentSnapshotKind.Tram or AgentSnapshotKind.Train).Sum(agent => agent.Load)}"),
         ];
         return
         [
             string.Create(CultureInfo.InvariantCulture, $"Agents: {snapshot.Agents.Count} ({travelling} travelling)"),
-            string.Create(CultureInfo.InvariantCulture, $"Vehicles: {vehicles}   People: {snapshot.Agents.Count - vehicles - buses - trams}{(buses > 0 ? $"   Buses: {buses}" : string.Empty)}{(trams > 0 ? $"   Trams: {trams}" : string.Empty)}"),
+            string.Create(CultureInfo.InvariantCulture, $"Vehicles: {vehicles}   People: {snapshot.Agents.Count - vehicles - buses - trams - trains}{(buses > 0 ? $"   Buses: {buses}" : string.Empty)}{(trams > 0 ? $"   Trams: {trams}" : string.Empty)}{(trains > 0 ? $"   Trains: {trains}" : string.Empty)}"),
             string.Create(CultureInfo.InvariantCulture, $"Held up: {heldUp} ({stopped} stopped)"),
             string.Create(CultureInfo.InvariantCulture, $"Buildings: {snapshot.Buildings.Count}"),
             .. transit,

@@ -38,6 +38,15 @@ public sealed class ViewOptions
         set => Set(ref _text, value);
     }
 
+    private bool _underground;
+
+    /// <summary>See through the ground to what runs below it (U, decision 0051).</summary>
+    public bool Underground
+    {
+        get => _underground;
+        set => Set(ref _underground, value);
+    }
+
     public event Action? Changed;
 
     private void Set(ref bool field, bool value)

@@ -23,8 +23,12 @@ public partial class Main : Node3D
 
         var camera = new CameraRig { Name = "Camera" };
         AddChild(camera);
-        _context = new RenderContext(camera, new ViewOptions { HeightColours = !_arguments.FlatColours, Text = !_arguments.HideText, BusRoutes = _arguments.BusRoutes });
-        _context.Options.Changed += () => EachLayer(layer => layer.OptionsChanged());
+        _context = new RenderContext(camera, new ViewOptions { HeightColours = !_arguments.FlatColours, Text = !_arguments.HideText, BusRoutes = _arguments.BusRoutes, Underground = _arguments.Underground });
+        _context.Options.Changed += () =>
+        {
+            EachLayer(layer => layer.OptionsChanged());
+            SeeThrough();
+        };
 
         // One layer per concern, drawn independently. Add new ones here.
         AddLayer(new LightingLayer { Name = "Lighting" });
@@ -37,6 +41,7 @@ public partial class Main : Node3D
         AddLayer(new TransitLayer { Name = "Transit" });
         AddLayer(new AgentLayer { Name = "Agents" });
         AddLayer(new HudLayer { Name = "Hud" });
+        SeeThrough();
 
         bool replaying = _arguments is { Replay: not null, Record: not null };
 
@@ -97,6 +102,9 @@ public partial class Main : Node3D
                 case Key.T:
                     _context.Options.BusRoutes = !_context.Options.BusRoutes;
                     break;
+                case Key.U:
+                    _context.Options.Underground = !_context.Options.Underground;
+                    break;
                 case Key.F when _context.Latest is { } update:
                     _context.Camera.Fit(update);
                     break;
@@ -104,6 +112,15 @@ public partial class Main : Node3D
                     GetTree().Quit();
                     break;
             }
+        }
+    }
+
+    // What stands on the ground is put away while looking below it.
+    private void SeeThrough()
+    {
+        foreach (string layer in (string[])["Scenery", "Buildings", "Crossings"])
+        {
+            GetNode<Node3D>(layer).Visible = !_context.Options.Underground;
         }
     }
 

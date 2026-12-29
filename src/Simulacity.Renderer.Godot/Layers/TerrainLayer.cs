@@ -34,7 +34,7 @@ public partial class TerrainLayer : RenderLayer
         }
         """;
 
-    private readonly Material _ground = Meshes.VertexColoured();
+    private readonly StandardMaterial3D _ground = Meshes.VertexColoured();
     private readonly Material _water = new ShaderMaterial { Shader = new Shader { Code = WaterShader } };
     private readonly MeshInstance3D _groundMesh = new() { Name = "Ground" };
     private readonly MeshInstance3D _waterMesh = new() { Name = "Water" };
@@ -45,6 +45,7 @@ public partial class TerrainLayer : RenderLayer
         AddChild(_groundMesh);
         AddChild(_waterMesh);
         AddChild(_skirtMesh);
+        See();
     }
 
     public override void Apply(SnapshotUpdate update)
@@ -57,10 +58,18 @@ public partial class TerrainLayer : RenderLayer
 
     public override void OptionsChanged()
     {
+        See();
         if (Context.Latest is { } update)
         {
             Build(update);
         }
+    }
+
+    private void See()
+    {
+        Meshes.Fade(_ground, Context.Options.Underground);
+        _waterMesh.Visible = !Context.Options.Underground;
+        _skirtMesh.Visible = !Context.Options.Underground;
     }
 
     private void Build(SnapshotUpdate update)

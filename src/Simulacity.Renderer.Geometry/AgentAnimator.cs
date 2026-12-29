@@ -12,8 +12,14 @@ namespace Simulacity.Renderer.Geometry;
 /// <param name="Braking">Whether a vehicle's brake lights are on: it is slowing or standing on the road.</param>
 public readonly record struct AgentPose(int Id, AgentSnapshotKind Kind, Position Front, Position Back, bool Braking)
 {
-    /// <summary>How long a bus or a tram is, in metres; 0 for a car or a person.</summary>
+    /// <summary>How long a bus, a tram or a train is, in metres; 0 for a car or a person.</summary>
     public double Length { get; init; }
+
+    /// <summary>
+    /// The track a train covers, from its back to its front, which it bends along; null for anything else. A train's
+    /// <see cref="Front"/> and <see cref="Back"/> are its ends.
+    /// </summary>
+    public IReadOnlyList<Position>? Body { get; init; }
 }
 
 /// <summary>
@@ -264,8 +270,88 @@ public sealed class AgentAnimator
                     Length = actor.Kind is AgentSnapshotKind.Bus or AgentSnapshotKind.Tram ? actor.Length : 0,
                 })
                 .Concat(People(time))
+                .Concat(Trains(time))
                 .OrderBy(pose => pose.Id),
         ];
+    }
+
+    // Trains are where the simulation has them on their track, moving along it between snapshots.
+    private IEnumerable<AgentPose> Trains(double time)
+    {
+        if (_frames.Count == 0)
+        {
+            yield break;
+        }
+
+        Frame from = _frames[0];
+        Frame? to = _frames.Count > 1 ? _frames[1] : null;
+        double share = to is null ? 0 : Math.Clamp((time - from.Time) / (to.Time - from.Time), 0, 1);
+        foreach (AgentSnapshot agent in from.Snapshot.Agents.Where(a => a.Kind == AgentSnapshotKind.Train))
+        {
+            AgentSnapshot? next = to?.Agents.GetValueOrDefault(agent.Id);
+            if (next?.OnTrack is { Path.Count: > 1 } ahead)
+            {
+                // Where it was, found on the way it has been told of now.
+                double was = NearestAlong(ahead.Path, agent.Position);
+                yield return TrainAt(agent, ahead.Path, was + ((ahead.Front - was) * share), next.CurrentSpeed < agent.CurrentSpeed - 0.2);
+            }
+            else if (agent.OnTrack is { Path.Count: > 1 } track)
+            {
+                yield return TrainAt(agent, track.Path, track.Front, false);
+            }
+        }
+
+        foreach (AgentSnapshot agent in to?.Snapshot.Agents.Where(a => a.Kind == AgentSnapshotKind.Train) ?? [])
+        {
+            if (!from.Agents.ContainsKey(agent.Id) && agent.OnTrack is { Path.Count: > 1 } track)
+            {
+                yield return TrainAt(agent, track.Path, track.Front, false);
+            }
+        }
+    }
+
+    private static double NearestAlong(IReadOnlyList<Position> points, Position near)
+    {
+        double along = 0, best = 0, nearest = double.PositiveInfinity;
+        for (int i = 1; i < points.Count; i++)
+        {
+            Position a = points[i - 1], b = points[i];
+            double dx = b.X - a.X, dy = b.Y - a.Y, dz = b.Z - a.Z;
+            double squared = (dx * dx) + (dy * dy) + (dz * dz);
+            double t = squared > 0
+                ? Math.Clamp((((near.X - a.X) * dx) + ((near.Y - a.Y) * dy) + ((near.Z - a.Z) * dz)) / squared, 0, 1) : 0;
+            double x = a.X + (dx * t) - near.X, y = a.Y + (dy * t) - near.Y, z = a.Z + (dz * t) - near.Z;
+            double off = (x * x) + (y * y) + (z * z);
+            if (off < nearest)
+            {
+                (nearest, best) = (off, along + (Math.Sqrt(squared) * t));
+            }
+
+            along += Math.Sqrt(squared);
+        }
+
+        return best;
+    }
+
+    // A train with its front a distance along its way, on the track to the right of the middle line.
+    private AgentPose TrainAt(AgentSnapshot agent, IReadOnlyList<Position> way, double front, bool braking)
+    {
+        var path = new PolylinePath(way);
+        front = Math.Min(front, path.Length);
+        double back = Math.Max(0, front - agent.Length);
+        var body = new List<Position>();
+        int pieces = Math.Max(1, (int)Math.Ceiling((front - back) / 4));
+        for (int i = 0; i <= pieces; i++)
+        {
+            PathSample sample = path.At(back + ((front - back) * i / pieces));
+            var at = new Position(
+                sample.Position.X + (Math.Sin(sample.Heading) * LaneOffset),
+                sample.Position.Y - (Math.Cos(sample.Heading) * LaneOffset), sample.Position.Z);
+            bool underground = at.Z < _terrain!.HeightAt(at.X, at.Y) - 1;
+            body.Add(underground ? at : at with { Z = Draping.HeightAt(_terrain, at) });
+        }
+
+        return new AgentPose(agent.Id, AgentSnapshotKind.Train, body[^1], body[0], braking) { Length = agent.Length, Body = body };
     }
 
     // People, between the snapshot they are shown from and the one they are on their way to.
@@ -489,9 +575,9 @@ public sealed class AgentAnimator
     private static double LengthOf(AgentSnapshot agent, Frame frame) =>
         agent.Length > 0 ? agent.Length : frame.Snapshot.VehicleLength;
 
-    // People are not actors: see People.
+    // People and trains are not actors: see People and Trains.
     private static IEnumerable<AgentSnapshot> Vehicles(Frame frame) =>
-        frame.Snapshot.Agents.Where(agent => agent.Kind != AgentSnapshotKind.Person);
+        frame.Snapshot.Agents.Where(agent => agent.Kind is not (AgentSnapshotKind.Person or AgentSnapshotKind.Train));
 
     // Where each vehicle of a snapshot stands.
     private Dictionary<int, Place> Places(Frame frame)
