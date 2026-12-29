@@ -144,7 +144,9 @@ Plan: [research/osm/walking-and-transit.md](research/osm/walking-and-transit.md)
 - [x] Importer: roads, footpaths, pavements and marked crossings on flat ground, with a report; credit shown (0055, 0056)
 - [x] Vehicle top speed apart from the speed on unsigned roads (0044)
 - [ ] Try the Utrecht test area on current data (needs the download hosts allowed)
-- [ ] One-way roads, then roundabouts, road classes, junction clusters and signals
+- [x] One-way roads, in the simulation and the importer (0067)
+- [ ] On the Utrecht map one-way streets cut throughput a lot under load (1,000 cars: 4,807 to 1,950 arrivals); check junction rules on very short segments and add roundabout priority (0067)
+- [ ] Road classes, junction clusters and signals in the importer; buses against one-way traffic
 - [ ] Public transport from route relations: bus, then tram, then rail
 - [ ] Water, then buildings with their own capacity, then elevation
 - [ ] Faster ticks and commuter assignment; static and dynamic snapshots (2 MB each on the 2 km area); A* routing
