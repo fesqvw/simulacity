@@ -50,7 +50,9 @@
   - [x] 3a: trams
   - [x] 3b: trains
   - [x] 3c: subway
-- [ ] No level crossings, so road and rail must be at different heights; with very short headways trains queue for minutes and one stuck 600 s is removed; rail draws riders from buses more than from cars; console rail drawing not looked at in a terminal (3b, 3c)
+- [x] Level crossings, and much less train queuing at flat junctions (0065, 0066)
+- [ ] Trains under about 40 s apart still queue; no trams across railways; route choice ignores barrier delays; lane changing ignores the tracks (0065, 0066)
+- [ ] Rail draws riders from buses more than from cars; console rail and crossing drawing not looked at in a terminal (3b, 3c)
 - [ ] A commuter group of up to 10 is drawn as one figure, so a stop can say "15 waiting" and show three; someone left behind twice counts twice; no fuzz test with passengers aboard (2c, 2d)
 - [ ] check-motion.py labels buses as people; some bus fuzz agents give up at pitch 25 (0.5%); car-only fuzz seeds 240 and 324 have hard stops; watch for the screenshot hang on quit (2a, 2b)
 - [ ] With many people crossing, vehicles finish 25-40% fewer trips on the test grids; some crossings have waiting vehicles standing on them; pedestrian lamps can be hidden behind signal gantries (0052)

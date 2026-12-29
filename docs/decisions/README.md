@@ -71,3 +71,5 @@ Don't edit an accepted decision to change it. Write a new record and set the old
 | [0054](0054-saved-map-files.md) | Saved maps are a versioned, gzipped binary file | Accepted |
 | [0055](0055-openstreetmap-import.md) | Importing OpenStreetMap: roads and paths on flat ground | Accepted |
 | [0056](0056-map-credit-in-snapshot.md) | The snapshot carries the map's credit | Accepted |
+| [0065](0065-level-crossings.md) | Level crossings | Accepted |
+| [0066](0066-sharing-rail-junctions.md) | Trains that don't cross share a junction | Accepted |
