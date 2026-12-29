@@ -111,6 +111,9 @@ public enum TransitModeSnapshot
 
     /// <summary>Trains, on railway.</summary>
     Train,
+
+    /// <summary>Metro trains: longer ones, whose stations are usually underground.</summary>
+    Metro,
 }
 
 /// <summary>A bus or tram stop, which serves one direction of its road.</summary>

@@ -178,9 +178,11 @@ public class CityMapTests
         CommuterStatistics commuters = simulation.Commuters!.Statistics;
         Assert.True(commuters is { Walk: > 10, Drive: > 80, Ride: > 10 }, commuters.ToString());
         Assert.True(riders.Count >= commuters.Ride, $"{riders.Count} rides");
-        // The train runs along the foot of the map, so it is the way for fewer than the buses and the tram are.
+        // The train runs along the foot of the map, so it is the way for few. The metro, through the middle, takes
+        // some of the riders from the buses.
         Assert.All(World.Transit.Lines, line => Assert.True(
-            simulation.Transit!.CarriedOn(line.Id) >= (line.Mode == TransitMode.Train ? 20 : 100),
+            simulation.Transit!.CarriedOn(line.Id)
+                >= (line.Mode switch { TransitMode.Train => 20, TransitMode.Metro => 50, _ => 100 }),
             $"{line.Name} carried {simulation.Transit!.CarriedOn(line.Id)}"));
         Assert.True(longest < 900, $"Someone waited {longest} s.");
         Assert.Empty(simulation.Transit!.Passengers);

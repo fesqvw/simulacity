@@ -388,6 +388,15 @@ Where this differs from the plan above:
 - Snapshot: nothing new. Godot: underground station boxes, entrances at the surface, a key to see through the ground (`U`); trains in tunnel already draw as tunnel agents do. Console: `U` for a metro station.
 - Risks: `RoadProfile` at tunnel mouths and building rules over shallow track; seeing anything underground in the renderer.
 
+### As built (3c)
+
+Where this differs from the plan above:
+
+- A station is a metro station if its track is more than 1 m below the ground where it is put; `mode=` on `station` or `stop` says otherwise. A metro line takes only metro stations and a train line only train stations, wherever their track is, so a metro may run in the open.
+- Trains of both kinds are `AgentKind.Train`; a metro one is 90 m long. The snapshot adds only `TransitModeSnapshot.Metro`, for stops and lines.
+- The 3D renderer's **U** fades the ground, roads and junctions and puts away buildings, trees and crossing markings. Track in tunnel is drawn at its true depth (`RoadMeshes.Underground`), and underground stations as halls open at the top. A metro station's way in has a tall red marker.
+- On the starting map the metro runs 10 m under downtown and the river. On the city map it runs under the middle, between High Street and Church Street; over the first morning 104 of 159 groups drive, 17 walk and 38 ride (with the train alone: 104, 18 and 37). It carries 75 over the first day, taken mostly from bus 2.
+
 ## Left for later
 
 Level crossings, in-lane bus stops and bus lanes, tram and bus signal priority, depots and timetables, fares, crowding in mode choice, choice by observed delays, cycling, one-way streets (see [road-model.md](osm/road-model.md)), shared-space streets.

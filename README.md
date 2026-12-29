@@ -2,7 +2,7 @@
 
 A city simulation: roads, buildings, land and the people and vehicles moving through them.
 
-> **Status:** a restart that is now playable in the console: a 3D map with roads, bridges and tunnels, buildings, and people and vehicles that follow routes, queue and commute. Commuters drive, walk, or take a bus, tram or train; other transport, and everything else under *Planned features*, is not built yet. The previous attempt is still in the git history (commits before `9e0210f`).
+> **Status:** a restart that is now playable in the console: a 3D map with roads, bridges and tunnels, buildings, and people and vehicles that follow routes, queue and commute. Commuters drive, walk, or take a bus, tram, train or subway; other transport, and everything else under *Planned features*, is not built yet. The previous attempt is still in the git history (commits before `9e0210f`).
 
 ## Vision
 
@@ -111,6 +111,8 @@ Trams run like buses but on rails ([stage 3a](docs/research/public-transport.md)
 
 Trains run on railway of their own ([stage 3b](docs/research/public-transport.md)). `rail 40,80 1260,80` lays it, one track each way; railway joins railway as roads join each other, but never meets a road or path at the same height, so take one over or under. `station Junction 1010,80` puts a platform beside each track, on level railway within 100 m of a pavement or footpath, and `line train S Southgate Junction return` runs a line (every 300 s and `capacity=400` unless you say). Trains are 60 m long, speed up and brake at 1 m/s² to 108 km/h, keep their distance, and take a junction only when they can clear it, so they never meet. Passengers walk to the station's way in, take the stairs to the platform, ride and walk on. The console draws railway as `%`, stations as `T` and the whole of each train as `r`; the 3D renderer draws ballast, sleepers and rails, platforms with canopies and stairs, and trains of three carriages.
 
+The subway is railway in tunnel ([stage 3c](docs/research/public-transport.md)): give rail heights below the ground, as in `rail 150,470,-10 1180,470,-10`. `station Oak 250,470,-10` on it makes a metro station (`mode=train` or `mode=metro` says which), with 90 m platforms, and `line metro M Oak Abbey return` runs 90 m trains of five carriages every 180 s, holding 600. Nothing else differs from a train line; the stairs down are longer. The console draws railway in tunnel as `-` and metro stations as `U`. In the 3D renderer a metro station's way in has a red marker on the pavement, and **U** (or `--underground`) looks through the ground at the track, the station halls and the trains.
+
 The terrain can be shaped with `height` (one corner, or a rectangle of corners) and `hill`. `load <file>` runs a map script (`#` starts a comment at the start of a line or after a space), `new <width> <height>` starts an empty map of up to a million cells ([decision 0027](docs/decisions/0027-input-and-snapshot-limits.md)), and `help` lists every command.
 
 `maps/city.txt` is a larger example: a small city with twelve sets of traffic lights, a three-lane High Street with a green wave, turn lanes, two bus lines, and commuters crossing a river. Load it with `dotnet run --project src/Simulacity.Simulator -- --map maps/city.txt`.
@@ -126,7 +128,7 @@ dotnet run --project src/Simulacity.Simulator
 dotnet build && godot --path src/Simulacity.Renderer.Godot
 ```
 
-Left-drag, **WASD** or the arrows move; right or middle drag, **Q**/**E** and **R**/**V** turn and tilt; the wheel or **`+`**/**`-`** zoom. **F** fits the map, **H** toggles height colours, **L** speed limits, **T** line routes, **F1** the controls, **I** all text, and **Esc** quits.
+Left-drag, **WASD** or the arrows move; right or middle drag, **Q**/**E** and **R**/**V** turn and tilt; the wheel or **`+`**/**`-`** zoom. **F** fits the map, **H** toggles height colours, **L** speed limits, **T** line routes, **U** looks underground, **F1** the controls, **I** all text, and **Esc** quits.
 
 ## Project layout
 

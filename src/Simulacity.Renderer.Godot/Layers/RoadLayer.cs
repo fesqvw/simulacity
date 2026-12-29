@@ -11,12 +11,14 @@ public partial class RoadLayer : RenderLayer
 {
     private const float SignHeight = 4.5f;
 
-    private readonly Material _surface = Meshes.VertexColoured();
-    private readonly Material _structures = Meshes.VertexColoured(roughness: 0.85f);
+    private readonly StandardMaterial3D _surface = Meshes.VertexColoured();
+    private readonly StandardMaterial3D _structures = Meshes.VertexColoured(roughness: 0.85f);
+    private readonly Material _underground = Meshes.VertexColoured();
     private readonly MeshInstance3D _surfaceMesh = new() { Name = "Surface" };
     private readonly MeshInstance3D _structureMesh = new() { Name = "Structures" };
     private readonly StandardMaterial3D _trace = Meshes.VertexColoured();
     private readonly MeshInstance3D _traceMesh = new() { Name = "TunnelTrace" };
+    private readonly MeshInstance3D _undergroundMesh = new() { Name = "Underground" };
     private readonly Node3D _signs = new() { Name = "SpeedSigns", Visible = false };
     private Texture2D? _roundel;
 
@@ -24,6 +26,8 @@ public partial class RoadLayer : RenderLayer
     {
         AddChild(_surfaceMesh);
         AddChild(_structureMesh);
+        AddChild(_undergroundMesh);
+        See();
         AddChild(_signs);
         _trace.Transparency = BaseMaterial3D.TransparencyEnum.Alpha;
         _traceMesh.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
@@ -43,6 +47,7 @@ public partial class RoadLayer : RenderLayer
         Meshes.Fill(_surfaceMesh, meshes.Surface, _surface);
         Meshes.Fill(_structureMesh, meshes.Structures, _structures);
         Meshes.Fill(_traceMesh, meshes.Trace, _trace);
+        Meshes.Fill(_undergroundMesh, meshes.Underground, _underground);
 
         foreach (Node child in _signs.GetChildren())
         {
@@ -56,7 +61,20 @@ public partial class RoadLayer : RenderLayer
         }
     }
 
-    public override void OptionsChanged() => _signs.Visible = Context.Options.SpeedLimits;
+    public override void OptionsChanged()
+    {
+        _signs.Visible = Context.Options.SpeedLimits;
+        See();
+    }
+
+    // Looking through the ground, the roads on it are faint too, or they would hide what runs below them.
+    private void See()
+    {
+        bool under = Context.Options.Underground;
+        Meshes.Fade(_surface, under);
+        Meshes.Fade(_structures, under);
+        _traceMesh.Visible = !under;
+    }
 
     // The sign keeps one size on screen, so it can be read however far away the camera is.
     private void AddSign(Vector3 foot, int limit)

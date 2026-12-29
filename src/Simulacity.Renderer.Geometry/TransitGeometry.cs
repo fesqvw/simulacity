@@ -24,6 +24,8 @@ public static class TransitGeometry
     private static readonly Vector4 Edge = new(0.97f, 0.80f, 0.10f, 1);
     private static readonly Vector4 Roof = new(0.36f, 0.45f, 0.55f, 1);
     private static readonly Vector4 Sign = new(0.10f, 0.30f, 0.75f, 1);
+    private static readonly Vector4 MetroSign = new(0.82f, 0.10f, 0.12f, 1);
+    private static readonly Vector4 Wall = new(0.86f, 0.87f, 0.90f, 1);
 
     /// <summary>A line's colour.</summary>
     /// <param name="colour">The line's <see cref="LineSnapshot.Colour"/>.</param>
@@ -50,7 +52,7 @@ public static class TransitGeometry
             return new Position(x, y, Draping.HeightAt(terrain, stop.Position with { X = x, Y = y }) + up);
         }
 
-        if (stop.Mode == TransitModeSnapshot.Train)
+        if (stop.Mode is TransitModeSnapshot.Train or TransitModeSnapshot.Metro)
         {
             AddStation(mesh, frame, terrain, stop, lineColours);
             return;
@@ -111,7 +113,8 @@ public static class TransitGeometry
         double ahead = stop.Heading, dx = Math.Cos(ahead), dy = Math.Sin(ahead), half = stop.Length / 2;
 
         // As high as the track, or the ground where that is higher and the station is in the open.
-        double level = stop.Position.Z < terrain.HeightAt(stop.Position.X, stop.Position.Y) - 1
+        bool underground = stop.Position.Z < terrain.HeightAt(stop.Position.X, stop.Position.Y) - 1;
+        double level = underground
             ? stop.Position.Z
             : Draping.HeightAt(terrain, stop.Position);
 
@@ -126,7 +129,19 @@ public static class TransitGeometry
             Solids.AddBox(mesh, frame, At(along, 1.3, 0.55), ahead, 0.25, 0.25, 3, Frame);
         }
 
-        Solids.AddBox(mesh, frame, At(0, 0.9, 3.55), ahead, stop.Length - 8, 2.6, 0.22, Roof);
+        if (underground)
+        {
+            // The back and ends of the station's hall, which is left open above to be looked into.
+            Solids.AddBox(mesh, frame, At(0, 2.1, 0), ahead, stop.Length + 4, 0.4, 3.6, Wall);
+            foreach (double end in (double[])[-half - 1.8, half + 1.8])
+            {
+                Solids.AddBox(mesh, frame, At(end, 0.2, 0), ahead, 0.4, 3.8, 3.6, Wall);
+            }
+        }
+        else
+        {
+            Solids.AddBox(mesh, frame, At(0, 0.9, 3.55), ahead, stop.Length - 8, 2.6, 0.22, Roof);
+        }
         for (int i = 0; i < Math.Max(lineColours.Count, 1); i++)
         {
             Vector4 colour = lineColours.Count == 0 ? Plate : Colour(lineColours[i]);
@@ -162,7 +177,17 @@ public static class TransitGeometry
             Solids.AddBox(mesh, frame, post, towards, 0.2, 0.2, 3, Frame);
         }
 
-        Solids.AddBox(mesh, frame, street with { Z = street.Z + 3 }, towards, 0.3, 2.6, 0.7, Sign);
+        Solids.AddBox(
+            mesh, frame, street with { Z = street.Z + 3 }, towards, 0.3, 2.6, 0.7,
+            stop.Mode == TransitModeSnapshot.Metro ? MetroSign : Sign);
+
+        // A metro station can't be seen from the street, so its way in has a tall marker to find it by.
+        if (stop.Mode == TransitModeSnapshot.Metro)
+        {
+            Solids.AddBox(mesh, frame, street with { Z = street.Z + 3.7 }, towards, 0.25, 0.25, 3, Frame);
+            Solids.AddBox(mesh, frame, street with { Z = street.Z + 6.7 }, towards, 2.4, 2.4, 2.4, MetroSign);
+            Solids.AddBox(mesh, frame, street with { Z = street.Z + 9.1 }, towards, 1.6, 1.6, 0.3, Plate);
+        }
     }
 
     /// <summary>Each line's way, as a strip in its colour along its roads; strips of lines that share one lie side by side.</summary>

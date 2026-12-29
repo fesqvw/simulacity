@@ -109,6 +109,7 @@ public static partial class SnapshotBuilder
     {
         TransitMode.Tram => TransitModeSnapshot.Tram,
         TransitMode.Train => TransitModeSnapshot.Train,
+        TransitMode.Metro => TransitModeSnapshot.Metro,
         _ => TransitModeSnapshot.Bus,
     };
 

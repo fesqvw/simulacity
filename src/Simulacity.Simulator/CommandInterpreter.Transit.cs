@@ -18,7 +18,7 @@ public sealed partial class CommandInterpreter
 
     private Outcome AddStop(string[] arguments)
     {
-        const string usage = "Usage: stop <name> <x,y> [both] [mode=bus|tram|train], with the point on the side of the road to stop on.";
+        const string usage = "Usage: stop <name> <x,y[,z]> [both] [mode=bus|tram|train|metro], with the point on the side of the road to stop on.";
         bool both = false;
         if (arguments.Length < 2)
         {
@@ -33,7 +33,7 @@ public sealed partial class CommandInterpreter
                 both = true;
             }
             else if (mode is null && option.StartsWith("mode=", StringComparison.OrdinalIgnoreCase)
-                && TryParseName(option["mode=".Length..], out TransitMode given) && given is TransitMode.Bus or TransitMode.Tram or TransitMode.Train)
+                && TryParseName(option["mode=".Length..], out TransitMode given) && Enum.IsDefined(given))
             {
                 mode = given;
             }
@@ -75,8 +75,14 @@ public sealed partial class CommandInterpreter
 
     private Outcome AddStation(string[] arguments)
     {
-        const string usage = "Usage: station <name> <x,y[,z]>, with the point on the railway.";
-        if (arguments.Length != 2)
+        const string usage = "Usage: station <name> <x,y[,z]> [mode=train|metro], with the point on the railway.";
+        TransitMode? mode = null;
+        if (arguments.Length == 3 && arguments[2].StartsWith("mode=", StringComparison.OrdinalIgnoreCase)
+            && TryParseName(arguments[2]["mode=".Length..], out TransitMode given) && World.IsStation(given))
+        {
+            mode = given;
+        }
+        else if (arguments.Length != 2)
         {
             return Fail(usage);
         }
@@ -86,10 +92,14 @@ public sealed partial class CommandInterpreter
             return failure!.Value;
         }
 
+        var at = new RoadPoint(track.Id, along);
+        TransitMode kind = mode ?? (World.IsUnderground(at) ? TransitMode.Metro : TransitMode.Train);
         try
         {
-            World.AddStop(arguments[0], new RoadPoint(track.Id, along), forward: true, TransitMode.Train, both: true);
-            return Ok($"Added station {arguments[0]} on railway {track.Id}, {Format(along)} m along.", changed: true);
+            World.AddStop(arguments[0], at, forward: true, kind, both: true);
+            return Ok(
+                $"Added {(kind == TransitMode.Metro ? "metro station" : "station")} {arguments[0]} on railway {track.Id}, {Format(along)} m along.",
+                changed: true);
         }
         catch (ArgumentException exception)
         {
@@ -112,7 +122,7 @@ public sealed partial class CommandInterpreter
         (TravelModes by, string way) = mode switch
         {
             TransitMode.Tram => (TravelModes.Tram, "track"),
-            TransitMode.Train => (TravelModes.Train, "railway"),
+            TransitMode.Train or TransitMode.Metro => (TravelModes.Train, "railway"),
             _ => (TravelModes.Car, "road"),
         };
         if (!World.Roads.TryFindRoadNear(point, StopReach, out road, out along, by))
@@ -126,7 +136,12 @@ public sealed partial class CommandInterpreter
 
     private static string ModeName(TransitMode? mode) => (mode ?? TransitMode.Bus).ToString().ToLowerInvariant();
 
-    private static string Vehicles(TransitMode mode) => mode == TransitMode.Bus ? "buses" : $"{ModeName(mode)}s";
+    private static string Vehicles(TransitMode mode) => mode switch
+    {
+        TransitMode.Bus => "buses",
+        TransitMode.Tram => "trams",
+        _ => "trains",
+    };
 
     private Outcome RemoveStop(string[] arguments)
     {
@@ -175,7 +190,7 @@ public sealed partial class CommandInterpreter
 
     private Outcome AddLine(string[] arguments)
     {
-        const string usage = "Usage: line <bus|tram|train> <name> <stop> <stop>… [return|loop] [every=<s>] [capacity=<n>].";
+        const string usage = "Usage: line <bus|tram|train|metro> <name> <stop> <stop>… [return|loop] [every=<s>] [capacity=<n>].";
         if (arguments.Length < 4 || !TryParseName(arguments[0], out TransitMode mode))
         {
             return Fail(usage);
@@ -223,7 +238,8 @@ public sealed partial class CommandInterpreter
         try
         {
             Line line = World.AddLine(
-                arguments[1], mode, stops, shape ?? LineShape.OneWay, every ?? 300, capacity ?? mode switch { TransitMode.Tram => 200, TransitMode.Train => 400, _ => 70 });
+                arguments[1], mode, stops, shape ?? LineShape.OneWay, every ?? (mode == TransitMode.Metro ? 180 : 300),
+                capacity ?? mode switch { TransitMode.Tram => 200, TransitMode.Train => 400, TransitMode.Metro => 600, _ => 70 });
             return Ok($"Added {ModeName(line.Mode)} line {line.Name}: {DescribeLine(line)}.", changed: true);
         }
         catch (ArgumentException exception)
@@ -272,7 +288,7 @@ public sealed partial class CommandInterpreter
             int out_ = Simulation.Transit?.Vehicles.Count(agent => agent.Line == line.Id) ?? 0;
             text.AppendLine().Append(
                 CultureInfo.InvariantCulture,
-                $"  {line.Name} ({ModeName(line.Mode)}): {DescribeLine(line)}; {out_} {(out_ == 1 ? ModeName(line.Mode) : Vehicles(line.Mode))} out, {Simulation.Transit?.DeparturesOf(line.Id) ?? 0} sent; {Simulation.Transit?.WaitingFor(line.Id) ?? 0} waiting, {Simulation.Transit?.CarriedOn(line.Id) ?? 0} carried, {Simulation.Transit?.LeftBehindOn(line.Id) ?? 0} left behind");
+                $"  {line.Name} ({ModeName(line.Mode)}): {DescribeLine(line)}; {out_} {(out_ == 1 ? (World.IsStation(line.Mode) ? "train" : ModeName(line.Mode)) : Vehicles(line.Mode))} out, {Simulation.Transit?.DeparturesOf(line.Id) ?? 0} sent; {Simulation.Transit?.WaitingFor(line.Id) ?? 0} waiting, {Simulation.Transit?.CarriedOn(line.Id) ?? 0} carried, {Simulation.Transit?.LeftBehindOn(line.Id) ?? 0} left behind");
         }
 
         return text.ToString();

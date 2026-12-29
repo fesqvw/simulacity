@@ -25,7 +25,8 @@ public static class TransitKey
 
         bool trams = transit.Stops.Any(stop => stop.Mode == TransitModeSnapshot.Tram);
         bool trains = transit.Stops.Any(stop => stop.Mode == TransitModeSnapshot.Train);
-        bool buses = (!trams && !trains) || transit.Stops.Any(stop => stop.Mode == TransitModeSnapshot.Bus);
+        bool metro = transit.Stops.Any(stop => stop.Mode == TransitModeSnapshot.Metro);
+        bool buses = (!trams && !trains && !metro) || transit.Stops.Any(stop => stop.Mode == TransitModeSnapshot.Bus);
 
         // What a digit after a stop means is said once, after the first kind of stop.
         var keys = new List<(char Stop, string StopName, char Vehicle, string VehicleName)>();
@@ -42,6 +43,11 @@ public static class TransitKey
         if (trains)
         {
             keys.Add((MapView.TrainStation, "station", MapView.Train, "train"));
+        }
+
+        if (metro)
+        {
+            keys.Add((MapView.MetroStation, "metro station", MapView.Train, "metro train"));
         }
 
         var text = new StringBuilder();

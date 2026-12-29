@@ -267,3 +267,16 @@ line train 4 Fields Harbour return every=200
 # Someone who takes the train: added after the line, like the bus riders.
 agent person 100,100
 send a17 900,100
+
+# --- Subway (decision 0051)
+# Railway given heights below the ground runs in tunnel, under whatever is above it. A station there is a metro
+# station ('mode=' says otherwise), and 'line metro' runs longer trains more often. This one runs 10 m under downtown
+# and the river. The renderers draw railway in tunnel as '-' and metro stations as 'U'; in the 3D one, U looks
+# through the ground.
+rail 140,350,-10 920,350,-10
+station Central 250,350,-10
+station Docks 820,350,-10
+line metro M Central Docks return every=180
+# Someone who takes the subway.
+agent person 300,300
+send a18 900,400

@@ -274,6 +274,67 @@ public class TrainTests : InterpreterTest
     }
 
     [Fact]
+    public async Task A_station_in_a_tunnel_is_a_metro_station_reached_by_longer_stairs()
+    {
+        await RunAllAsync(
+            "road 20,100 1980,100", "rail 20,140,-10 1980,140,-10", "station West 200,140", "station East 1600,140,-10",
+            "line metro 1 West East return", "agent person 20,100", "send a1 1980,100");
+
+        Stop[] stations = [.. World.Transit.Stops];
+        Assert.All(stations, stop => Assert.Equal(TransitMode.Metro, stop.Mode));
+        Line line = Assert.Single(World.Transit.Lines);
+        Assert.Equal((180.0, 600), (line.IntervalSeconds, line.Capacity));
+        Agent person = Simulation.Agents.Single(agent => agent.Kind == AgentKind.Person);
+        double lowest = 0;
+        bool rode = false;
+
+        for (int tick = 0; tick < 900 && person.State != AgentState.Arrived; tick++)
+        {
+            Simulation.Step();
+            lowest = Math.Min(lowest, person.Position.Z);
+            rode |= person.RidingIn is { Length: 90, Kind: AgentKind.Train };
+        }
+
+        Assert.Equal((-10.0, true, AgentState.Arrived), (lowest, rode, person.State));
+    }
+
+    [Fact]
+    public async Task A_station_can_be_said_to_be_of_either_kind_and_a_line_takes_only_its_own()
+    {
+        await RunAllAsync(
+            "road 20,100 1980,100", "rail 20,140,-10 1980,140,-10", "station A 200,140 mode=train", "station B 900,140");
+
+        Assert.Contains("not a metro stop", (await _interpreter.ExecuteAsync("line metro 1 A B")).Output);
+        Assert.Contains("not a train stop", (await _interpreter.ExecuteAsync("line train 1 A B")).Output);
+        Assert.False((await _interpreter.ExecuteAsync("station C 1500,140 mode=bus")).Succeeded);
+    }
+
+    [Fact]
+    public async Task The_renderers_draw_the_subway_under_the_ground()
+    {
+        await RunAllAsync(
+            "road 20,100 1980,100", "rail 20,140,-10 1980,140,-10", "station West 200,140", "station East 1600,140",
+            "line metro 1 West East return", "step 20");
+        SimulationSnapshot snapshot = _publisher.Published[^1];
+
+        Assert.All(snapshot.Transit.Stops, stop => Assert.Equal(TransitModeSnapshot.Metro, stop.Mode));
+        string map = string.Concat(MapView.Draw(snapshot, 200, 40));
+        Assert.All(new[] { MapView.RailTunnel, MapView.MetroStation, MapView.Train }, symbol => Assert.Contains(symbol, map));
+        Assert.Contains("U metro station", TransitKey.Legend(snapshot.Transit, showRoutes: false).Text);
+        Assert.Contains("Metro lines: 1", InfoLine.Describe(snapshot, 0, 0, 1));
+
+        var animator = new AgentAnimator();
+        animator.Apply(new SnapshotTracker().Next(new ReceivedSnapshot(snapshot, 0, 1)), 0);
+        AgentPose pose = animator.Step(0).First(drawn => drawn.Kind == AgentSnapshotKind.Train);
+        Assert.Equal(-10, pose.Front.Z, 3);
+        Assert.Equal(90, new PolylinePath(pose.Body!).Length, 3);
+
+        var terrain = new TerrainSurface(snapshot.Land);
+        RoadMeshes meshes = RoadMeshBuilder.BuildRoads(new RoadLayout(snapshot.Roads), terrain, new MapFrame(snapshot.Land));
+        Assert.False(meshes.Underground.IsEmpty);
+    }
+
+    [Fact]
     public async Task The_renderers_draw_railway_stations_and_the_whole_of_a_train()
     {
         await LineAsync("every=600");

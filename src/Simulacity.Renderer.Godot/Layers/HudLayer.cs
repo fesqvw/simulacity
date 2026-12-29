@@ -227,6 +227,7 @@ public partial class HudLayer : RenderLayer
             ("Height colours", "H"),
             ("Speed limits", "L"),
             ("Line routes", "T"),
+            ("Underground", "U"),
             ("Hide all text", "I"),
             ("Quit", "Esc"),
         ];
@@ -314,7 +315,7 @@ public partial class HudLayer : RenderLayer
             child.QueueFree();
         }
 
-        _busLines.AddChild(Title($"{(Context.Latest?.Current.Transit.Lines.Any(line => line.Mode == Simulacity.Contracts.TransitModeSnapshot.Tram) == true ? "" : "BUS ")}LINES  (routes {(Context.Options.BusRoutes ? "shown" : "hidden")}, T)"));
+        _busLines.AddChild(Title($"{(Context.Latest?.Current.Transit.Lines.Any(line => line.Mode != Simulacity.Contracts.TransitModeSnapshot.Bus) == true ? "" : "BUS ")}LINES  (routes {(Context.Options.BusRoutes ? "shown" : "hidden")}, T)"));
         foreach ((int colour, string text) in lines)
         {
             _busLines.AddChild(Swatch(TransitGeometry.Colour(colour), text));

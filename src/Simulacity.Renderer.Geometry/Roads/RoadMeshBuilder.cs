@@ -8,6 +8,9 @@ public sealed record RoadMeshes(MeshData Surface, MeshData Structures)
 {
     /// <summary>What shows where tunnels run, drawn see-through over the ground.</summary>
     public MeshData Trace { get; init; } = new();
+
+    /// <summary>The track of railway where it runs out of sight, at its true depth, for looking through the ground.</summary>
+    public MeshData Underground { get; init; } = new();
 }
 
 /// <summary>
@@ -48,7 +51,7 @@ public static class RoadMeshBuilder
             TunnelStructures.Add(builder.Structures, frame, surface, cut);
         }
 
-        return new RoadMeshes(builder.Surface, builder.Structures) { Trace = builder.Trace };
+        return new RoadMeshes(builder.Surface, builder.Structures) { Trace = builder.Trace, Underground = builder.Underground };
     }
 
     public static RoadMeshes BuildJunctions(RoadLayout layout, TerrainSurface surface, MapFrame frame)
@@ -76,6 +79,8 @@ public static class RoadMeshBuilder
         public MeshData Structures { get; } = new();
 
         public MeshData Trace { get; } = new();
+
+        public MeshData Underground { get; } = new();
 
         private readonly HashSet<int> _tramways =
             [.. layout.Segments.Where(s => s.Kind == RoadKindSnapshot.Tramway).Select(s => s.Id)];
@@ -775,9 +780,38 @@ public static class RoadMeshBuilder
             return false;
         }
 
+        // The bed, sleepers and rails of a railway in a tunnel, not draped over the ground.
+        private void BuriedTrack(PolylinePath path, double from, double to)
+        {
+            IReadOnlyList<Position> centre = new PolylinePath(path.Slice(from, to)).Resample(surface.CellSize / 4);
+            Ribbons.Add(Underground, frame, centre, RoadDimensions.HalfWidthFor(1) * 2, RoadColours.TunnelBed, 0);
+            double middle = RoadDimensions.LaneCentre(0);
+            IReadOnlyList<Position> Raised(IReadOnlyList<Position> points, double lift) =>
+                [.. points.Select(point => point with { Z = point.Z + lift })];
+            foreach (double track in (double[])[-middle, middle])
+            {
+                for (double at = from + 0.4; at + 0.3 < to; at += 1.4)
+                {
+                    Ribbons.Add(
+                        Underground, frame, Raised([path.At(at).Position, path.At(at + 0.3).Position], 0.02), 2.6,
+                        RoadColours.Sleeper, track);
+                }
+
+                foreach (double rail in (double[])[track - RoadDimensions.HalfGauge, track + RoadDimensions.HalfGauge])
+                {
+                    Ribbons.Add(Underground, frame, Raised(centre, 0.05), RoadDimensions.TramRailWidth, RoadColours.TramRail, rail);
+                }
+            }
+        }
+
         // A faint band with dashed edges on the ground (or water) above a tunnel, so its course can be seen.
         private void TunnelTrace(RoadSegmentSnapshot segment, PolylinePath path, double from, double to)
         {
+            if (segment.Kind == RoadKindSnapshot.Rail)
+            {
+                BuriedTrack(path, from, to);
+            }
+
             bool footpath = segment.Kind == RoadKindSnapshot.Footpath;
             double leftWidth = footpath ? RoadDimensions.PavementWidth / 2 : RoadDimensions.HalfWidthFor(segment.LanesBackward);
             double rightWidth = footpath ? leftWidth : RoadDimensions.HalfWidthFor(segment.LanesForward);

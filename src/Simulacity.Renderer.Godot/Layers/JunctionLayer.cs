@@ -11,8 +11,8 @@ namespace Simulacity.Renderer.GodotView.Layers;
 /// </summary>
 public partial class JunctionLayer : RenderLayer
 {
-    private readonly Material _surface = Meshes.VertexColoured();
-    private readonly Material _structures = Meshes.VertexColoured(roughness: 0.85f);
+    private readonly StandardMaterial3D _surface = Meshes.VertexColoured();
+    private readonly StandardMaterial3D _structures = Meshes.VertexColoured(roughness: 0.85f);
     private readonly Material _litRed = Lamp(RoadColours.Red, lit: true);
     private readonly Material _litGreen = Lamp(RoadColours.Green, lit: true);
     private readonly Material _darkRed = Lamp(RoadColours.Red, lit: false);
@@ -30,6 +30,14 @@ public partial class JunctionLayer : RenderLayer
         AddChild(_surfaceMesh);
         AddChild(_structureMesh);
         AddChild(_signalNodes);
+        OptionsChanged();
+    }
+
+    // Looking through the ground, what lies on it is faint.
+    public override void OptionsChanged()
+    {
+        Meshes.Fade(_surface, Context.Options.Underground);
+        Meshes.Fade(_structures, Context.Options.Underground);
     }
 
     public override void Apply(SnapshotUpdate update)

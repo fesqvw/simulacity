@@ -17,6 +17,9 @@ public sealed class AgentOptions
     /// <summary>How long a train is, in metres.</summary>
     public const double DefaultTrainLength = 60;
 
+    /// <summary>How long a metro train is, in metres.</summary>
+    public const double DefaultMetroLength = 90;
+
     /// <summary>The default rate at which a tram picks up speed, in metres per second squared.</summary>
     public const double DefaultTramAcceleration = 1.2;
 

@@ -18,6 +18,13 @@ public static class Meshes
         Roughness = roughness,
     };
 
+    /// <summary>Makes a material of vertex colours see-through, or solid again.</summary>
+    public static void Fade(StandardMaterial3D material, bool faded)
+    {
+        material.Transparency = faded ? BaseMaterial3D.TransparencyEnum.Alpha : BaseMaterial3D.TransparencyEnum.Disabled;
+        material.AlbedoColor = new Color(1, 1, 1, faded ? 0.3f : 1);
+    }
+
     /// <summary>A mesh instance for the data, or one with no mesh if it is empty.</summary>
     public static MeshInstance3D Instance(MeshData data, Material material)
     {

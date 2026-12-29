@@ -124,10 +124,18 @@ public sealed partial class World
     }
 
     /// <summary>Whether a mode's stops are stations, on the railway and reached on foot from the street.</summary>
-    public static bool IsStation(TransitMode mode) => mode == TransitMode.Train;
+    public static bool IsStation(TransitMode mode) => mode is TransitMode.Train or TransitMode.Metro;
 
     /// <summary>How long a station's platforms are for a mode, which is as long as its trains, in metres.</summary>
-    public static double PlatformLength(TransitMode mode) => AgentOptions.DefaultTrainLength;
+    public static double PlatformLength(TransitMode mode) =>
+        mode == TransitMode.Metro ? AgentOptions.DefaultMetroLength : AgentOptions.DefaultTrainLength;
+
+    /// <summary>Whether a place on a segment is underground, where a station is a metro station unless said otherwise.</summary>
+    public bool IsUnderground(RoadPoint at)
+    {
+        Point3 point = Polyline.SampleAt(Roads.PolylineOf(at.Segment), at.Offset).Position;
+        return Land.TryGetGroundElevation(point, out double ground) && point.Z < ground - 1;
+    }
 
     /// <summary>
     /// Why a station's platform can't be at a place on the railway, or <see langword="null"/> if it can: it is
@@ -215,9 +223,9 @@ public sealed partial class World
             throw new ArgumentException($"There is already a line called {name}.");
         }
 
-        if (mode is not (TransitMode.Bus or TransitMode.Tram or TransitMode.Train))
+        if (!Enum.IsDefined(mode))
         {
-            throw new ArgumentException("Only bus, tram and train lines can run so far.");
+            throw new ArgumentException("There is no such kind of line.");
         }
 
         if (!double.IsFinite(intervalSeconds) || intervalSeconds < 10)

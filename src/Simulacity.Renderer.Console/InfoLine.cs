@@ -43,14 +43,17 @@ public static class InfoLine
             + $"View centre ({centreX:0}, {centreY:0}) m, {metresPerRow:0.##} m per row");
     }
 
-    // How many lines there are of each kind, leaving trams and trains out where there are none.
+    // How many lines there are of each kind, leaving those on rails out where there are none.
     private static string LineCounts(TransitSnapshot transit)
     {
         int trams = transit.Lines.Count(line => line.Mode == TransitModeSnapshot.Tram);
         string tramLines = trams == 0 ? string.Empty : string.Create(CultureInfo.InvariantCulture, $"Tram lines: {trams}   ");
         int trains = transit.Lines.Count(line => line.Mode == TransitModeSnapshot.Train);
         string trainLines = trains == 0 ? string.Empty : string.Create(CultureInfo.InvariantCulture, $"Train lines: {trains}   ");
-        return string.Create(CultureInfo.InvariantCulture, $"Bus lines: {transit.Lines.Count - trams - trains}   ") + tramLines + trainLines;
+        int metros = transit.Lines.Count(line => line.Mode == TransitModeSnapshot.Metro);
+        string metroLines = metros == 0 ? string.Empty : string.Create(CultureInfo.InvariantCulture, $"Metro lines: {metros}   ");
+        return string.Create(CultureInfo.InvariantCulture, $"Bus lines: {transit.Lines.Count - trams - trains - metros}   ")
+            + tramLines + trainLines + metroLines;
     }
 
     /// <summary>Writes the city's day and time of day, such as Day 0 07:30. Whole minutes, rounded down.</summary>

@@ -28,6 +28,9 @@ public static class RoadColours
     /// <summary>The bed of a railway, greyer than a tramway's.</summary>
     public static readonly Vector4 RailBallast = new(0.40f, 0.37f, 0.35f, 1);
 
+    /// <summary>The floor of a railway tunnel, lighter than the ground so that it shows through it.</summary>
+    public static readonly Vector4 TunnelBed = new(0.70f, 0.66f, 0.60f, 1);
+
     public static readonly Vector4 Sleeper = new(0.24f, 0.18f, 0.13f, 1);
     public static readonly Vector4 TramRail = new(0.80f, 0.83f, 0.87f, 1);
 

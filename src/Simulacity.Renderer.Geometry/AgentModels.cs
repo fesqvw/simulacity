@@ -23,7 +23,7 @@ public static class AgentModels
     public const float TrainWidth = 2.9f;
 
     /// <summary>About how long one carriage of a train is, in metres.</summary>
-    public const float TrainCarLength = 20;
+    public const float TrainCarLength = 18;
 
     private static readonly Vector4 White = new(1, 1, 1, 1);
     private static readonly Vector4 Glass = new(0.16f, 0.21f, 0.27f, 1);

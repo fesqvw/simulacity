@@ -189,6 +189,12 @@ public static class MapView
     /// <summary>The character for the platform of a train station.</summary>
     public const char TrainStation = 'T';
 
+    /// <summary>The character for railway below the ground.</summary>
+    public const char RailTunnel = '-';
+
+    /// <summary>The character for the platform of a metro station.</summary>
+    public const char MetroStation = 'U';
+
     /// <summary>The character for anything off the map.</summary>
     public const char OffMap = ' ';
 
@@ -203,6 +209,9 @@ public static class MapView
 
     /// <summary>What is added to the key while the map has railway.</summary>
     public const string RailLegend = "   % railway";
+
+    /// <summary>What is added to the key while railway runs underground.</summary>
+    public const string RailTunnelLegend = "   - railway tunnel";
 
     /// <summary>What is added to the key while the map has traffic signals.</summary>
     public const string SignalLegend = "   S signals   g green   x red";
@@ -402,6 +411,7 @@ public static class MapView
             {
                 TransitModeSnapshot.Tram => TramStop,
                 TransitModeSnapshot.Train => TrainStation,
+                TransitModeSnapshot.Metro => MetroStation,
                 _ => Stop,
             };
             canvas.Plot(stop.Position.X, stop.Position.Y, symbol, StopLayer, colours is [var only] ? only : null);
@@ -587,7 +597,7 @@ public static class MapView
             (char symbol, int layer) = stretch.Level switch
             {
                 RoadLevelKind.Bridge => (Bridge, BridgeLayer),
-                RoadLevelKind.Tunnel => (Tunnel, TunnelLayer),
+                RoadLevelKind.Tunnel => (kind == RoadKindSnapshot.Rail ? RailTunnel : Tunnel, TunnelLayer),
                 _ => kind switch
                 {
                     RoadKindSnapshot.Footpath => (Footpath, FootpathLayer),

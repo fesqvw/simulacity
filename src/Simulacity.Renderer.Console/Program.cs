@@ -244,6 +244,11 @@ internal sealed class Screen
         string railway = _snapshot.Roads.Segments.Any(segment => segment.Kind == RoadKindSnapshot.Rail)
             ? MapView.RailLegend
             : string.Empty;
+        if (_snapshot.Roads.Segments.Any(segment => segment.Kind == RoadKindSnapshot.Rail
+            && segment.Stretches.Any(stretch => stretch.Level == RoadLevelKind.Tunnel)))
+        {
+            railway += MapView.RailTunnelLegend;
+        }
         lines.Add(new Line(
             (_showSpeedLimits ? MapView.SpeedLimitLegend : MapView.Legend) + footpaths + railway + tramTrack + signals + crossings));
         lines.Add(new Line(buildingsText, colour ? buildingsColoured : null));

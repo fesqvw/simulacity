@@ -116,19 +116,22 @@ public sealed partial class CommandInterpreter(
                                        on a land cell
           remove-building <building>   remove a building
           buildings                    list the buildings
-          stop <name> <x,y> [both] [mode=bus|tram|train]
+          stop <name> <x,y[,z]> [both] [mode=bus|tram|train|metro]
                                        add a stop on the road, tramway or railway by the point,
                                        on that side of it (traffic keeps right); with both, one
                                        each side
-          station <name> <x,y[,z]>     add a station on the railway by the point, with a platform
-                                       for each track, within 100 m of a pavement or footpath
+          station <name> <x,y[,z]> [mode=train|metro]
+                                       add a station on the railway by the point, with a platform
+                                       for each track, within 100 m of a pavement or footpath;
+                                       a metro station (90 m platforms, not 60) if underground
           remove-stop <name>           remove the stops of that name
           stops                        list the stops
-          line <bus|tram|train> <name> <stop> <stop>… [return|loop] [every=<s>] [capacity=<n>]
+          line <bus|tram|train|metro> <name> <stop> <stop>… [return|loop] [every=<s>] [capacity=<n>]
                                        run buses, trams or trains along stops of their kind, one every
-                                       s seconds (default 300), each holding n (default 70 on a
-                                       bus, 200 on a tram, 400 on a train). With return they also come back;
-                                       with loop they go on from the last to the first
+                                       s seconds (default 300, 180 on a metro), each holding n
+                                       (default 70 on a bus, 200 on a tram, 400 on a train, 600
+                                       on a metro). With return they also come back; with loop
+                                       they go on from the last to the first
           remove-line <name>           remove a line and its vehicles
           lines                        list the lines and their vehicles
           agent <person|vehicle|bus|tram> <node>
