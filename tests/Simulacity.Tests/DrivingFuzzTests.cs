@@ -55,12 +55,18 @@ public class DrivingFuzzTests(ITestOutputHelper output)
     public void The_same_holds_with_trams_among_the_cars(int pitch, int lanes) =>
         Run(pitch, lanes, hardStopsAllowed: 0, fast: false, trams: true);
 
-    private void Run(int pitch, int lanes, int hardStopsAllowed, bool fast, bool buses = false, bool trams = false)
+    // Where a vehicle once replanned in behind one it could not stop for (decision 0063).
+    [Fact]
+    public void Taking_another_way_never_stops_a_vehicle_dead() =>
+        Run(25, 3, hardStopsAllowed: 0, fast: false, seeds: [240, 324, 419, 440]);
+
+    private void Run(
+        int pitch, int lanes, int hardStopsAllowed, bool fast, bool buses = false, bool trams = false, int[]? seeds = null)
     {
         long moves = 0;
         var hardStops = new List<string>();
         int trips = 0, gaveUp = 0, lines = 0, onRed = 0;
-        for (int seed = 0; seed < (fast ? 40 : 80); seed++)
+        foreach (int seed in seeds ?? [.. Enumerable.Range(0, fast ? 40 : 80)])
         {
             var random = new Random(seed);
             var world = new World(new LandGrid(100, 100, 10));
@@ -186,7 +192,7 @@ public class DrivingFuzzTests(ITestOutputHelper output)
 
         output.WriteLine($"{trips} trips, {gaveUp} given up, {moves} moves, {lines} signalled stop lines crossed, {onRed} of them after amber");
         Assert.True(hardStops.Count <= hardStopsAllowed, string.Join(Environment.NewLine, hardStops));
-        Assert.True(moves > 500_000 && lines > 1000, $"{moves} moves, {lines} lines");
+        Assert.True(seeds is not null || (moves > 500_000 && lines > 1000), $"{moves} moves, {lines} lines");
         Assert.True(gaveUp < trips / 50, $"{gaveUp} of {trips} trips given up");
     }
 
