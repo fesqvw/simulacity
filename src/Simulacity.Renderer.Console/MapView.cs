@@ -15,8 +15,11 @@ namespace Simulacity.Renderer.Console;
 /// <param name="MetresPerRow">How many metres each row of characters covers from north to south.</param>
 public sealed record MapViewport(double West, double North, double MetresPerRow)
 {
-    /// <summary>The most detail: four rows per cell.</summary>
+    /// <summary>The least detail the closest zoom has: four rows per cell, where cells are small (decision 0068).</summary>
     private const double MostRowsPerCell = 4;
+
+    /// <summary>The closest zoom, in metres per row: a lane is then about five rows or ten columns wide.</summary>
+    private const double FinestMetresPerRow = 0.625;
 
     /// <summary>How many metres each column of characters covers from west to east.</summary>
     public double MetresPerColumn => MetresPerRow / 2;
@@ -73,13 +76,13 @@ public sealed record MapViewport(double West, double North, double MetresPerRow)
 
     /// <summary>
     /// Zooms in (positive steps) or out (negative steps) by a factor of two each, keeping the same
-    /// place in the middle. It stops at four rows per cell, and when the whole map fits.
+    /// place in the middle. It stops at 0.625 m per row (or four rows per cell, if that is closer), and when the whole map fits.
     /// </summary>
     public MapViewport Zoom(int stepsIn, LandSnapshot land, int columns, int rows)
     {
         ArgumentNullException.ThrowIfNull(land);
 
-        double finest = land.CellSize / MostRowsPerCell;
+        double finest = Math.Min(land.CellSize / MostRowsPerCell, FinestMetresPerRow);
         double coarsest = Math.Max(Fit(land, columns, rows).MetresPerRow, finest);
         double metresPerRow = Math.Clamp(MetresPerRow / Math.Pow(2, stepsIn), finest, coarsest);
         (double x, double y) = Centre(columns, rows);
@@ -791,4 +794,7 @@ public sealed record MapPicture(IReadOnlyList<string> Rows, LandKind?[,] LandUnd
 {
     /// <summary>By [row, column], the colour of the bus line a character belongs to, or null (decision 0050).</summary>
     public int?[,]? Lines { get; init; }
+
+    /// <summary>By [row, column], colours of their own for characters of a close-up view (decision 0068), or null.</summary>
+    public (int Background, int Foreground)?[,]? Colours { get; init; }
 }

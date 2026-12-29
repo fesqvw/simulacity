@@ -50,7 +50,7 @@ See [decision 0006](docs/decisions/0006-solution-layout.md) for the full rationa
 - `src/Simulacity.Renderer.Godot`: the 3D renderer (Godot 4.8 .NET, [decision 0033](docs/decisions/0033-godot-renderer.md)), one layer class per concern in `Layers`. Like the console renderer, it must never reference `Simulacity.Core`.
 - `src/Simulacity.Renderer.Geometry`: the 3D renderer's meshes, animation and text, free of Godot so tests cover it.
 - `scripts`: `godot-screenshot.sh`, `godot-record.sh` (records movement and checks it against the data) and `ci/`. They take the Godot binary from `GODOT`. `.github/workflows/ci.yml` runs on pushes to `main` and on pull requests.
-- `src/Simulacity.Renderer.Console`: the renderer console app. Must never reference `Simulacity.Core`. `MapView` draws a snapshot as text, through a `MapViewport`; `HeightShading`, `BuildingColours` and `AgentColours` colour it, and `InfoLine` writes the line above the map.
+- `src/Simulacity.Renderer.Console`: the renderer console app. Must never reference `Simulacity.Core`. `MapView` draws a snapshot as text, through a `MapViewport`; closer than 3 m per row `DetailView` draws it to size instead, using the road layout in `Renderer.Geometry` ([decision 0068](docs/decisions/0068-console-close-up.md)); `HeightShading`, `BuildingColours` and `AgentColours` colour it, and `InfoLine` writes the line above the map.
 - `tests/Simulacity.Tests`: xUnit tests.
 - `maps`: map scripts, copied next to the simulator. `maps/starter.txt` is the starting map the simulator loads ([decision 0013](docs/decisions/0013-map-scripts.md)). When you add a feature, add a section for it there; `StarterMapTests` checks every command in it succeeds. Name road ends by position, never by node ID.
 

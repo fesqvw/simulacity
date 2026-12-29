@@ -13,6 +13,9 @@ Console.CancelKeyPress += (_, e) =>
     exit.Cancel();
 };
 
+// Close-up views are drawn with line and block characters.
+Console.OutputEncoding = System.Text.Encoding.UTF8;
+
 var screen = new Screen();
 await using var receiver = new NamedPipeStateReceiver();
 receiver.ConnectionChanged += connected =>
@@ -78,6 +81,8 @@ internal sealed class Screen
     private bool _showHeights = true;
     private bool _showSpeedLimits;
     private bool _showRoutes;
+    private DetailScene? _scene;
+    private readonly ScreenDiff _diff = new();
 
     public static void RestoreCursor()
     {
@@ -218,7 +223,13 @@ internal sealed class Screen
         LandSnapshot land = _snapshot.Land;
         (double centreX, double centreY) = _view.Centre(_space.Columns, _space.Rows);
         string info = InfoLine.Describe(_snapshot, centreX, centreY, _view.MetresPerRow);
-        MapPicture picture = MapView.Render(_snapshot, _view, _space.Columns, _space.Rows, _showSpeedLimits, _showRoutes);
+        // Close by, roads and vehicles are drawn to size (decision 0068).
+        bool close = DetailView.Applies(_view);
+        MapPicture picture = close
+            ? DetailView.Render(
+                _snapshot, _scene = DetailScene.For(_snapshot, _scene), _view, _space.Columns, _space.Rows,
+                _showSpeedLimits, _showRoutes)
+            : MapView.Render(_snapshot, _view, _space.Columns, _space.Rows, _showSpeedLimits, _showRoutes);
 
         // Colours only make sense in a terminal. Height is shown as the background of the land (decision 0015).
         bool colour = _showHeights && !Console.IsOutputRedirected;
@@ -257,8 +268,9 @@ internal sealed class Screen
         {
             railway += MapView.RailTunnelLegend;
         }
-        lines.Add(new Line(
-            (_showSpeedLimits ? MapView.SpeedLimitLegend : MapView.Legend) + footpaths + railway + tramTrack + signals + crossings));
+        lines.Add(new Line(close
+            ? DetailView.Legend
+            : (_showSpeedLimits ? MapView.SpeedLimitLegend : MapView.Legend) + footpaths + railway + tramTrack + signals + crossings));
         lines.Add(new Line(buildingsText, colour ? buildingsColoured : null));
         lines.Add(new Line(agentsText, colour ? agentsColoured : null));
         TransitSnapshot transit = _snapshot.Transit;
@@ -273,7 +285,7 @@ internal sealed class Screen
         Write(lines);
     }
 
-    /// <summary>Draws over the whole window from the top, so a redraw doesn't flicker.</summary>
+    /// <summary>Writes over the lines that changed, without clearing the window, so a redraw doesn't flicker.</summary>
     private void Write(IReadOnlyList<Line> lines)
     {
         if (Console.IsOutputRedirected)
@@ -292,34 +304,26 @@ internal sealed class Screen
         if ((width, height) != _window)
         {
             Console.Clear();
+            _diff.Reset();
             _window = (width, height);
         }
 
         Console.CursorVisible = false;
-        Console.SetCursorPosition(0, 0);
-        var text = new System.Text.StringBuilder();
         List<Line> all = [new(Heading), new(string.Empty), .. lines];
-        for (int row = 0; row < Math.Min(all.Count, height - 1); row++)
+        var rows = new string[height - 1];
+        for (int row = 0; row < rows.Length; row++)
         {
-            Line line = all[row];
-            if (line.Text.Length >= width)
-            {
-                text.Append(line.Text[..(width - 1)]); // Too long to colour safely, so plain and cut.
-            }
-            else
-            {
-                text.Append(line.Coloured ?? line.Text).Append(' ', width - 1 - line.Text.Length);
-            }
-
-            text.Append('\n');
+            Line line = row < all.Count ? all[row] : new(string.Empty);
+            rows[row] = line.Text.Length >= width
+                ? line.Text[..(width - 1)] // Too long to colour safely, so plain and cut.
+                : (line.Coloured ?? line.Text) + new string(' ', width - 1 - line.Text.Length);
         }
 
-        for (int row = all.Count; row < height - 1; row++)
+        foreach ((int row, string text) in _diff.Changes(rows))
         {
-            text.Append(new string(' ', width - 1)).Append('\n');
+            Console.SetCursorPosition(0, row);
+            Console.Write(text);
         }
-
-        Console.Write(text.ToString());
     }
 
     private static bool SameMap(LandSnapshot a, LandSnapshot b) =>
