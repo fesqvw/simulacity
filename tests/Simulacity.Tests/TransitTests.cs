@@ -51,7 +51,7 @@ public class TransitTests : InterpreterTest
     [InlineData("stop return 200,97", "one word")]
     [InlineData("line bus 1 A Nowhere", "There is no stop called Nowhere.")]
     [InlineData("line bus 1 A A", "twice in a row")]
-    [InlineData("line tram 1 A C", "Only bus lines")]
+    [InlineData("line tram 1 A C", "not a tram stop")]
     [InlineData("line bus 1 A C every=1", "at least 10 seconds")]
     [InlineData("line bus 1 A", "Usage")]
     [InlineData("remove-line 9", "There is no line called 9.")]

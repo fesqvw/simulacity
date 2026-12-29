@@ -2,7 +2,7 @@
 
 A city simulation: roads, buildings, land and the people and vehicles moving through them.
 
-> **Status:** a restart that is now playable in the console: a 3D map with roads, bridges and tunnels, buildings, and people and vehicles that follow routes, queue and commute. Commuters drive, walk or take the bus; other transport, and everything else under *Planned features*, is not built yet. The previous attempt is still in the git history (commits before `9e0210f`).
+> **Status:** a restart that is now playable in the console: a 3D map with roads, bridges and tunnels, buildings, and people and vehicles that follow routes, queue and commute. Commuters drive, walk, or take a bus or tram; other transport, and everything else under *Planned features*, is not built yet. The previous attempt is still in the git history (commits before `9e0210f`).
 
 ## Vision
 
@@ -107,6 +107,8 @@ Residents can commute: `commuters on` sends the residents of the homes to jobs i
 
 Buses run on lines between stops ([decision 0050](docs/decisions/0050-public-transport.md)). `stop Market 250,197` puts a stop on the side of the road you name it on (`both` makes a pair, one each side), and `line bus 1 Homes Market Works return every=180` runs a bus every 180 s along those stops and back (`loop` goes round, and with neither it goes one way; `capacity=` sets how many a bus will carry). `stops` and `lines` list them, and `remove-stop` and `remove-line` take them away. Buses appear at the first stop, wait at each in a lay-by beside the road and drive in the same traffic as everything else. A person sent somewhere takes the bus where that is quicker than walking all the way: it walks to a stop, queues in order of arrival, boards if there is room, rides, changes if need be and walks on. Getting on and off makes a bus wait longer (1 s a person on, 0.5 s off, 40 s at most), and someone kept waiting for three intervals and 5 minutes chooses again without that line. `stops` and `lines` show who is waiting, carried and left behind; the console shows the number waiting after each `H`. The console draws stops as `H` and buses as `b` in their line's colour, and **T** shows each line's route as its number; the 3D renderer draws shelters, numbered buses in the line's colour, a list of the lines and, with **T**, their routes.
 
+Trams run like buses but on rails ([stage 3a](docs/research/public-transport.md)). `road ... tram` lays track in a street, one track each way beside the centre line, `tram s3 on` or `off` adds and removes it, and `tramway 100,100 400,100` builds track of its own that only trams use. `stop Elm 290,97 mode=tram` puts a tram stop and `line tram 3 Elm Forge` runs a line (`capacity=200` unless you say). A tram stops in its lane, so traffic behind it waits or, with a second lane, goes round. The console draws track in a street as `"`, a tramway as `;`, tram stops as `h` and trams as `t`; the 3D renderer draws rails, platforms with a T-shaped sign and two-section trams that bend at corners.
+
 The terrain can be shaped with `height` (one corner, or a rectangle of corners) and `hill`. `load <file>` runs a map script (`#` starts a comment at the start of a line or after a space), `new <width> <height>` starts an empty map of up to a million cells ([decision 0027](docs/decisions/0027-input-and-snapshot-limits.md)), and `help` lists every command.
 
 `maps/city.txt` is a larger example: a small city with twelve sets of traffic lights, a three-lane High Street with a green wave, turn lanes, two bus lines, and commuters crossing a river. Load it with `dotnet run --project src/Simulacity.Simulator -- --map maps/city.txt`.
@@ -122,7 +124,7 @@ dotnet run --project src/Simulacity.Simulator
 dotnet build && godot --path src/Simulacity.Renderer.Godot
 ```
 
-Left-drag, **WASD** or the arrows move; right or middle drag, **Q**/**E** and **R**/**V** turn and tilt; the wheel or **`+`**/**`-`** zoom. **F** fits the map, **H** toggles height colours, **L** speed limits, **T** bus routes, **F1** the controls, **I** all text, and **Esc** quits.
+Left-drag, **WASD** or the arrows move; right or middle drag, **Q**/**E** and **R**/**V** turn and tilt; the wheel or **`+`**/**`-`** zoom. **F** fits the map, **H** toggles height colours, **L** speed limits, **T** line routes, **F1** the controls, **I** all text, and **Esc** quits.
 
 ## Project layout
 
