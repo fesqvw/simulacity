@@ -21,6 +21,7 @@ public sealed partial class AgentTechnique
         at = world.Roads.ClearOfTracks(at); // Nothing stands on a railway (decision 0065).
         var agent = new Agent(new AgentId(_nextId), kind, speed, at, world.Roads) { Length = LengthOf(kind) };
         _nextId++;
+        agent.Queues = Queues;
         _agents.Add(agent);
         if (kind == AgentKind.Person)
         {
@@ -76,7 +77,7 @@ public sealed partial class AgentTechnique
             }
         }
 
-        RouteCost cost = CostFor(agent);
+        RouteCost cost = CostAroundQueues(agent);
         double start = 0;
         Route? route;
         if (PointOf(roads, agent) is { } from)
@@ -168,16 +169,18 @@ public sealed partial class AgentTechnique
     /// The way on from the end of the current step to where the agent is going, leaving out a segment if asked;
     /// <see langword="null"/> if there is none.
     /// </summary>
-    private static Route? Onward(RoadNetwork roads, Agent agent, RouteStep now, SegmentId? avoid = null)
+    private static Route? Onward(
+        RoadNetwork roads, Agent agent, RouteStep now, SegmentId? avoid = null, RouteCost? by = null)
     {
+        RouteCost cost = by ?? CostFor(agent);
         if (agent.Goal is { } goal)
         {
             return agent.EndsShort(agent.StepIndex)
                 ? new Route(now.To, [])
-                : PointRouting.FromNode(roads, now.To, goal, CostFor(agent), avoid, agent.GoalForward);
+                : PointRouting.FromNode(roads, now.To, goal, cost, avoid, agent.GoalForward);
         }
 
-        return Router.FindRoute(roads, now.To, agent.Route!.End, CostFor(agent), avoid);
+        return Router.FindRoute(roads, now.To, agent.Route!.End, cost, avoid);
     }
 
     // The same for a new goal, which may be further along the current step.

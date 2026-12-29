@@ -15,8 +15,11 @@ public readonly struct RouteCost : IEquatable<RouteCost>
 
     private readonly TravelModes _mode; // None for a car.
 
-    private RouteCost(double freeFlowSpeed, double unlimitedSpeed, TravelModes mode = TravelModes.None)
+    private readonly RoadQueues? _queues; // Those to allow for, if any.
+
+    private RouteCost(double freeFlowSpeed, double unlimitedSpeed, TravelModes mode = TravelModes.None, RoadQueues? queues = null)
     {
+        _queues = queues;
         _mode = mode;
         _freeFlowSpeed = freeFlowSpeed;
         _unlimitedSpeed = Math.Min(freeFlowSpeed, unlimitedSpeed);
@@ -60,7 +63,14 @@ public readonly struct RouteCost : IEquatable<RouteCost>
 
     /// <summary>The same cost for another kind of vehicle, such as <see cref="TravelModes.Tram"/>.</summary>
     public RouteCost For(TravelModes mode) =>
-        new(_freeFlowSpeed, _unlimitedSpeed, mode == TravelModes.Car ? TravelModes.None : mode);
+        new(_freeFlowSpeed, _unlimitedSpeed, mode == TravelModes.Car ? TravelModes.None : mode, _queues);
+
+    /// <summary>The same travel-time cost, allowing for the delay from queues (decision 0069).</summary>
+    internal RouteCost Around(RoadQueues? queues) => new(_freeFlowSpeed, _unlimitedSpeed, _mode, queues);
+
+    /// <summary>The delay from queues on a road going one way, in seconds; none for a cost by length.</summary>
+    internal double DelayOn(RoadSegment segment, bool forward) =>
+        IsTravelTime && _queues is not null ? _queues.DelayOn(segment, forward) : 0;
 
     /// <summary>Whether this minimises travel time rather than length.</summary>
     public bool IsTravelTime => _freeFlowSpeed > 0;

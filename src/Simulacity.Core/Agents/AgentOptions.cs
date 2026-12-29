@@ -54,6 +54,18 @@ public sealed class AgentOptions
     public const double DefaultLateralAcceleration = 2.5;
 
     /// <summary>
+    /// The delay that <see cref="QueueDelaySeconds"/> has where it is switched on, in seconds (decision 0069).
+    /// </summary>
+    public const double DefaultQueueDelaySeconds = 20;
+
+    /// <summary>
+    /// The delay a vehicle expects, choosing its way, for each one queueing on a lane of a road, in seconds: a new
+    /// trip goes round queues, and so does one under way when it looks again (decision 0069). Zero, the default,
+    /// takes no notice of queues. The simulator uses <see cref="DefaultQueueDelaySeconds"/>. Zero or more.
+    /// </summary>
+    public double QueueDelaySeconds { get; init; }
+
+    /// <summary>
     /// The most a vehicle's speed goes up in a second, in metres per second squared (decision 0032). Above
     /// zero; <see cref="double.PositiveInfinity"/> reaches any speed at once.
     /// </summary>
@@ -192,6 +204,11 @@ public sealed class AgentOptions
         if (!(JunctionPatienceSeconds >= 0))
         {
             throw new ArgumentOutOfRangeException(nameof(JunctionPatienceSeconds), "The time must be a number of seconds, zero or more.");
+        }
+
+        if (!double.IsFinite(QueueDelaySeconds) || QueueDelaySeconds < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(QueueDelaySeconds), "The delay must be a finite number of seconds, zero or more.");
         }
 
         if (!(RerouteAfterSeconds > 0))
