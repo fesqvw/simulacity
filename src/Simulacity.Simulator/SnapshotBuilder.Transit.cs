@@ -120,7 +120,8 @@ public static partial class SnapshotBuilder
             line.Id.Value,
             line.Name,
             (line.Id.Value - 1) % LineColours,
-            [.. line.Patterns.Select(pattern => (IReadOnlyList<int>)[.. pattern.Select(id => id.Value)])],
+            // A line can outlive its stops, suspended: those gone aren't named.
+            [.. line.Patterns.Select(pattern => (IReadOnlyList<int>)[.. pattern.Where(id => transit.Find(id) is not null).Select(id => id.Value)])],
             [.. check.Legs.Select(legs => (IReadOnlyList<int>)[.. Segments(legs)])])
         {
             Suspended = check.Suspended,
