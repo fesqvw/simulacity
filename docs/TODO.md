@@ -146,7 +146,8 @@ Plan: [research/osm/walking-and-transit.md](research/osm/walking-and-transit.md)
 - [x] Vehicle top speed apart from the speed on unsigned roads (0044)
 - [ ] Try the Utrecht test area on current data (needs the download hosts allowed)
 - [x] One-way roads, in the simulation and the importer (0067)
-- [ ] On the Utrecht map one-way streets cut throughput a lot under load (1,000 cars: 4,807 to 1,950 arrivals); check junction rules on very short segments and add roundabout priority (0067)
+- [x] Far more traffic through one-way streets: routes go round queues (1,000 cars on Utrecht: 1,900 to 4,150 arrivals) (0069)
+- [ ] 4,000 cars still jam Utrecht: entry control for large loops is next; routing round queues is off by default in Core until its rare hard stops are fixed; roundabout priority (0067, 0069)
 - [ ] Road classes, junction clusters and signals in the importer; buses against one-way traffic
 - [ ] Public transport from route relations: bus, then tram, then rail
 - [ ] Water, then buildings with their own capacity, then elevation
