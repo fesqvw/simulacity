@@ -74,12 +74,13 @@ public enum TravelModes
 /// and passed on to the pieces when the segment is split.
 /// </param>
 /// <param name="LanesForward">
-/// The number of lanes from <paramref name="Start"/> to <paramref name="End"/>, 1 or more (decision 0037). The
+/// The number of lanes from <paramref name="Start"/> to <paramref name="End"/>, 0 or more (decision 0037). The
 /// segment's polyline is the divider between the two directions, and traffic keeps to the right of it. Lane 0 is
 /// the leftmost of a direction, next to the divider. Set with <see cref="World.SetLanes"/> and passed on to the
-/// pieces when the segment is split.
+/// pieces when the segment is split. A road with no lanes one way is one-way (decision 0067).
 /// </param>
-/// <param name="LanesBackward">The number of lanes from <paramref name="End"/> to <paramref name="Start"/>, 1 or more.</param>
+/// <param name="LanesBackward">The number of lanes from <paramref name="End"/> to <paramref name="Start"/>. Both are
+/// 0 or more, and not both 0.</param>
 /// <param name="Kind">
 /// A road or a footpath (decision 0049). Vehicles never use a footpath. Its lanes are 1 and mean nothing, and it
 /// has no speed limit and no pavements. Splitting keeps the kind.
@@ -100,6 +101,15 @@ public sealed record RoadSegment(
         RoadKind.Rail => TravelModes.Train,
         _ => TravelModes.Foot | TravelModes.Car | TravelModes.Bus | (HasTram ? TravelModes.Tram : TravelModes.None),
     };
+
+    /// <summary>Whether vehicles may go along it one way only (decision 0067).</summary>
+    public bool IsOneWay => LanesForward == 0 || LanesBackward == 0;
+
+    /// <summary>The lanes going from the start node to the end node, or the other way.</summary>
+    public int LanesToward(bool forward) => forward ? LanesForward : LanesBackward;
+
+    /// <summary>Whether vehicles may go from the start node to the end node, or the other way.</summary>
+    public bool CanDrive(bool forward) => LanesToward(forward) > 0;
 
     /// <summary>Whether there is tram track in a road. Never set on a tramway, which is all track.</summary>
     public bool HasTram { get; init; }

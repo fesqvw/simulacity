@@ -257,8 +257,11 @@ internal sealed class Screen
         {
             railway += MapView.RailTunnelLegend;
         }
+        string oneWays = _snapshot.Roads.Segments.Any(segment => segment.LanesForward == 0 || segment.LanesBackward == 0)
+            ? MapView.OneWayLegend
+            : string.Empty;
         lines.Add(new Line(
-            (_showSpeedLimits ? MapView.SpeedLimitLegend : MapView.Legend) + footpaths + railway + tramTrack + signals + crossings));
+            (_showSpeedLimits ? MapView.SpeedLimitLegend : MapView.Legend) + footpaths + railway + tramTrack + oneWays + signals + crossings));
         lines.Add(new Line(buildingsText, colour ? buildingsColoured : null));
         lines.Add(new Line(agentsText, colour ? agentsColoured : null));
         TransitSnapshot transit = _snapshot.Transit;

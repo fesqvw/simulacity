@@ -402,11 +402,12 @@ public sealed record RoadSegmentSnapshot(
 
     /// <summary>
     /// The number of lanes from the start node to the end node, right of <see cref="Points"/> seen that way
-    /// (decision 0037). Lane 0 is the leftmost, next to the points. A sender that predates lanes had 1.
+    /// (decision 0037). Lane 0 is the leftmost, next to the points. A sender that predates lanes had 1. 0 on a road
+    /// that is one-way the other way (decision 0067): vehicles only go the way that has lanes.
     /// </summary>
     public int LanesForward { get; init; } = 1;
 
-    /// <summary>The number of lanes from the end node to the start node.</summary>
+    /// <summary>The number of lanes from the end node to the start node. Never 0 together with <see cref="LanesForward"/>.</summary>
     public int LanesBackward { get; init; } = 1;
 
     /// <summary>

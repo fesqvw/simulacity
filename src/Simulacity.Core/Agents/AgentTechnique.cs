@@ -734,6 +734,7 @@ public sealed partial class AgentTechnique : ISimulationTechnique
     /// <item>If a later segment is gone, the agent finishes its current segment and reroutes to the
     /// same destination from the node at its end; if there's no way, it ends the route there and idles.</item>
     /// <item>If its current segment was split, it carries on along the piece it is on (decision 0028).</item>
+    /// <item>A segment made one-way against it counts as gone (decision 0067).</item>
     /// <item>If its current segment is otherwise gone, it is moved to the nearer end of that segment (the start
     /// if equally near) and reroutes from there; if there's no way, it idles there.</item>
     /// </list>
@@ -767,6 +768,13 @@ public sealed partial class AgentTechnique : ISimulationTechnique
             FollowFrom(roads, agent, now, onward);
             agent.RouteCutShort = onward is null;
             return true;
+        }
+
+        // Its road is still there, so has been made one-way against it (decision 0067). One not on it yet can go the
+        // other way from where it stands.
+        if (roads.ContainsSegment(route.Steps[agent.StepIndex].Segment) && HasNotSetOff(agent) && ChooseAgain(roads, agent))
+        {
+            return agent.State == AgentState.Travelling;
         }
 
         NodeId? snapped = NearestExistingEnd(roads, agent);

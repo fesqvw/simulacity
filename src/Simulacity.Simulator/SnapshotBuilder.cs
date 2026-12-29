@@ -270,7 +270,8 @@ public static partial class SnapshotBuilder
     // The lights as they will be for the next step, which is the one that starts now.
     private static SignalArmSnapshot[]? SignalsAt(RoadNetwork roads, NodeId node, Junction? junction, double seconds) =>
         roads.SignalAt(node) is { } signal && junction is not null
-            ? [.. junction.Arms.Select(arm => new SignalArmSnapshot(arm.Segment.Value, arm.AtStart, junction.IsGreen(arm, signal, seconds))
+            // An arm that brings no traffic in, being one-way out, has no light.
+            ? [.. junction.Arms.Where(arm => junction.LanesInto(arm) > 0).Select(arm => new SignalArmSnapshot(arm.Segment.Value, arm.AtStart, junction.IsGreen(arm, signal, seconds))
             {
                 LaneGreens = [.. Enumerable.Range(0, junction.LanesInto(arm)).Select(lane => junction.IsGreen(arm, lane, signal, seconds))],
             })]
@@ -312,7 +313,8 @@ public static partial class SnapshotBuilder
         bool green = technique.PushStageAt(node) == PushStage.Vehicles;
         return
         [
-            .. roads.SegmentsAt(node).Where(id => roads.GetSegment(id).Kind != RoadKind.Footpath).Distinct().OrderBy(id => id.Value).Select(id =>
+            .. roads.SegmentsAt(node).Where(id => roads.GetSegment(id) is { Kind: not RoadKind.Footpath } road
+                && road.CanDrive(road.End == node)).Distinct().OrderBy(id => id.Value).Select(id =>
             {
                 RoadSegment segment = roads.GetSegment(id);
                 bool atStart = segment.Start == node;

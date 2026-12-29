@@ -21,7 +21,8 @@ public readonly record struct RouteStep(SegmentId Segment, NodeId From, NodeId T
 {
     /// <summary>
     /// Whether the segment still exists in the network, joining the same two nodes as when the route
-    /// was found. Segments never change once added (decision 0011), so this is false only if it was removed.
+    /// was found, and may still be driven along this way. Where it is never changes (decision 0011), so this is false
+    /// only if it was removed or made one-way against the step (decision 0067).
     /// </summary>
     public bool IsValidIn(RoadNetwork roads)
     {
@@ -33,9 +34,9 @@ public readonly record struct RouteStep(SegmentId Segment, NodeId From, NodeId T
         }
 
         RoadSegment segment = roads.GetSegment(Segment);
-        return Forward
+        return segment.CanDrive(Forward) && (Forward
             ? segment.Start == From && segment.End == To
-            : segment.End == From && segment.Start == To;
+            : segment.End == From && segment.Start == To);
     }
 }
 

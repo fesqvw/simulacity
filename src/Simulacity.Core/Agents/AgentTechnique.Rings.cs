@@ -141,7 +141,7 @@ public sealed partial class AgentTechnique
 
                 RoadSegment segment = roads.GetSegment(id);
                 bool ahead = segment.Start == node;
-                if (roads.RoadsAt(ahead ? segment.End : segment.Start).Count < 2)
+                if (!segment.CanDrive(ahead) || roads.RoadsAt(ahead ? segment.End : segment.Start).Count < 2)
                 {
                     continue;
                 }

@@ -52,6 +52,12 @@ public readonly struct RouteCost : IEquatable<RouteCost>
     /// <summary>Who the route is for, which says where it may go: a car unless said otherwise.</summary>
     public TravelModes Mode => _mode == TravelModes.None ? TravelModes.Car : _mode;
 
+    /// <summary>
+    /// Whether whoever the route is for may go along a segment from its start to its end, or the other way. People on
+    /// foot go both ways along a one-way road; vehicles only where it has a lane (decision 0067).
+    /// </summary>
+    internal bool MayGo(RoadSegment segment, bool forward) => Mode == TravelModes.Foot || segment.CanDrive(forward);
+
     /// <summary>The same cost for another kind of vehicle, such as <see cref="TravelModes.Tram"/>.</summary>
     public RouteCost For(TravelModes mode) =>
         new(_freeFlowSpeed, _unlimitedSpeed, mode == TravelModes.Car ? TravelModes.None : mode);

@@ -93,7 +93,7 @@ public sealed class Junction
         _arms = arms;
         _links = links;
         _phase = Phases(arms, out int count);
-        PhaseCount = count;
+        PhaseCount = DropExitPhases(count);
     }
 
     /// <summary>The arms, counter-clockwise by the direction each leaves the node in.</summary>
@@ -366,9 +366,10 @@ public sealed class Junction
         }
 
         int i = IndexOf(aIn), o = IndexOf(aOut), j = IndexOf(bIn), p = IndexOf(bOut);
-        if (i < 0 || o < 0 || j < 0 || p < 0)
+        if (i < 0 || o < 0 || j < 0 || p < 0
+            || LanesInto(aIn) == 0 || LanesOutOf(aOut) == 0 || LanesInto(bIn) == 0 || LanesOutOf(bOut) == 0)
         {
-            return true; // A road that is no longer there: be careful.
+            return true; // A road that is no longer there, or has been made one-way since: be careful.
         }
 
         // Keeping to the right, round the node counter-clockwise each arm has first the points where vehicles
@@ -476,7 +477,8 @@ public sealed class Junction
 
         (_, double bearing, double speed) = _arms[i];
         bool carriesOn = _arms.Any(other =>
-            other.Arm != arm && other.Speed >= speed && Math.Abs(Deviation(bearing, other.Bearing)) <= StraightTolerance);
+            other.Arm != arm && other.Speed >= speed && LanesOutOf(other.Arm) > 0
+            && Math.Abs(Deviation(bearing, other.Bearing)) <= StraightTolerance);
 
         int turn = 0;
         if (movement.Out is { } outArm && IndexOf(outArm) is var o && o >= 0)
@@ -619,7 +621,7 @@ public sealed class Junction
 
         int i = IndexOf(arm);
         return i >= 0
-            ? StageStart(_phase[i], left: false, signal)
+            ? StageStart(Math.Max(_phase[i], 0), left: false, signal) // A one-way arm out may have no phase.
             : throw new ArgumentException("The arm must be an arm of the junction.", nameof(arm));
     }
 
@@ -653,7 +655,7 @@ public sealed class Junction
     private (double Now, double From, double To) GreenWindow(JunctionArm arm, bool left, TrafficSignal signal, double seconds)
     {
         int i = IndexOf(arm);
-        if (i < 0)
+        if (i < 0 || _phase[i] < 0)
         {
             return (-1, 0, 0);
         }
@@ -699,7 +701,7 @@ public sealed class Junction
     }
 
     private bool UsesLeftStage(JunctionArm arm, int lane, TrafficSignal signal) =>
-        signal.LeftSeconds > 0 && IndexOf(arm) is var i && i >= 0 && LeftPhases()[_phase[i]]
+        signal.LeftSeconds > 0 && IndexOf(arm) is var i && i >= 0 && _phase[i] >= 0 && LeftPhases()[_phase[i]]
             && CachedArrows(arm) is var arrows && lane >= 0 && lane < arrows.Count && arrows[lane] == TurnArrows.Left;
 
     private IReadOnlyList<TurnArrows> CachedArrows(JunctionArm arm)
@@ -721,7 +723,9 @@ public sealed class Junction
             for (int phase = 0; phase < PhaseCount; phase++)
             {
                 JunctionArm[] pair = [.. _arms.Where((_, i) => _phase[i] == phase).Select(arm => arm.Arm)];
-                _leftPhases[phase] = pair.Length == 2 && pair.Any(arm => CachedArrows(arm).Contains(TurnArrows.Left));
+                // With one arm of the pair bringing no traffic in, there is nobody to turn across.
+                _leftPhases[phase] = pair.Length == 2 && pair.All(arm => LanesInto(arm) > 0)
+                    && pair.Any(arm => CachedArrows(arm).Contains(TurnArrows.Left));
             }
         }
 
@@ -741,8 +745,9 @@ public sealed class Junction
         TurnArrows exits = TurnArrows.None;
         foreach ((JunctionArm other, _, _) in _arms)
         {
-            // Nor a tramway, which only trams take, and they pay no heed to arrows.
-            if (other != arm && (_roads.GetSegment(other.Segment).Access & TravelModes.Car) != 0)
+            // Nor a tramway, which only trams take, and they pay no heed to arrows. Nor a road that is one-way
+            // towards here.
+            if (other != arm && LanesOutOf(other) > 0 && (_roads.GetSegment(other.Segment).Access & TravelModes.Car) != 0)
             {
                 exits |= TurnOf(arm, other);
             }
@@ -846,6 +851,37 @@ public sealed class Junction
     {
         double turn = Math.IEEERemainder(to - from - Math.PI, 2 * Math.PI);
         return turn <= -Math.PI ? Math.PI : turn;
+    }
+
+    // A phase whose arms bring no traffic in, being one-way out, would be green for nobody: it is left out, its
+    // arms getting no light at all (decision 0067).
+    private int DropExitPhases(int count)
+    {
+        var number = new int[count];
+        Array.Fill(number, -1);
+        int kept = 0;
+        for (int phase = 0; phase < count; phase++)
+        {
+            for (int i = 0; i < _arms.Count && number[phase] < 0; i++)
+            {
+                if (_phase[i] == phase && LanesInto(_arms[i].Arm) > 0)
+                {
+                    number[phase] = kept++;
+                }
+            }
+        }
+
+        if (kept == 0 || kept == count)
+        {
+            return count; // Where nothing comes in at all, the phases are left as they are.
+        }
+
+        for (int i = 0; i < _arms.Count; i++)
+        {
+            _phase[i] = number[_phase[i]];
+        }
+
+        return kept;
     }
 
     /// <summary>Pairs off the arms most nearly opposite each other; each pair, and each arm left over, is a phase.</summary>

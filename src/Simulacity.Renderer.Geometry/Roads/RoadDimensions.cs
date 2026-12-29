@@ -16,8 +16,11 @@ public static class RoadDimensions
     /// </summary>
     public static double LaneCentre(int lane) => LaneWidth * (lane + 0.5);
 
-    /// <summary>The width of the asphalt on one side of the middle line, for a direction with this many lanes.</summary>
-    public static double HalfWidthFor(int lanes) => (Math.Max(lanes, 1) * LaneWidth) + ShoulderWidth;
+    /// <summary>
+    /// The width of the asphalt on one side of the middle line, for a direction with this many lanes. The closed
+    /// side of a one-way road, with none, is only the strip beside the line.
+    /// </summary>
+    public static double HalfWidthFor(int lanes) => (Math.Max(lanes, 0) * LaneWidth) + ShoulderWidth;
 
     /// <summary>The width of one side of the road, its kerb included.</summary>
     public static double OuterHalfWidthFor(int lanes) => HalfWidthFor(lanes) + KerbWidth;

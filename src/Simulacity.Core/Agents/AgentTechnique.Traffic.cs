@@ -544,9 +544,9 @@ public sealed partial class AgentTechnique
             for (int i = holds.Count - 1; i >= 0; i--)
             {
                 JunctionHold hold = holds[i];
-                if (JunctionAt(hold.Node) is null
-                    || hold.Movement.In is { } from && !roads.ContainsSegment(from.Segment)
-                    || hold.Movement.Out is { } to && !roads.ContainsSegment(to.Segment))
+                if (JunctionAt(hold.Node) is not { } held
+                    || hold.Movement.In is { } from && (!roads.ContainsSegment(from.Segment) || held.LanesInto(from) == 0)
+                    || hold.Movement.Out is { } to && (!roads.ContainsSegment(to.Segment) || held.LanesOutOf(to) == 0))
                 {
                     holds.RemoveAt(i);
                 }

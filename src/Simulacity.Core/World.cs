@@ -59,7 +59,7 @@ public sealed partial class World(LandGrid land)
     /// <exception cref="ArgumentException">
     /// The road can't be added, for example because it would cross water at ground level. Nothing is changed.
     /// </exception>
-    /// <exception cref="ArgumentOutOfRangeException">A number of lanes is less than 1. Nothing is changed.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A number of lanes is less than 0, or both are 0. Nothing is changed.</exception>
     public RoadAddition AddRoad(
         NodeId start, NodeId end, SegmentShape? shape = null, int lanesForward = 1, int lanesBackward = 1,
         RoadKind kind = RoadKind.Road, Pavements pavements = Pavements.Both)
@@ -69,8 +69,12 @@ public sealed partial class World(LandGrid land)
             (lanesForward, lanesBackward) = (1, 1);
         }
 
-        ArgumentOutOfRangeException.ThrowIfLessThan(lanesForward, 1);
-        ArgumentOutOfRangeException.ThrowIfLessThan(lanesBackward, 1);
+        ArgumentOutOfRangeException.ThrowIfNegative(lanesForward);
+        ArgumentOutOfRangeException.ThrowIfNegative(lanesBackward);
+        if (lanesForward == 0 && lanesBackward == 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(lanesBackward), "A road is open one way at least.");
+        }
         if (Roads.ContainsNode(start) && Roads.ContainsNode(end) && start != end)
         {
             IReadOnlyList<Point3> polyline = (shape ?? PolylineShape.Straight)
@@ -100,13 +104,18 @@ public sealed partial class World(LandGrid land)
     /// </summary>
     /// <returns>The segment, as it is now.</returns>
     /// <exception cref="KeyNotFoundException">There is no such segment.</exception>
-    /// <exception cref="ArgumentOutOfRangeException">A number of lanes is less than 1.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A number of lanes is below 0, or both are 0.</exception>
     /// <exception cref="InvalidOperationException">The road would then reach into a building. Nothing is changed.</exception>
     public RoadSegment SetLanes(SegmentId id, int forward, int backward)
     {
         RoadSegment segment = Roads.GetSegment(id);
-        ArgumentOutOfRangeException.ThrowIfLessThan(forward, 1);
-        ArgumentOutOfRangeException.ThrowIfLessThan(backward, 1);
+        ArgumentOutOfRangeException.ThrowIfNegative(forward);
+        ArgumentOutOfRangeException.ThrowIfNegative(backward);
+        if (forward == 0 && backward == 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(forward), "A road needs a lane one way at least.");
+        }
+
         if (forward > segment.LanesForward || backward > segment.LanesBackward)
         {
             IReadOnlyList<Point3> polyline = Roads.PolylineOf(id);

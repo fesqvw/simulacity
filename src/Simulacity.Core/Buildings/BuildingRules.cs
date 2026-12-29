@@ -142,7 +142,8 @@ internal static class BuildingRules
     /// The nearest road node to a building, measured in plan from the middle of its cell, if one is
     /// within <paramref name="maxDistance"/>. Only nodes on the ground that have a road count:
     /// a node on a bridge or in a tunnel can't be reached from the street, and one with no road
-    /// leads nowhere. Ties go to the node with the lowest ID.
+    /// leads nowhere, nor does one that one-way roads keep from being both reached and left (decision 0067). Ties go
+    /// to the node with the lowest ID.
     /// </summary>
     public static NodeId? NearestAccessNode(LandGrid land, RoadNetwork roads, Building building, double maxDistance)
     {
@@ -155,7 +156,7 @@ internal static class BuildingRules
             double distance = Math.Sqrt(Square(node.Position.X - centreX) + Square(node.Position.Y - centreY));
             if (distance <= maxDistance
                 && (distance < bestDistance || (distance == bestDistance && node.Id.Value < best?.Value))
-                && roads.SegmentsAt(node.Id, TravelModes.Car).Count > 0
+                && roads.SegmentsAt(node.Id, TravelModes.Car).Any(roads.LeadsBack)
                 && RoadProfile.LevelAt(land, node.Position) == RoadLevel.Ground)
             {
                 best = node.Id;
@@ -177,7 +178,8 @@ internal static class BuildingRules
 
     /// <summary>
     /// The nearest place on a road to a building, measured in plan from the middle of its cell, if one is within
-    /// <paramref name="maxDistance"/>: on the ground, and clear of the junctions and ends of its road. Ties go to
+    /// <paramref name="maxDistance"/>: on the ground, and clear of the junctions and ends of its road. For a vehicle
+    /// it is a road that can be both got to and left again, whatever is one-way (decision 0067). Ties go to
     /// the segment with the lowest ID, then the lowest offset. For people on foot
     /// (<paramref name="modes"/> is <see cref="TravelModes.Foot"/>) it may be on a footpath too, not on a road
     /// without pavements, and need only be a couple of metres from the road's ends.
@@ -200,7 +202,7 @@ internal static class BuildingRules
             .OrderBy(id => id.Value))
         {
             RoadSegment segment = roads.GetSegment(id);
-            if (onFoot ? !RoadDistances.IsWalkable(segment) : segment.Kind != RoadKind.Road)
+            if (onFoot ? !RoadDistances.IsWalkable(segment) : segment.Kind != RoadKind.Road || !roads.LeadsBack(id))
             {
                 continue;
             }

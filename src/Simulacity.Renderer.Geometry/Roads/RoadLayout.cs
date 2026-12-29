@@ -57,20 +57,20 @@ public sealed record RoadJunction(
 /// <param name="Heading">The direction into the tunnel.</param>
 public readonly record struct TunnelPortal(Position Position, double Heading)
 {
-    private readonly int _lanesLeft;
-    private readonly int _lanesRight;
+    private readonly int? _lanesLeft;
+    private readonly int? _lanesRight;
 
     /// <summary>The lanes left of the way in.</summary>
     public int LanesLeft
     {
-        get => Math.Max(_lanesLeft, 1);
+        get => _lanesLeft ?? 1;
         init => _lanesLeft = value;
     }
 
     /// <summary>The lanes right of the way in.</summary>
     public int LanesRight
     {
-        get => Math.Max(_lanesRight, 1);
+        get => _lanesRight ?? 1;
         init => _lanesRight = value;
     }
 }
@@ -118,7 +118,7 @@ public sealed class RoadLayout
             bool pavementRight = segment.Pavements.HasFlag(PavementsSnapshot.Right);
             RoadLevelKind first = segment.Stretches.Count > 0 ? segment.Stretches[0].Level : RoadLevelKind.Ground;
             RoadLevelKind last = segment.Stretches.Count > 0 ? segment.Stretches[^1].Level : RoadLevelKind.Ground;
-            int forward = Math.Max(segment.LanesForward, 1), backward = Math.Max(segment.LanesBackward, 1);
+            int forward = segment.LanesForward, backward = segment.LanesBackward;
             Add(segment.Start, new RoadArm(segment.Id, true, path, 0, first)
             {
                 LanesIn = backward,

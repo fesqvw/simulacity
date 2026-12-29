@@ -28,6 +28,8 @@ internal sealed record WayTags(RoadKind Kind)
 
     public int LanesBackward { get; private init; } = 1;
 
+    public WayTags WithLanes(int forward, int backward) => this with { LanesForward = forward, LanesBackward = backward };
+
     /// <summary>0 on the ground, above 0 on a bridge and below in a tunnel, counted in layers.</summary>
     public int Level { get; private init; }
 
@@ -104,7 +106,13 @@ internal sealed record WayTags(RoadKind Kind)
             return null;
         }
 
-        (int forward, int backward) = LanesOf(tags, report);
+        if (Is(tags, "oneway", "reversible"))
+        {
+            report.Drop("roads whose one-way direction changes with the time of day");
+            return null;
+        }
+
+        (int forward, int backward) = LanesOf(tags, highway, report);
         return new WayTags(RoadKind.Road)
         {
             Pavements = PavementsOf(tags, walkable && highway is not ("trunk" or "trunk_link"), report),
@@ -191,20 +199,55 @@ internal sealed record WayTags(RoadKind Kind)
         return byClass * KmhToMetresPerSecond;
     }
 
-    private static (int Forward, int Backward) LanesOf(IReadOnlyDictionary<string, string> tags, ImportReport report)
+    // Which way vehicles may go along a way: 1 in its node order only, -1 against it only, 0 both. The key most
+    // particular to cars decides, and roundabouts and motorways are one-way unless a key says otherwise.
+    private static int OneWayOf(IReadOnlyDictionary<string, string> tags, string highway, ImportReport report)
     {
-        bool oneWay = tags.GetValueOrDefault("oneway") is "yes" or "1" or "true" or "-1" or "reversible"
-            || (tags.GetValueOrDefault("junction") is "roundabout" or "circular" && !Is(tags, "oneway", "no"))
-            || (Is(tags, "highway", "motorway") && !Is(tags, "oneway", "no"));
-        if (tags.GetValueOrDefault("junction") is "roundabout" or "circular")
+        foreach (string key in (string[])["oneway:motorcar", "oneway:motor_vehicle", "oneway:vehicle", "oneway"])
         {
-            report.Note("roundabout ways, imported as ordinary two-way roads with no priority (not supported yet)");
+            switch (tags.GetValueOrDefault(key))
+            {
+                case "yes" or "1" or "true":
+                    return 1;
+                case "-1" or "reverse":
+                    return -1;
+                case "no" or "0" or "false":
+                    return 0;
+                case "alternating":
+                    report.Change("roads where the two directions take turns, made two-way");
+                    return 0;
+                default:
+                    continue; // Missing, or not understood.
+            }
         }
 
-        if (oneWay)
+        return tags.GetValueOrDefault("junction") is "roundabout" or "circular" || highway == "motorway" ? 1 : 0;
+    }
+
+    private static (int Forward, int Backward) LanesOf(IReadOnlyDictionary<string, string> tags, string highway, ImportReport report)
+    {
+        int oneWay = OneWayOf(tags, highway, report);
+        if (tags.GetValueOrDefault("junction") is "roundabout" or "circular")
         {
-            report.Change("one-way roads made two-way with one lane each way (one-way streets are not supported yet)");
-            return (1, 1);
+            report.Note("roundabout ways, imported with no priority of their own (not supported yet)");
+        }
+
+        if (oneWay != 0)
+        {
+            report.Note("one-way roads");
+            if (tags.GetValueOrDefault("oneway:bus") == "no" || tags.GetValueOrDefault("oneway:psv") == "no"
+                || tags.GetValueOrDefault("busway") is "opposite" or "opposite_lane"
+                || tags.GetValueOrDefault("busway:left") == "opposite_lane" || tags.GetValueOrDefault("busway:right") == "opposite_lane")
+            {
+                report.Change("one-way roads that buses may also take against the traffic (not supported: buses go with it)");
+            }
+
+            // "lanes" counts a lane kept for going the other way, which is left out.
+            (string with, string against) = oneWay > 0 ? ("lanes:forward", "lanes:backward") : ("lanes:backward", "lanes:forward");
+            int count = Lanes(with) ?? (Lanes("lanes") is { } all
+                ? Math.Max(1, all - (Lanes(against) ?? 0))
+                : highway == "motorway" ? 2 : 1);
+            return oneWay > 0 ? (count, 0) : (0, count);
         }
 
         int total = Lanes("lanes") ?? 2;

@@ -25,6 +25,10 @@ public static class RoadMeshBuilder
     private const double EdgeLineInset = RoadDimensions.ShoulderWidth + 0.1;
     private const double ArrowGap = 2.5;
     private const double ArrowLength = 5;
+
+    // How far apart the arrows of a one-way road are, and how far they keep from the junctions at its ends.
+    private const double OneWaySpacing = 30;
+    private const double OneWayMargin = 2;
     private const double DashLength = 3;
     private const double DashSpacing = 6;
     private const double SolidApproach = 14;
@@ -153,11 +157,12 @@ public static class RoadMeshBuilder
             {
                 Markings(segment, path, centre, from, to);
                 Arrows(segment, path, from, to);
+                OneWayArrows(segment, path, from, to);
             }
 
             if (tramway || segment.HasTram)
             {
-                Track(path, centre, tramway, from, to);
+                Track(segment, path, centre, tramway, from, to);
             }
 
             // A cutting is only as wide as the road, so there are no pavements in it.
@@ -196,11 +201,18 @@ public static class RoadMeshBuilder
 
         // A track each way, in the lane beside the middle line: on sleepers on a tramway, and set in a paved
         // strip in a street.
-        private void Track(PolylinePath path, IReadOnlyList<Position> centre, bool tramway, double from, double to)
+        private void Track(
+            RoadSegmentSnapshot segment, PolylinePath path, IReadOnlyList<Position> centre, bool tramway, double from, double to)
         {
             double middle = RoadDimensions.LaneCentre(0);
             foreach (double track in (double[])[-middle, middle])
             {
+                // A one-way street has a track only the way it goes (decision 0067).
+                if ((track < 0 ? segment.LanesForward : segment.LanesBackward) == 0)
+                {
+                    continue;
+                }
+
                 if (tramway)
                 {
                     for (double at = from + 0.4; at + 0.3 < to; at += 1.4)
@@ -272,7 +284,7 @@ public static class RoadMeshBuilder
             {
                 foreach (RoadArm to in arms)
                 {
-                    if (from == to)
+                    if (from == to || from.LanesIn == 0 || to.LanesOut == 0)
                     {
                         continue;
                     }
@@ -472,7 +484,7 @@ public static class RoadMeshBuilder
         private void Markings(
             RoadSegmentSnapshot segment, PolylinePath path, IReadOnlyList<Position> centre, double from, double to)
         {
-            int forward = Math.Max(segment.LanesForward, 1), backward = Math.Max(segment.LanesBackward, 1);
+            int forward = segment.LanesForward, backward = segment.LanesBackward;
             Line(centre, (backward * RoadDimensions.LaneWidth) - 0.1);
             Line(centre, -((forward * RoadDimensions.LaneWidth) - 0.1));
 
@@ -489,9 +501,13 @@ public static class RoadMeshBuilder
                 return;
             }
 
-            // With several lanes the two directions are parted by a double line.
-            Solid(-0.15, low, high);
-            Solid(0.15, low, high);
+            // With several lanes the two directions are parted by a double line. A one-way road has only one.
+            if (forward > 0 && backward > 0)
+            {
+                Solid(-0.15, low, high);
+                Solid(0.15, low, high);
+            }
+
             for (int lane = 1; lane < forward; lane++)
             {
                 Broken(-lane * RoadDimensions.LaneWidth, low, solidEnd);
@@ -520,6 +536,50 @@ public static class RoadMeshBuilder
                 if (b - a > 0.05)
                 {
                     Line(path.Slice(a, b), offset);
+                }
+            }
+        }
+
+        // Arrows the way of a one-way road, in each lane, every so often along it and at least once. Where lanes have
+        // turn arrows before a junction, those are left to say it.
+        private void OneWayArrows(RoadSegmentSnapshot segment, PolylinePath path, double from, double to)
+        {
+            if (segment.LanesForward > 0 && segment.LanesBackward > 0)
+            {
+                return;
+            }
+
+            bool atStart = segment.LanesForward == 0; // The end the traffic goes to.
+            int lanes = atStart ? segment.LanesBackward : segment.LanesForward;
+            PolylinePath way = atStart ? new PolylinePath([.. path.Points.Reverse()]) : path;
+            double low = layout.Setback(segment.Id, !atStart) + OneWayMargin;
+            double high = path.Length - layout.Setback(segment.Id, atStart) - OneWayMargin;
+            if (lanes >= 2 && _degree.GetValueOrDefault((segment.Id, atStart)) > 2)
+            {
+                high = Math.Min(high, path.Length - layout.StopLineAt(segment.Id, atStart) - (2 * ArrowGap) - ArrowLength);
+            }
+
+            double room = high - low;
+            if (room < ArrowLength)
+            {
+                return;
+            }
+
+            int count = Math.Max(1, (int)(room / OneWaySpacing));
+            for (int i = 0; i < count; i++)
+            {
+                double tail = low + (room * (i + 0.5) / count) - (ArrowLength / 2);
+                double alongSegment = atStart ? path.Length - tail - ArrowLength : tail;
+
+                // Drawn by the stretch of road it starts on, so only once.
+                if (alongSegment < from || alongSegment >= to)
+                {
+                    continue;
+                }
+
+                for (int lane = 0; lane < lanes; lane++)
+                {
+                    Arrow(way, tail, RoadDimensions.LaneCentre(lane), TurnArrowsSnapshot.Through);
                 }
             }
         }
@@ -620,6 +680,9 @@ public static class RoadMeshBuilder
                     PolylinePath.Lerp(from, junction.Position, s), PolylinePath.Lerp(junction.Position, to, s), s);
             })];
 
+            // On a one-way road there are only the lines between its lanes.
+            bool oneWay = a.LanesIn == 0 || a.LanesOut == 0 || b.LanesIn == 0 || b.LanesOut == 0;
+
             // The curve runs from a to b, so traffic into a's lanes comes along it backwards, on its right.
             if (a.LanesIn == 1 && a.LanesOut == 1 && b.LanesIn == 1 && b.LanesOut == 1)
             {
@@ -627,8 +690,12 @@ public static class RoadMeshBuilder
                 return;
             }
 
-            Line(curve, -0.15);
-            Line(curve, 0.15);
+            if (!oneWay)
+            {
+                Line(curve, -0.15);
+                Line(curve, 0.15);
+            }
+
             for (int lane = 1; lane < Math.Min(a.LanesIn, b.LanesOut); lane++)
             {
                 Line(curve, -lane * RoadDimensions.LaneWidth);

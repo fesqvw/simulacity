@@ -16,8 +16,13 @@ public static class MapFile
     /// <summary>The usual extension of a saved map.</summary>
     public const string Extension = ".smap";
 
-    /// <summary>The version written. Version 1 is the only one so far.</summary>
-    public const int Version = 1;
+    /// <summary>
+    /// The version written. Version 2 may have roads with no lanes one way (decision 0067); it is otherwise as
+    /// version 1, which is still read.
+    /// </summary>
+    public const int Version = 2;
+
+    private const int OldestVersion = 1;
 
     private const int Magic = 0x50414D53; // "SMAP".
     private const int MaxCellsAcross = 4000;
@@ -170,9 +175,9 @@ public static class MapFile
             throw new InvalidDataException("It isn't a saved map.");
         }
 
-        if (reader.ReadInt32() is var version && version != Version)
+        if (reader.ReadInt32() is var version && version is < OldestVersion or > Version)
         {
-            throw new InvalidDataException($"It is a saved map of version {version}; this reads version {Version}.");
+            throw new InvalidDataException($"It is a saved map of version {version}; this reads versions {OldestVersion} to {Version}.");
         }
 
         MapInfo? info = reader.ReadBoolean() ? new MapInfo(reader.ReadString(), reader.ReadString()) : null;

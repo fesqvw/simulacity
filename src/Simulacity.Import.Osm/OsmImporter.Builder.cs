@@ -485,19 +485,34 @@ public static partial class OsmImporter
         // Keeps one of pieces drawn twice between the same nodes: a road before a path.
         public void DropDuplicates()
         {
-            var seen = new HashSet<string>();
+            var seen = new Dictionary<string, (int Index, bool Backward)>();
             var kept = new List<Run>();
             foreach (Run run in _runs.OrderBy(run => run.Tags.Kind == RoadKind.Footpath ? 1 : 0))
             {
                 string[] points = [.. run.Points.Select(p => FormattableString.Invariant($"{p.X:0.0},{p.Y:0.0},{p.Z:0}"))];
                 string forward = string.Join(';', points), backward = string.Join(';', points.Reverse());
-                if (seen.Add(string.CompareOrdinal(forward, backward) < 0 ? forward : backward))
+                bool turned = string.CompareOrdinal(forward, backward) >= 0;
+                if (seen.TryAdd(turned ? backward : forward, (kept.Count, turned)))
                 {
                     kept.Add(run);
+                    continue;
                 }
-                else
+
+                report.Drop("pieces drawn a second time over another");
+
+                // Two one-way roads drawn over each other, going opposite ways, make a two-way one.
+                (int index, bool was) = seen[turned ? backward : forward];
+                Run first = kept[index];
+                if (first.Tags.Kind == RoadKind.Road && run.Tags.Kind == RoadKind.Road)
                 {
-                    report.Drop("pieces drawn a second time over another");
+                    (int ahead, int back) = turned == was
+                        ? (run.Tags.LanesForward, run.Tags.LanesBackward)
+                        : (run.Tags.LanesBackward, run.Tags.LanesForward);
+                    kept[index] = first with
+                    {
+                        Tags = first.Tags.WithLanes(
+                            Math.Max(first.Tags.LanesForward, ahead), Math.Max(first.Tags.LanesBackward, back)),
+                    };
                 }
             }
 
@@ -554,6 +569,57 @@ public static partial class OsmImporter
             }
 
             return ([.. lengths.Values], run => lengths[Root(run.Points[0])]);
+        }
+
+        // A one-way road that can't be got back from, or got to, is made two-way: where the area's edge cuts a street,
+        // or what it led on to was left out, vehicles would be trapped (decision 0067). Each road that lies on no way
+        // round is opened, so that every joined-up part of the roads can then be driven between.
+        public void OpenOneWayTraps()
+        {
+            var index = new Dictionary<Vertex, int>();
+            var onward = new List<List<int>>();
+            int NodeOf(Vertex vertex)
+            {
+                if (!index.TryGetValue(vertex, out int at))
+                {
+                    index[vertex] = at = onward.Count;
+                    onward.Add([]);
+                }
+
+                return at;
+            }
+
+            foreach (Run run in _runs.Where(run => run.Tags.Kind == RoadKind.Road))
+            {
+                int a = NodeOf(run.Points[0]), b = NodeOf(run.Points[^1]);
+                if (run.Tags.LanesForward > 0)
+                {
+                    onward[a].Add(b);
+                }
+
+                if (run.Tags.LanesBackward > 0)
+                {
+                    onward[b].Add(a);
+                }
+            }
+
+            int[] part = StrongParts.Of(onward);
+            int opened = 0;
+            for (int i = 0; i < _runs.Count; i++)
+            {
+                Run run = _runs[i];
+                if (run.Tags.Kind == RoadKind.Road && (run.Tags.LanesForward == 0 || run.Tags.LanesBackward == 0)
+                    && part[index[run.Points[0]]] != part[index[run.Points[^1]]])
+                {
+                    _runs[i] = run with
+                    {
+                        Tags = run.Tags.WithLanes(Math.Max(1, run.Tags.LanesForward), Math.Max(1, run.Tags.LanesBackward)),
+                    };
+                    opened++;
+                }
+            }
+
+            report.Change("one-way road pieces made two-way, as vehicles could not otherwise get both to and from them", opened);
         }
 
         // Ways closed to cars, or lost at the edge, can leave roads that can't be driven between.

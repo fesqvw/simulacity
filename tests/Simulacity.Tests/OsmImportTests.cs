@@ -74,7 +74,7 @@ public class OsmImportTests
     }
 
     [Fact]
-    public void Dual_carriageways_come_in_as_two_way_roads_and_the_one_way_tags_are_reported()
+    public void Dual_carriageways_come_in_as_one_way_roads_each_going_its_way()
     {
         // Two one-way carriageways 9 m apart crossed by one street: four nodes, as OpenStreetMap draws them.
         ImportResult result = new OsmFixture()
@@ -83,12 +83,13 @@ public class OsmImportTests
             .Way("highway=primary;oneway=yes;lanes=2", 1, 2, 3)
             .Way("highway=primary;oneway=yes;lanes=2", 6, 5, 4)
             .Way(Street, 7, 2, 5, 8)
+            .Way(Street, 1, 4).Way(Street, 3, 6) // Where the carriageways turn back.
             .Import();
         World world = Load(result);
 
-        Assert.Equal(2, result.Report.Count(ReportKind.Changed, "one-way roads made two-way with one lane each way (one-way streets are not supported yet)"));
-        Assert.Equal(7, world.Roads.Segments.Count);
-        Assert.All(world.Roads.Segments, s => Assert.Equal((1, 1), (s.LanesForward, s.LanesBackward)));
+        Assert.Equal(2, result.Report.Count(ReportKind.Note, "one-way roads"));
+        Assert.Equal(9, world.Roads.Segments.Count);
+        Assert.Equal(4, world.Roads.Segments.Count(s => (s.LanesForward, s.LanesBackward) == (2, 0)));
         Assert.Contains(world.Roads.Segments, s => Math.Abs(world.Roads.LengthOf(s.Id) - 9) < 0.1);
 
         // Vehicles get across it.
@@ -102,6 +103,58 @@ public class OsmImportTests
         }
 
         Assert.Equal(AgentState.Arrived, car.State);
+    }
+
+    [Theory]
+    [InlineData("oneway=yes", 1, 0)]
+    [InlineData("oneway=-1", 0, 1)]
+    [InlineData("oneway=1;lanes=3", 3, 0)]
+    [InlineData("oneway=yes;lanes=2;lanes:backward=1", 1, 0)]
+    [InlineData("junction=roundabout", 1, 0)]
+    [InlineData("junction=roundabout;oneway=no", 1, 1)]
+    [InlineData("oneway=yes;oneway:motor_vehicle=no", 1, 1)]
+    [InlineData("oneway=alternating", 1, 1)]
+    public void The_one_way_tags_say_which_way_a_road_goes(string tags, int forward, int backward)
+    {
+        // A ring, so that there is a way back.
+        World world = Load(new OsmFixture()
+            .Node(1, 100, 100).Node(2, 400, 100).Node(3, 400, 400)
+            .Way("highway=residential;" + tags, 1, 2).Way(Street, 2, 3).Way(Street, 3, 1)
+            .Import());
+
+        RoadSegment road = world.Roads.Segments.Single(s => world.Roads.PolylineOf(s.Id) is var line && line[0].Y < 101 && line[^1].Y < 101);
+        bool eastward = world.Roads.PolylineOf(road.Id)[0].X < 200;
+        Assert.Equal(
+            (forward, backward),
+            eastward ? (road.LanesForward, road.LanesBackward) : (road.LanesBackward, road.LanesForward));
+    }
+
+    [Fact]
+    public void A_motorway_is_one_way_with_two_lanes_and_buses_against_the_traffic_are_reported()
+    {
+        ImportResult result = new OsmFixture()
+            .Node(1, 100, 100).Node(2, 400, 100).Node(3, 400, 400)
+            .Way("highway=motorway", 1, 2).Way("highway=residential;oneway=yes;oneway:bus=no", 2, 3).Way(Street, 3, 1)
+            .Import();
+        World world = Load(result);
+
+        Assert.Contains(world.Roads.Segments, s => (s.LanesForward, s.LanesBackward) == (2, 0));
+        Assert.Equal(1, result.Report.Count(
+            ReportKind.Changed, "one-way roads that buses may also take against the traffic (not supported: buses go with it)"));
+    }
+
+    [Fact]
+    public void A_one_way_road_with_no_way_back_is_made_two_way()
+    {
+        ImportResult result = new OsmFixture()
+            .Node(1, 100, 250).Node(2, 250, 250).Node(3, 400, 250)
+            .Way(Street, 1, 2).Way("highway=residential;oneway=yes", 2, 3)
+            .Import();
+        World world = Load(result);
+
+        Assert.All(world.Roads.Segments, s => Assert.False(s.IsOneWay));
+        Assert.Equal(1, result.Report.Count(
+            ReportKind.Changed, "one-way road pieces made two-way, as vehicles could not otherwise get both to and from them"));
     }
 
     private static NodeId NodeAt(World world, double x, double y) =>
@@ -265,7 +318,7 @@ public class OsmImportTests
         Assert.Equal(3, world.Roads.Segments.Count);
         Assert.Equal(1, result.Report.Count(ReportKind.Changed, "loops split in two"));
         Assert.Equal(1, Dropped(result, "pieces in parts joined to nothing else and under 100 m in all"));
-        Assert.Equal(1, result.Report.Count(ReportKind.Note, "roundabout ways, imported as ordinary two-way roads with no priority (not supported yet)"));
+        Assert.Equal(1, result.Report.Count(ReportKind.Note, "roundabout ways, imported with no priority of their own (not supported yet)"));
     }
 
     [Fact]
