@@ -76,14 +76,15 @@ public class CrossingTests : InterpreterTest
     [Fact]
     public async Task A_vehicle_stops_short_of_a_person_on_a_crossing()
     {
-        await RunAllAsync("road 0,100 400,100", "footpath 200,90 200,120");
+        await RunAllAsync("road 0,100 400,100", "footpath 200,90 200,110");
         Agent vehicle = Send(AgentKind.Vehicle, NodeAt(0, 100), NodeAt(400, 100));
         while (vehicle.Position.X < 90)
         {
             _technique.Step(World, Tick);
         }
 
-        Agent person = Send(AgentKind.Person, NodeAt(200, 90), NodeAt(200, 120));
+        // Walking south, they are over the far half first, and in the vehicle's after that.
+        Agent person = Send(AgentKind.Person, NodeAt(200, 110), NodeAt(200, 90));
         bool stopped = false;
         for (int i = 0; i < 200; i++)
         {
@@ -98,6 +99,32 @@ public class CrossingTests : InterpreterTest
         Assert.True(stopped);
         Assert.Equal((AgentState.Arrived, AgentState.Arrived), (vehicle.State, person.State));
         Assert.False(vehicle.GaveUp);
+    }
+
+    [Theory]
+    [InlineData(90, 120, false)] // Walking away from the vehicle's half: it goes once they are past the middle.
+    [InlineData(120, 90, true)] // Walking towards it: it waits until they are over.
+    public async Task A_vehicle_waits_only_while_a_person_is_in_or_nearing_its_half(int from, int to, bool towards)
+    {
+        await RunAllAsync("road 170,100 400,100 lanes=3", "footpath 200,85 200,125");
+        NodeId start = NodeAt(200, from < 100 ? 85 : 125), end = NodeAt(200, to < 100 ? 85 : 125);
+        Agent person = Send(AgentKind.Person, start, end);
+        // Going east, the vehicle keeps to the south half. It sets off once the person is past the middle.
+        while (!IsOnCrossing(person) || (from < to ? person.Position.Y < 101 : person.Position.Y > 99))
+        {
+            _technique.Step(World, Tick);
+        }
+
+        Agent vehicle = Send(AgentKind.Vehicle, NodeAt(170, 100), NodeAt(400, 100));
+        bool passedThem = false;
+        for (int i = 0; i < 400; i++)
+        {
+            _technique.Step(World, Tick);
+            passedThem |= IsOnCrossing(person) && vehicle.Position.X > 200;
+        }
+
+        Assert.Equal(!towards, passedThem);
+        Assert.Equal((AgentState.Arrived, AgentState.Arrived), (vehicle.State, person.State));
     }
 
     [Fact]
@@ -235,7 +262,7 @@ public class CrossingTests : InterpreterTest
     [InlineData(70, 1)]
     [InlineData(25, 1)]
     [InlineData(70, 3)]
-    public void No_vehicle_drives_on_to_a_crossing_with_a_person_on_it_and_everyone_gets_through(int pitch, int lanes)
+    public void No_vehicle_drives_on_to_a_crossing_with_a_person_in_its_half_and_everyone_gets_through(int pitch, int lanes)
     {
         int entries = 0, vehiclesLeft = 0, gaveUp = 0, trips = 0;
         for (int seed = 0; seed < 25; seed++)
@@ -267,13 +294,13 @@ public class CrossingTests : InterpreterTest
                     .Select(v => (Agent: v, v.Route!, v.StepIndex, v.DistanceOnStep)).ToList();
                 technique.Step(world, Tick * 2);
 
-                // Which roads have someone on the crossing at which node; segment 0 for both roads of a node.
-                var occupied = new HashSet<(NodeId, int)>();
+                // Who is on the crossing of which road at which node; segment 0 for both roads of a node.
+                var occupied = new List<((NodeId, int), Agent)>();
                 foreach (Agent person in people.Where(IsOnCrossing))
                 {
                     WalkEdge edge = person.Walk!.Steps[person.WalkStep].Edge;
                     NodeId node = edge.Crossing!.Value;
-                    occupied.Add((node, Crossings.AtJunction(world.Roads, node).Count > 0 ? edge.Segment.Value : 0));
+                    occupied.Add(((node, Crossings.AtJunction(world.Roads, node).Count > 0 ? edge.Segment.Value : 0), person));
                 }
 
                 foreach (var (agent, route, index, distance) in before)
@@ -287,7 +314,9 @@ public class CrossingTests : InterpreterTest
                         if (was && isNow)
                         {
                             entries++;
-                            Assert.False(occupied.Contains((node, segment)), $"seed {seed} tick {tick}: {agent.Id} at {node}");
+                            Assert.False(
+                                occupied.Any(on => on.Item1 == (node, segment) && IsInTheWay(world.Roads, on.Item2, route.Steps[step])),
+                                $"seed {seed} tick {tick}: {agent.Id} at {node}");
                         }
                     }
                 }
@@ -300,6 +329,19 @@ public class CrossingTests : InterpreterTest
         Assert.True(entries > 1000, $"{entries} crossings driven over");
         Assert.Equal(0, vehiclesLeft);
         Assert.True(gaveUp < trips / 50, $"{gaveUp} of {trips} trips given up");
+    }
+
+    // Whether a person on a crossing is on the side of the road a vehicle keeps to, or has yet to get to it.
+    private static bool IsInTheWay(RoadNetwork roads, Agent person, RouteStep vehicle)
+    {
+        IReadOnlyList<Point3> road = roads.PolylineOf(vehicle.Segment);
+        (double along, _) = Polyline.Nearest(road, person.Position, reverse: !vehicle.Forward);
+        PolylineSample sample = Polyline.SampleAt(road, along, reverse: !vehicle.Forward);
+        double Right(Point3 at) => (Math.Sin(sample.Heading) * (at.X - sample.Position.X))
+            - (Math.Cos(sample.Heading) * (at.Y - sample.Position.Y));
+
+        WalkStep step = person.Walk!.Steps[person.WalkStep];
+        return Right(step.SampleAt(step.Length).Position) > 0 || Right(person.Position) > -0.4;
     }
 
     // The crossings a vehicle is coming to: the step of its route, and how far along it the middle of each is.

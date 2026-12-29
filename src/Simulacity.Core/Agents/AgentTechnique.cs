@@ -59,6 +59,12 @@ public sealed partial class AgentTechnique : ISimulationTechnique
     /// </summary>
     private const double SettingOffPatience = 10;
 
+    /// <summary>
+    /// How many times longer than a vehicle on the road looks for a way round, one that can't pull out waits before
+    /// it tries the other way along the road (decision 0062).
+    /// </summary>
+    private const double PullOutPatience = 4;
+
     /// <summary>A vehicle that moved less than this in a step, in metres, is standing still.</summary>
     private const double StandstillDistance = 1e-3;
 
@@ -337,8 +343,9 @@ public sealed partial class AgentTechnique : ISimulationTechnique
         {
             // Turning back, it could find one standing just round the turn and too near to stop behind.
             double room = Math.Max(0, now.Length - agent.DistanceOnStep - LongestSpacing());
-            if (TurnsBack(roads, now, onward)
-                && Driving.BrakingDistance(agent.Velocity, BrakingOf(agent), deltaSeconds) > room + Epsilon)
+            double braking = Driving.BrakingDistance(agent.Velocity, BrakingOf(agent), deltaSeconds);
+            if ((TurnsBack(roads, now, onward) && braking > room + Epsilon)
+                || (braking > 0 && !CanStopOnNewWay(agent, onward, braking)))
             {
                 return;
             }
@@ -347,6 +354,52 @@ public sealed partial class AgentTechnique : ISimulationTechnique
         }
 
         agent.PlannedSpeedLimits = roads.SpeedLimitVersion;
+    }
+
+    // Whether one that takes another way from the end of its step could still stop behind every vehicle on the part
+    // of that way it wasn't already going (decision 0063).
+    private bool CanStopOnNewWay(Agent agent, Route onward, double braking)
+    {
+        IReadOnlyList<RouteStep> old = agent.Route!.Steps;
+        double start = old[agent.StepIndex].Length - agent.DistanceOnStep; // How far ahead the step starts.
+        bool left = false;
+        for (int i = 0; i < onward.Steps.Count && start < braking + LongestSpacing(); i++)
+        {
+            RouteStep step = onward.Steps[i];
+            int was = agent.StepIndex + 1 + i;
+            left |= was >= old.Count || old[was].Segment != step.Segment || old[was].Forward != step.Forward;
+            if (left)
+            {
+                foreach (Agent other in _agents)
+                {
+                    if (other == agent || other is not { State: AgentState.Travelling, IsVehicle: true, IsOffRoad: false, Route: { } route })
+                    {
+                        continue;
+                    }
+
+                    // On it, or holding the junction to come on to it.
+                    bool on = route.Steps[other.StepIndex].Segment == step.Segment
+                        && route.Steps[other.StepIndex].Forward == step.Forward;
+                    double front = on ? other.DistanceOnStep : 0;
+                    if (!on)
+                    {
+                        foreach (JunctionHold hold in other.Holds)
+                        {
+                            on |= hold.Node == step.From && hold.Movement.Out == OutBy(step) && hold.ToNode > 0;
+                        }
+                    }
+
+                    if (on && start + front - other.Length - Options.MinimumGap < braking - Epsilon)
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            start += step.Length;
+        }
+
+        return true;
     }
 
     // Whether going that way means turning back at the end of the current step, where there is no junction.
@@ -368,12 +421,20 @@ public sealed partial class AgentTechnique : ISimulationTechnique
                 continue;
             }
 
-            double every = Options.RerouteAfterSeconds;
+            // One that can't pull out is slower to think of the other way, and the queue beside it to clear.
+            double every = Options.RerouteAfterSeconds * (agent.IsPullingOut ? PullOutPatience : 1);
             // A line's vehicle keeps to its way, and is given much longer before it is taken off it.
-            if (agent.HeldFromAhead && agent.Line is null
+            if (agent.Line is null && (agent.HeldFromAhead || agent.IsPullingOut)
                 && Math.Floor(agent.WaitingSeconds / every) > Math.Floor((agent.WaitingSeconds - deltaSeconds) / every))
             {
-                GoRound(roads, agent, vehicles);
+                if (agent.IsPullingOut)
+                {
+                    SetOffTheOtherWay(roads, agent);
+                }
+                else
+                {
+                    GoRound(roads, agent, vehicles);
+                }
             }
 
             // One that isn't on the road yet is waiting its turn, not jammed: leaving would free nothing.

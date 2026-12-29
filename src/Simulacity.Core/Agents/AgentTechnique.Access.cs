@@ -114,6 +114,42 @@ public sealed partial class AgentTechnique
         return true;
     }
 
+    // One that has long been unable to pull out, beside traffic that stands, sets off the other way along the road
+    // instead, if that way leads where it is going without coming back along this road (decision 0062). It keeps how
+    // long it has waited.
+    private static void SetOffTheOtherWay(RoadNetwork roads, Agent agent)
+    {
+        if (agent.Goal is not { } goal || PointOf(roads, agent) is not { } from)
+        {
+            return;
+        }
+
+        RouteStep step = agent.Route!.Steps[agent.StepIndex];
+        (Route Route, double Start)? best = null;
+        foreach (bool arriving in (ReadOnlySpan<bool>)[true, false])
+        {
+            // A line's stop is come to from one side; anywhere else, from either.
+            // Neither is one that would come to it from behind, past where it now stands.
+            if ((agent.GoalForward is { } way && way != arriving)
+                || (goal.Segment == step.Segment && arriving == step.Forward))
+            {
+                continue;
+            }
+
+            if (PointRouting.Directed(
+                    roads, from, !step.Forward, goal, arriving, CostFor(agent), out double start, avoid: step.Segment) is { } route
+                && (best is not { } known || route.TravelSeconds < known.Route.TravelSeconds))
+            {
+                best = (route, start);
+            }
+        }
+
+        if (best is { } chosen)
+        {
+            Restart(roads, agent, chosen.Route, chosen.Start);
+        }
+    }
+
     // Where an agent that isn't on the road stands, if that is beside a road rather than at a node.
     private static RoadPoint? PointOf(RoadNetwork roads, Agent agent)
     {

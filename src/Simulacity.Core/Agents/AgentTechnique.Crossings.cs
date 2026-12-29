@@ -1,3 +1,4 @@
+using Simulacity.Core.Geometry;
 using Simulacity.Core.Roads;
 using Simulacity.Core.Routing;
 using Simulacity.Core.Walking;
@@ -53,6 +54,11 @@ public sealed partial class AgentTechnique
     /// <summary>A vehicle no faster than this, in metres a second, is standing: braking can leave a trace of speed.</summary>
     private const double StandingSpeed = 0.01;
 
+    /// <summary>
+    /// How far a person is past the middle of a road, in metres, before the half behind it opens to vehicles.
+    /// </summary>
+    private const double PastMiddle = 0.5;
+
     /// <summary>A walk light may always be set off on in its first seconds, however long the road.</summary>
     private const double WalkStartSeconds = 3;
 
@@ -73,7 +79,7 @@ public sealed partial class AgentTechnique
     private (RoadNetwork Roads, long Version) _placesOf;
 
     // The crossings no vehicle that can still stop may drive over, this step, and those of them with people on.
-    private readonly HashSet<CrossingKey> _closed = [];
+    private readonly HashSet<(CrossingKey Crossing, bool Incoming)> _closed = [];
     private readonly HashSet<CrossingKey> _occupied = [];
 
     /// <summary>What the push-button crossing at a node is showing.</summary>
@@ -105,7 +111,7 @@ public sealed partial class AgentTechnique
         }
         else if (Crossings.BetweenJunctions(roads, node))
         {
-            SegmentId id = roads.RoadsAt(node).MinBy(segment => segment.Value);
+            SegmentId id = Reference(roads, node);
             bool button = IsPushButton(roads, node);
             found.Add(new CrossingLook(
                 new JunctionArm(id, roads.GetSegment(id).Start == node), button, button && PushStageAt(node) == PushStage.Walk, 0));
@@ -152,7 +158,7 @@ public sealed partial class AgentTechnique
         {
             if (state.Stage != PushStage.Vehicles)
             {
-                _closed.Add(new CrossingKey(node, 0));
+                Close(new CrossingKey(node, 0));
             }
         }
 
@@ -168,16 +174,58 @@ public sealed partial class AgentTechnique
             CrossingKey key = there.Key(node, edge.Segment);
             if (agent.IsOnCrossing)
             {
-                _closed.Add(key);
+                CloseFor(roads, agent, node, edge, key);
                 _occupied.Add(key);
             }
             else if (agent.KerbSeconds >= PersonPatienceSeconds && !IsVehiclesTurn(key)
                 && WalkLightAt(roads, key, edge) is not false)
             {
-                _closed.Add(key);
+                Close(key);
             }
         }
     }
+
+    private void Close(CrossingKey key)
+    {
+        _closed.Add((key, true));
+        _closed.Add((key, false));
+    }
+
+    // Closes the halves of the road that a person on a crossing is in or has yet to reach (decision 0060). The
+    // half it has left behind is open to vehicles again.
+    private void CloseFor(RoadNetwork roads, Agent agent, NodeId node, WalkEdge edge, CrossingKey key)
+    {
+        // Where a crossing stands for both roads of a node, its halves go by the first of them.
+        SegmentId id = key.Segment == 0 ? Reference(roads, node) : edge.Segment;
+        bool atStart = roads.GetSegment(id).Start == node;
+        IReadOnlyList<Point3> road = roads.PolylineOf(id);
+        WalkStep step = agent.Walk!.Steps[agent.WalkStep];
+
+        double now = LeftOf(road, atStart, agent.Position);
+        double to = LeftOf(road, atStart, step.SampleAt(step.Length).Position);
+        int heading = to > now ? 1 : -1;
+
+        // Going out from the node, the lanes coming in are on the left.
+        foreach (bool incoming in (ReadOnlySpan<bool>)[true, false])
+        {
+            double half = incoming ? 1 : -1;
+            if (half == heading || now * heading < PastMiddle)
+            {
+                _closed.Add((key, incoming));
+            }
+        }
+    }
+
+    // How far to the left of a road's middle a point is, looking away from one end of it.
+    private static double LeftOf(IReadOnlyList<Point3> road, bool atStart, Point3 point)
+    {
+        (double along, _) = Polyline.Nearest(road, point, reverse: !atStart);
+        PolylineSample sample = Polyline.SampleAt(road, along, reverse: !atStart);
+        return (Math.Cos(sample.Heading) * (point.Y - sample.Position.Y))
+            - (Math.Sin(sample.Heading) * (point.X - sample.Position.X));
+    }
+
+    private static SegmentId Reference(RoadNetwork roads, NodeId node) => roads.RoadsAt(node).MinBy(segment => segment.Value);
 
     private void StepPushButtons(RoadNetwork roads, List<Agent> walkers)
     {
@@ -323,11 +371,12 @@ public sealed partial class AgentTechnique
     /// <summary>A crossing on a vehicle's way.</summary>
     /// <param name="Key">Which it is.</param>
     /// <param name="Ahead">How far its middle is ahead of the vehicle's front, in metres; negative once passed.</param>
-    private readonly record struct Passage(CrossingKey Key, double Ahead);
+    /// <param name="Incoming">Whether the vehicle crosses the half whose lanes come in to the node.</param>
+    private readonly record struct Passage(CrossingKey Key, double Ahead, bool Incoming);
 
     // The crossings on a vehicle's way, from those its length may still be over to those within a distance ahead.
     private static void PassagesOf(
-        Agent agent, Func<NodeId, NodeCrossings?> places, double length, double reach, List<Passage> found)
+        RoadNetwork roads, Agent agent, Func<NodeId, NodeCrossings?> places, double length, double reach, List<Passage> found)
     {
         found.Clear();
         IReadOnlyList<RouteStep> steps = agent.Route!.Steps;
@@ -384,7 +433,10 @@ public sealed partial class AgentTechnique
             double ahead = at + (side * offset);
             if (ahead > behind && ahead - Crossings.StopBefore <= reach)
             {
-                found.Add(new Passage(there.Key(node, arm.Segment), ahead));
+                bool incoming = there.Arms is null
+                    ? (side < 0) == (arm.Segment == Reference(roads, node))
+                    : side < 0;
+                found.Add(new Passage(there.Key(node, arm.Segment), ahead, incoming));
             }
         }
     }
@@ -416,7 +468,7 @@ public sealed partial class AgentTechnique
                 }
 
                 double needed = Driving.BrakingDistance(agent.Velocity, technique.BrakingOf(agent), deltaSeconds);
-                PassagesOf(agent, places, agent.Length, needed, passages);
+                PassagesOf(roads, agent, places, agent.Length, needed, passages);
                 foreach (Passage passage in passages)
                 {
                     if (needed > passage.Ahead - Crossings.StopBefore + Epsilon)
@@ -444,7 +496,7 @@ public sealed partial class AgentTechnique
         private readonly List<Passage> _passages = [];
 
         /// <summary>The crossings closed to vehicles this step.</summary>
-        public required HashSet<CrossingKey> Crossings { get; init; }
+        public required HashSet<(CrossingKey Crossing, bool Incoming)> Crossings { get; init; }
 
         /// <summary>Where the crossings at a node are.</summary>
         public required Func<NodeId, NodeCrossings?> CrossingsOf { get; init; }
@@ -460,19 +512,34 @@ public sealed partial class AgentTechnique
                 return false;
             }
 
-            return (movement.In is { } from && Crossings.Contains(places.Key(node, from.Segment)))
-                || (movement.Out is { } to && Crossings.Contains(places.Key(node, to.Segment)));
+            return (movement.In is { } from && IsClosed(places, node, from, incoming: true))
+                || (movement.Out is { } to && IsClosed(places, node, to, incoming: false));
+        }
+
+        // Whether the half of the road that a movement uses to come in or go out by an arm is closed.
+        private bool IsClosed(NodeCrossings places, NodeId node, JunctionArm arm, bool incoming)
+        {
+            // A crossing that stands for both roads of a node has its halves by the first of them: going out by the
+            // other is the same way over it as coming in by the first.
+            if (places.Arms is null && arm.Segment != Reference(roads, node))
+            {
+                incoming = !incoming;
+            }
+
+            return Crossings.Contains((places.Key(node, arm.Segment), incoming));
         }
 
         private void HoldAt(NodeId node, Movement movement)
         {
             NodeCrossings places = CrossingsOf(node)!;
-            foreach (JunctionArm? arm in (ReadOnlySpan<JunctionArm?>)[movement.In, movement.Out])
+            if (movement.In is { } from && IsClosed(places, node, from, incoming: true))
             {
-                if (arm is { } crossed && Crossings.Contains(places.Key(node, crossed.Segment)))
-                {
-                    _held.Add(places.Key(node, crossed.Segment));
-                }
+                _held.Add(places.Key(node, from.Segment));
+            }
+
+            if (movement.Out is { } to && IsClosed(places, node, to, incoming: false))
+            {
+                _held.Add(places.Key(node, to.Segment));
             }
         }
 
@@ -481,13 +548,13 @@ public sealed partial class AgentTechnique
         {
             Agent agent = vehicle.Agent;
             double braking = BrakingDistance(agent);
-            PassagesOf(agent, CrossingsOf, agent.Length, StoppingDistance(agent, travel / deltaSeconds) + 1, _passages);
+            PassagesOf(roads, agent, CrossingsOf, agent.Length, StoppingDistance(agent, travel / deltaSeconds) + 1, _passages);
             double limited = travel;
             CrossingKey? by = null;
             foreach (Passage passage in _passages)
             {
                 double stop = passage.Ahead - Roads.Crossings.StopBefore;
-                if (stop >= -Epsilon && braking <= stop + Epsilon && Crossings.Contains(passage.Key)
+                if (stop >= -Epsilon && braking <= stop + Epsilon && Crossings.Contains((passage.Key, passage.Incoming))
                     && MaxSpeed(agent, Math.Max(0, stop)) * deltaSeconds < limited)
                 {
                     limited = MaxSpeed(agent, Math.Max(0, stop)) * deltaSeconds;
