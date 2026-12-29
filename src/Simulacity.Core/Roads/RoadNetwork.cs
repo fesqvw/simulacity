@@ -462,6 +462,17 @@ public sealed class RoadNetwork
             || ((piece.End == other.Start || piece.End == other.End) && PlanDistance(where, a[^1]) <= SameNodeCutGap);
     }
 
+    /// <summary>Adds a segment of a map being loaded whole, exactly as given (decision 0053).</summary>
+    internal RoadSegment AddLoaded(NodeId start, NodeId end, Maps.SegmentData data)
+    {
+        RequireEnds(start, end);
+        (int forward, int backward) = (data.LanesForward, data.LanesBackward);
+        RequireKind(data.Kind, data.Pavements, ref forward, ref backward);
+        return AddSegmentUnchecked(
+            start, end, data.Inner.Count == 0 ? PolylineShape.Straight : new PolylineShape(data.Inner), data.SpeedLimit,
+            forward, backward, data.Kind, data.Pavements, data.HasTram);
+    }
+
     private RoadSegment AddSegmentUnchecked(
         NodeId start, NodeId end, SegmentShape shape, double? speedLimit, int lanesForward, int lanesBackward,
         RoadKind kind, Pavements pavements,

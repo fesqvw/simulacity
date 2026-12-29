@@ -67,6 +67,9 @@ internal sealed class Screen
     // the controls and the blank lines between them, and the one line a console keeps free at the bottom.
     private const int LinesAroundMap = 12;
 
+    // The first line, with the credit an imported map's data must be shown with (decision 0056).
+    private string Heading => _snapshot?.Attribution is { } credit ? $"{credit}   {Title}" : Title;
+
     private readonly Lock _lock = new();
     private SimulationSnapshot? _snapshot;
     private MapViewport? _view;
@@ -270,7 +273,7 @@ internal sealed class Screen
     {
         if (Console.IsOutputRedirected)
         {
-            Console.WriteLine(Title);
+            Console.WriteLine(Heading);
             Console.WriteLine();
             foreach (Line line in lines)
             {
@@ -290,7 +293,7 @@ internal sealed class Screen
         Console.CursorVisible = false;
         Console.SetCursorPosition(0, 0);
         var text = new System.Text.StringBuilder();
-        List<Line> all = [new(Title), new(string.Empty), .. lines];
+        List<Line> all = [new(Heading), new(string.Empty), .. lines];
         for (int row = 0; row < Math.Min(all.Count, height - 1); row++)
         {
             Line line = all[row];

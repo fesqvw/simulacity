@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\Simulacity.Core\Simulacity.Core.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -71,6 +71,12 @@ public sealed record SimulationSnapshot(long Tick, LandSnapshot Land, RoadsSnaps
         init => _transit = value ?? TransitSnapshot.None;
     }
 
+    /// <summary>
+    /// The credit that must be shown with the map, such as for OpenStreetMap data, or null if it needs none
+    /// (decision 0056).
+    /// </summary>
+    public string? Attribution { get; init; }
+
     /// <summary>The length of a vehicle in metres. A sender that predates it always used 4.5 m.</summary>
     public double VehicleLength { get; init; } = 4.5;
 }
