@@ -43,7 +43,7 @@ public sealed partial class CommandInterpreter(
     /// <summary>Every command, leaving out the aliases <c>?</c> and <c>exit</c>. Only these are run, and each is in <see cref="HelpText"/>.</summary>
     public static IReadOnlyList<string> CommandNames { get; } =
     [
-        "step", "run", "status", "new", "load", "node", "road", "footpath", "tramway", "rail", "tram", "pavements", "crossing", "limit", "lanes", "turnlanes", "signals", "greenwave", "remove", "roads", "building", "remove-building",
+        "step", "run", "status", "new", "load", "save", "node", "road", "footpath", "tramway", "rail", "tram", "pavements", "crossing", "limit", "lanes", "turnlanes", "signals", "greenwave", "remove", "roads", "building", "remove-building",
         "buildings", "stop", "station", "remove-stop", "stops", "line", "remove-line", "lines", "agent", "remove-agent", "agents", "send", "commuters", "land", "height", "hill", "help", "quit",
     ];
 
@@ -59,7 +59,8 @@ public sealed partial class CommandInterpreter(
           new <width> <height> [cell]  start an empty map of width × height cells
                                        (cell size in metres, 1 to 1000, default 10), with up to
                                        4000 cells each way and 1000000 in all
-          load <file>                  run the commands in a map script
+          load <file>                  run the commands in a map script, or load a saved map
+          save <file.smap>             save the map (not what is happening on it) to load later
           node <x> <y> [z]             add a road node at a world position, in metres
                                        (z defaults to the ground height there)
           road <from> <to> [x,y[,z]]… [limit=<km/h>] [lanes=<n>[/<back>]] [pavements=<sides>]
@@ -229,6 +230,26 @@ public sealed partial class CommandInterpreter(
         return result;
     }
 
+    /// <summary>Loads a map script or a saved map, whichever the file is, as the simulator does when it starts.</summary>
+    /// <exception cref="IOException">A script can't be read.</exception>
+    public async Task<ScriptResult> LoadFileAsync(string path, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        if (!IsSavedMap(path))
+        {
+            string[] lines = await File.ReadAllLinesAsync(path, cancellationToken).ConfigureAwait(false);
+            return await RunScriptAsync(lines, Path.GetFileName(path), cancellationToken).ConfigureAwait(false);
+        }
+
+        Outcome outcome = LoadSavedMap(path);
+        if (outcome.Changed)
+        {
+            await PublishAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        return new ScriptResult(!outcome.Failed, outcome.Failed ? 0 : 1, outcome.Output);
+    }
+
     /// <summary>Sends the current state to the renderers.</summary>
     public Task PublishAsync(CancellationToken cancellationToken = default) => PublishAsync(null, cancellationToken);
 
@@ -274,6 +295,7 @@ public sealed partial class CommandInterpreter(
             "status" => Ok(Status()),
             "new" => NewMap(arguments),
             "load" => Load(arguments),
+            "save" => SaveMap(arguments),
             "node" => AddNode(arguments),
             "road" => AddRoad(arguments),
             "footpath" => AddRoad(arguments, RoadKind.Footpath),
@@ -470,6 +492,11 @@ public sealed partial class CommandInterpreter(
         if (arguments.Length != 1)
         {
             return Fail("Usage: load <file>, with no spaces in the path.");
+        }
+
+        if (IsSavedMap(arguments[0]))
+        {
+            return LoadSavedMap(arguments[0]);
         }
 
         string[] lines;
