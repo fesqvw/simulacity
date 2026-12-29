@@ -636,6 +636,7 @@ public sealed partial class AgentTechnique : ISimulationTechnique
         {
             Crossings = _closed,
             CrossingsOf = CrossingPlacesFor(roads),
+            Shut = IsShut,
         };
         traffic.Run(vehicles);
         CountCrossingWaits(traffic.HeldAtCrossings, deltaSeconds);

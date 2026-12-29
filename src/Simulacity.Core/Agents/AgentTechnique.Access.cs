@@ -18,6 +18,7 @@ public sealed partial class AgentTechnique
             throw new ArgumentException($"There is no road {at.Segment}.", nameof(at));
         }
 
+        at = world.Roads.ClearOfTracks(at); // Nothing stands on a railway (decision 0065).
         var agent = new Agent(new AgentId(_nextId), kind, speed, at, world.Roads) { Length = LengthOf(kind) };
         _nextId++;
         _agents.Add(agent);
@@ -46,6 +47,7 @@ public sealed partial class AgentTechnique
             return false;
         }
 
+        destination = roads.ClearOfTracks(destination);
         if (agent.Kind == AgentKind.Person)
         {
             return SendWalking(roads, agent, node: null, destination);
@@ -220,6 +222,8 @@ public sealed partial class AgentTechnique
                 {
                     full |= GoesRound(agent.Route.Steps, agent.StepIndex, ring) && IsFull(ring, agent);
                 }
+
+                full |= roads.HasLevelCrossings && IsOnShutTracks(agent, step);
 
                 // Turning across the road, it gives way to what is coming the other way (decision 0046).
                 bool oncoming = agent.PlaceOnLeft == step.Forward && IsOncoming(agent, step, driving);

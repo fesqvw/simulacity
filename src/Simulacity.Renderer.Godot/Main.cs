@@ -37,6 +37,7 @@ public partial class Main : Node3D
         AddLayer(new RoadLayer { Name = "Roads" });
         AddLayer(new JunctionLayer { Name = "Junctions" });
         AddLayer(new CrossingLayer { Name = "Crossings" });
+        AddLayer(new LevelCrossingLayer { Name = "LevelCrossings" });
         AddLayer(new BuildingLayer { Name = "Buildings" });
         AddLayer(new TransitLayer { Name = "Transit" });
         AddLayer(new AgentLayer { Name = "Agents" });
@@ -118,7 +119,7 @@ public partial class Main : Node3D
     // What stands on the ground is put away while looking below it.
     private void SeeThrough()
     {
-        foreach (string layer in (string[])["Scenery", "Buildings", "Crossings"])
+        foreach (string layer in (string[])["Scenery", "Buildings", "Crossings", "LevelCrossings"])
         {
             GetNode<Node3D>(layer).Visible = !_context.Options.Underground;
         }

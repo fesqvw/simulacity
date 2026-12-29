@@ -32,34 +32,19 @@ public class TrainTests : InterpreterTest
     }
 
     [Theory]
-    [InlineData("rail 100,20 100,180", "take one over or under")]
-    [InlineData("road 100,20 100,180", null)]
-    public async Task A_road_and_a_railway_never_meet_at_the_same_height(string command, string? why)
-    {
-        await RunAllAsync("road 20,100 420,100");
-        if (why is null)
-        {
-            await RunAllAsync("new 200 80 10", "rail 20,100 420,100");
-            why = "take one over or under";
-        }
-
-        int before = World.Roads.Segments.Count;
-        CommandResult result = await _interpreter.ExecuteAsync(command);
-
-        Assert.False(result.Succeeded);
-        Assert.Contains(why, result.Output);
-        Assert.Equal(before, World.Roads.Segments.Count);
-    }
-
-    [Theory]
-    [InlineData("footpath 100,20 100,180")]
-    [InlineData("tramway 100,20 100,180")]
-    [InlineData("road 20,140 20,300")] // From the end of the railway.
-    public async Task Nothing_else_joins_a_railway_on_the_level(string command)
+    [InlineData("tramway 100,20 100,180", "trams")]
+    [InlineData("road 20,140 20,300", "take one over or under")] // From the end of the railway.
+    [InlineData("road 100,110 100,300", "40 m of road")] // Ending just short of it.
+    public async Task Some_things_cannot_meet_a_railway_on_the_level(string command, string why)
     {
         await RunAllAsync("rail 20,140 420,140");
+        int before = World.Roads.Segments.Count;
 
-        Assert.Contains("take one over or under", (await _interpreter.ExecuteAsync(command)).Output);
+        CommandResult result = await _interpreter.ExecuteAsync(command);
+
+        Assert.False(result.Succeeded, result.Output);
+        Assert.Contains(why, result.Output);
+        Assert.Equal(before, World.Roads.Segments.Count);
     }
 
     [Fact]
@@ -197,6 +182,7 @@ public class TrainTests : InterpreterTest
         $"line train 3 East South return every={every}", $"line train 4 Top Foot return every={every}");
 
     [Theory]
+    [InlineData(20)]
     [InlineData(30)]
     [InlineData(45)]
     [InlineData(90)]
@@ -210,6 +196,7 @@ public class TrainTests : InterpreterTest
         var on = new Dictionary<int, Agent>();
 
         var late = new Dictionary<LineId, int>();
+        double nearest = double.PositiveInfinity;
         for (int tick = 0; tick < 3000; tick++)
         {
             if (tick == 2000)
@@ -235,22 +222,55 @@ public class TrainTests : InterpreterTest
                 }
             }
 
-            // Only one train at a time is on a junction, whichever way it goes across.
+            // Trains on a junction together take ways through it that don't cross, and on their own tracks, to the
+            // right of the middle line, they never touch.
             foreach (NodeId node in junctions)
             {
-                Point3 at = World.Roads.GetNode(node).Position;
-                int across = trains.Count(train => Enumerable.Range(0, 13).Any(k =>
-                    train.SampleAt(World.Roads, train.Back + (train.Length * k / 12)).Position.DistanceTo(at) < 3));
-                Assert.True(across <= 1, $"tick {tick}: {across} trains on {node} {World.Roads.GetNode(node).Position}: " + string.Join(" | ", trains.Select(t => $"a{t.Agent.Id} L{t.Agent.Line} front {t.Front:0.#} back {t.Back:0.#} v {t.Speed:0.#} target {t.Target:0.#} holds {string.Join(",", t.Held)} path {string.Join(",", t.Path.Select(s => $"{s.Segment}{(s.Forward ? '+' : '-')}@{s.Start:0}"))}")));
+                IReadOnlyList<(Train Train, Crossover Way)> held = Running.Rail.HoldersOf(node);
+                Assert.All(held, one => Assert.All(
+                    held.Where(other => other.Train != one.Train), other => Assert.False(one.Way.Conflicts(other.Way), $"tick {tick}: {node}")));
+            }
+
+            Point3[][] bodies = [.. trains.Select(train => Enumerable.Range(0, 25).Select(k =>
+            {
+                PolylineSample at = train.SampleAt(World.Roads, train.Back + (train.Length * k / 24));
+                return new Point3(at.Position.X + (1.75 * Math.Sin(at.Heading)), at.Position.Y - (1.75 * Math.Cos(at.Heading)), 0);
+            }).ToArray())];
+            for (int i = 0; i < bodies.Length; i++)
+            {
+                for (int k = i + 1; k < bodies.Length; k++)
+                {
+                    double apart = bodies[i].Min(a => bodies[k].Min(b => a.DistanceTo(b)));
+                    nearest = Math.Min(nearest, apart);
+                }
             }
         }
 
+        Assert.True(nearest >= 2, $"trains came within {nearest:0.00} m");
         Assert.DoesNotContain(on.Values, agent => agent.GaveUp);
         Assert.True(seen.Count > 100, $"{seen.Count} trains");
 
         // Every line still runs, to the end.
         Assert.All(Running.Rail.Trains, train => Assert.True(train.Standing < 300, $"stood {train.Standing} s"));
         Assert.All(World.Transit.Lines, line => Assert.True(Running.DeparturesOf(line.Id) > late[line.Id], line.Name));
+    }
+
+    // Trains both ways go over a junction at once, so every 45 s each way is within what it can take.
+    [Fact]
+    public async Task Trains_that_do_not_cross_share_a_junction_so_a_busy_line_hardly_waits()
+    {
+        await TriangleAsync(45);
+        double worst = 0;
+        bool shared = false;
+        for (int tick = 0; tick < 3000; tick++)
+        {
+            Simulation.Step();
+            worst = Math.Max(worst, Running.Rail.Trains.Select(train => train.Standing).DefaultIfEmpty().Max());
+            shared |= World.Roads.Nodes.Any(node => Running.Rail.HoldersOf(node.Id).Select(hold => hold.Train).Distinct().Count() > 1);
+        }
+
+        Assert.True(shared);
+        Assert.True(worst < 60, $"a train stood {worst} s");
     }
 
     // More trains than the junctions can take: they queue, and those that wait longest are first over a crossing.

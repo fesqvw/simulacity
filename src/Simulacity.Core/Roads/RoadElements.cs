@@ -19,7 +19,7 @@ public enum RoadKind
     /// <summary>Track of its own for trams, one track each way, with no other vehicles.</summary>
     Tramway,
 
-    /// <summary>Railway for trains, one track each way (decision 0051). It never meets a road at the same height.</summary>
+    /// <summary>Railway for trains, one track each way (decision 0051). A road it meets crosses it on the level (decision 0065).</summary>
     Rail,
 }
 

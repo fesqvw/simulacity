@@ -12,7 +12,7 @@ namespace Simulacity.Core.Roads;
 /// nearby through a spatial index, so its cost doesn't grow with the size of the map.
 /// <see cref="AddSegment"/> adds a segment exactly as given and doesn't look for crossings.
 /// </remarks>
-public sealed class RoadNetwork
+public sealed partial class RoadNetwork
 {
     /// <summary>
     /// How far apart two roads' heights can be where they cross in plan and still meet, in metres.
@@ -243,6 +243,9 @@ public sealed class RoadNetwork
         // Everything is planned first, so that a refusal happens before anything changes.
         List<Meeting> meetings = FindMeetings(road, roadDistances);
         meetings.AddRange(FindSelfMeetings(road, roadDistances));
+
+        // A road and a railway that meet don't join: they cross on the level, which is checked below (decision 0065).
+        meetings.RemoveAll(meeting => meeting.Other is { } there && (_segments[there].Kind == RoadKind.Rail) != (kind == RoadKind.Rail));
         var existingNodes = new NodeId?[meetings.Count];
 
         // The nodes the road uses so far, so that one place gets one node however often the road visits it.
@@ -259,11 +262,6 @@ public sealed class RoadNetwork
                 throw SamePlace(a, b, meeting.OnRoad);
             }
 
-            if (meeting.Other is { } crossed)
-            {
-                RequireSameSort(crossed, kind, meeting.OnRoad);
-            }
-
             existingNodes[m] = roadEnd ?? otherEnd;
             if (existingNodes[m] is { } node)
             {
@@ -274,14 +272,6 @@ public sealed class RoadNetwork
                 }
 
                 used.Add(found);
-            }
-        }
-
-        foreach (RoadNode node in used)
-        {
-            foreach (SegmentId id in _segmentsAtNode[node.Id])
-            {
-                RequireSameSort(id, kind, node.Position);
             }
         }
 
@@ -327,6 +317,7 @@ public sealed class RoadNetwork
             lanesForward, lanesBackward, kind, pavements);
         roadPieces.RemoveAll(piece => IsThereAlready(piece, splits));
         CheckBentPieces([.. splits.SelectMany(split => split.Pieces), .. roadPieces], cutsBySegment, splits, checkBentPiece);
+        CheckLevelCrossings(roadPieces, splits);
 
         // Nothing can be refused from here on.
         foreach (RoadNode node in newNodes)
@@ -342,16 +333,6 @@ public sealed class RoadNetwork
         }
 
         return new RoadAddition(AddPieces(roadPieces), replaced, newNodes);
-    }
-
-    // A road and a railway don't meet at the same height: there are no level crossings yet (decision 0051).
-    private void RequireSameSort(SegmentId there, RoadKind kind, Point3 where)
-    {
-        if ((_segments[there].Kind == RoadKind.Rail) != (kind == RoadKind.Rail))
-        {
-            throw new ArgumentException(
-                $"A road or path can't meet a railway at the same height, as they would near {where}: take one over or under the other.");
-        }
     }
 
     /// <summary>
@@ -433,6 +414,11 @@ public sealed class RoadNetwork
 
     private static void CheckNoLooseMeeting(Piece piece, Piece other)
     {
+        if ((piece.Kind == RoadKind.Rail) != (other.Kind == RoadKind.Rail))
+        {
+            return; // They may cross on the level.
+        }
+
         IReadOnlyList<Point3> a = piece.Polyline, b = other.Polyline;
         for (int i = 1; i < a.Count; i++)
         {
@@ -1043,6 +1029,11 @@ public sealed class RoadNetwork
         if (segment.HasTram == track)
         {
             return segment;
+        }
+
+        if (track && TrackZonesOn(id).Count > 0)
+        {
+            throw new InvalidOperationException($"{segment.Id} crosses a railway on the level, which trams can't.");
         }
 
         Version++;

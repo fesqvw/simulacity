@@ -250,7 +250,21 @@ public static partial class SnapshotBuilder
                 }),
         ];
 
-        return new RoadsSnapshot(nodes, segments);
+        return new RoadsSnapshot(nodes, segments)
+        {
+            LevelCrossings =
+            [
+                .. roads.LevelCrossings.Select(crossing => new LevelCrossingSnapshot(
+                    crossing.Road.Value, crossing.Rail.Value, ToPosition(crossing.Position), crossing.RoadHeading,
+                    crossing.RailHeading, crossing.RoadReach, crossing.RoadHalfWidth,
+                    technique?.LevelCrossingStateOf(roads, crossing) switch
+                    {
+                        LevelCrossingState.Warning => LevelCrossingStateSnapshot.Warning,
+                        LevelCrossingState.Closed => LevelCrossingStateSnapshot.Closed,
+                        _ => LevelCrossingStateSnapshot.Open,
+                    })),
+            ],
+        };
     }
 
     // The lights as they will be for the next step, which is the one that starts now.

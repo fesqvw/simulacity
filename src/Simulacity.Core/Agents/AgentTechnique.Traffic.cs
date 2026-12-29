@@ -1573,6 +1573,11 @@ public sealed partial class AgentTechnique
                 travel = StopAtCrossings(vehicle, travel);
             }
 
+            if (deltaSeconds > 0 && roads.HasLevelCrossings)
+            {
+                travel = StopAtTracks(vehicle, travel, room, blocker);
+            }
+
             // Everything that limits how far it goes is applied by here.
             if (vehicle.Gates is not null)
             {

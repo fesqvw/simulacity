@@ -144,6 +144,12 @@ public static class MapView
     /// <summary>The character for a crossing whose walk light doesn't show.</summary>
     public const char WaitCrossing = 'd';
 
+    /// <summary>The character for a level crossing whose barriers are up (decision 0065).</summary>
+    public const char LevelCrossingOpen = 'X';
+
+    /// <summary>The character for a level crossing that is shut.</summary>
+    public const char LevelCrossingShut = '!';
+
     /// <summary>The character for a residential building.</summary>
     public const char Residential = 'R';
 
@@ -212,6 +218,9 @@ public static class MapView
 
     /// <summary>What is added to the key while railway runs underground.</summary>
     public const string RailTunnelLegend = "   - railway tunnel";
+
+    /// <summary>What is added to the key while the map has level crossings.</summary>
+    public const string LevelCrossingLegend = "   X level crossing   ! barriers down";
 
     /// <summary>What is added to the key while the map has traffic signals.</summary>
     public const string SignalLegend = "   S signals   g green   x red";
@@ -318,6 +327,13 @@ public static class MapView
 
         DrawLights(canvas, snapshot, view);
         DrawCrossings(canvas, snapshot);
+        foreach (LevelCrossingSnapshot crossing in snapshot.Roads.LevelCrossings)
+        {
+            canvas.Plot(
+                crossing.Position.X, crossing.Position.Y,
+                crossing.State == LevelCrossingStateSnapshot.Open ? LevelCrossingOpen : LevelCrossingShut, NodeLayer);
+        }
+
         if (showRoutes)
         {
             DrawRoutes(canvas, snapshot);
