@@ -46,6 +46,7 @@ public sealed class RoadNetwork
     private readonly HashSet<SegmentId> _wide = [];
     private int _footpaths;
     private int _tramways;
+    private int _rails;
     private readonly NodeGrid _nodeGrid = new();
     private readonly SegmentGrid? _segmentGrid;
     private int _nextNodeId = 1;
@@ -181,7 +182,7 @@ public sealed class RoadNetwork
             throw new ArgumentOutOfRangeException(nameof(pavements));
         }
 
-        if (kind is RoadKind.Footpath or RoadKind.Tramway)
+        if (kind is RoadKind.Footpath or RoadKind.Tramway or RoadKind.Rail)
         {
             (lanesForward, lanesBackward) = (1, 1);
         }
@@ -258,6 +259,11 @@ public sealed class RoadNetwork
                 throw SamePlace(a, b, meeting.OnRoad);
             }
 
+            if (meeting.Other is { } crossed)
+            {
+                RequireSameSort(crossed, kind, meeting.OnRoad);
+            }
+
             existingNodes[m] = roadEnd ?? otherEnd;
             if (existingNodes[m] is { } node)
             {
@@ -268,6 +274,14 @@ public sealed class RoadNetwork
                 }
 
                 used.Add(found);
+            }
+        }
+
+        foreach (RoadNode node in used)
+        {
+            foreach (SegmentId id in _segmentsAtNode[node.Id])
+            {
+                RequireSameSort(id, kind, node.Position);
             }
         }
 
@@ -328,6 +342,16 @@ public sealed class RoadNetwork
         }
 
         return new RoadAddition(AddPieces(roadPieces), replaced, newNodes);
+    }
+
+    // A road and a railway don't meet at the same height: there are no level crossings yet (decision 0051).
+    private void RequireSameSort(SegmentId there, RoadKind kind, Point3 where)
+    {
+        if ((_segments[there].Kind == RoadKind.Rail) != (kind == RoadKind.Rail))
+        {
+            throw new ArgumentException(
+                $"A road or path can't meet a railway at the same height, as they would near {where}: take one over or under the other.");
+        }
     }
 
     /// <summary>
@@ -445,7 +469,7 @@ public sealed class RoadNetwork
     {
         var segment = new RoadSegment(
             new SegmentId(_nextSegmentId++), start, end, shape, speedLimit, lanesForward, lanesBackward,
-            kind, kind == RoadKind.Footpath ? Pavements.None : pavements)
+            kind, kind is RoadKind.Footpath or RoadKind.Rail ? Pavements.None : pavements)
         { HasTram = hasTram && kind == RoadKind.Road };
         if (kind == RoadKind.Footpath)
         {
@@ -454,6 +478,10 @@ public sealed class RoadNetwork
         else if (kind == RoadKind.Tramway)
         {
             _tramways++;
+        }
+        else if (kind == RoadKind.Rail)
+        {
+            _rails++;
         }
 
         if (lanesForward > 1 || lanesBackward > 1)
@@ -495,6 +523,10 @@ public sealed class RoadNetwork
         else if (segment.Kind == RoadKind.Tramway)
         {
             _tramways--;
+        }
+        else if (segment.Kind == RoadKind.Rail)
+        {
+            _rails--;
         }
 
         _arrows.Remove(new JunctionArm(id, true));
@@ -590,10 +622,10 @@ public sealed class RoadNetwork
     {
         IReadOnlyList<SegmentId> all = SegmentsAt(id);
 
-        // Every kind lets people on foot use it. Footpaths keep every vehicle off, and tramways all but trams; only
-        // roads with track let trams on.
-        if ((modes & TravelModes.Foot) != 0
-            || (_footpaths == 0 && _tramways == 0 && (modes & (TravelModes.Car | TravelModes.Bus)) != 0))
+        // Every kind but railway lets people on foot use it. Footpaths keep every vehicle off, and tramways all but
+        // trams; only roads with track let trams on, and only trains go on railway.
+        if (_rails == 0 && ((modes & TravelModes.Foot) != 0
+            || (_footpaths == 0 && _tramways == 0 && (modes & (TravelModes.Car | TravelModes.Bus)) != 0)))
         {
             return modes == TravelModes.None ? [] : all;
         }
@@ -985,6 +1017,11 @@ public sealed class RoadNetwork
     public RoadSegment SetTram(SegmentId id, bool track)
     {
         RoadSegment segment = GetSegment(id);
+        if (segment.Kind == RoadKind.Rail)
+        {
+            throw new InvalidOperationException($"{segment.Id} is a railway, which can't have tram track.");
+        }
+
         if (segment.Kind != RoadKind.Road)
         {
             throw new InvalidOperationException(segment.Kind == RoadKind.Tramway
@@ -1006,6 +1043,11 @@ public sealed class RoadNetwork
         if (segment.Kind == RoadKind.Footpath)
         {
             throw new InvalidOperationException($"{segment.Id} is a footpath, which has no lanes, limit or pavements to set.");
+        }
+
+        if (segment.Kind == RoadKind.Rail)
+        {
+            throw new InvalidOperationException($"{segment.Id} is a railway, which has one track each way and no limit or pavements to set.");
         }
     }
 

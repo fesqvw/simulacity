@@ -19,6 +19,12 @@ public static class AgentModels
     public const float TramSectionLength = 15;
     public const float TramWidth = 2.65f;
 
+    /// <summary>How wide a train is; two tracks 3.25 m apart leave room to pass.</summary>
+    public const float TrainWidth = 2.9f;
+
+    /// <summary>About how long one carriage of a train is, in metres.</summary>
+    public const float TrainCarLength = 20;
+
     private static readonly Vector4 White = new(1, 1, 1, 1);
     private static readonly Vector4 Glass = new(0.16f, 0.21f, 0.27f, 1);
     private static readonly Vector4 Rubber = new(0.07f, 0.07f, 0.08f, 1);
@@ -157,6 +163,34 @@ public static class AgentModels
         const float back = -TramSectionLength;
         Box(mesh, new(back - 0.03f, 0.75f, -half + 0.3f), new(back + 0.04f, 1.05f, -half + 0.75f), White);
         Box(mesh, new(back - 0.03f, 0.75f, half - 0.75f), new(back + 0.04f, 1.05f, half - 0.3f), White);
+        return mesh;
+    }
+
+    /// <summary>The painted body of one carriage of a train, a metre long, from 0 back to -1: it is stretched to fit.</summary>
+    public static MeshData TrainPaint()
+    {
+        var mesh = new MeshData();
+        float half = TrainWidth / 2;
+        Box(mesh, new(-1, 0.6f, -half), new(0, 1.7f, half), White);
+        Box(mesh, new(-1, 2.9f, -half), new(0, 3.7f, half), White);
+        foreach (float x in (float[])[-1, -0.76f, -0.52f, -0.28f, -0.04f])
+        {
+            Box(mesh, new(x, 1.7f, -half), new(x + 0.04f, 2.9f, half), White);
+        }
+
+        return mesh;
+    }
+
+    /// <summary>A carriage's windows, bogies and roof gear, to the same size.</summary>
+    public static MeshData TrainTrim()
+    {
+        var mesh = new MeshData();
+        float half = TrainWidth / 2;
+        var dark = new Vector4(0.2f, 0.21f, 0.23f, 1);
+        Box(mesh, new(-0.99f, 1.7f, -half + 0.05f), new(-0.01f, 2.9f, half - 0.05f), Glass);
+        Box(mesh, new(-0.92f, 0.15f, -half + 0.2f), new(-0.7f, 0.6f, half - 0.2f), Rubber);
+        Box(mesh, new(-0.3f, 0.15f, -half + 0.2f), new(-0.08f, 0.6f, half - 0.2f), Rubber);
+        Box(mesh, new(-0.8f, 3.7f, -0.9f), new(-0.2f, 3.95f, 0.9f), dark);
         return mesh;
     }
 

@@ -22,6 +22,8 @@ public static class TransitGeometry
 
     private static readonly Vector4 Platform = new(0.80f, 0.78f, 0.74f, 1);
     private static readonly Vector4 Edge = new(0.97f, 0.80f, 0.10f, 1);
+    private static readonly Vector4 Roof = new(0.36f, 0.45f, 0.55f, 1);
+    private static readonly Vector4 Sign = new(0.10f, 0.30f, 0.75f, 1);
 
     /// <summary>A line's colour.</summary>
     /// <param name="colour">The line's <see cref="LineSnapshot.Colour"/>.</param>
@@ -46,6 +48,12 @@ public static class TransitGeometry
         {
             double x = stop.Position.X + (dx * along) + (dy * away), y = stop.Position.Y + (dy * along) - (dx * away);
             return new Position(x, y, Draping.HeightAt(terrain, stop.Position with { X = x, Y = y }) + up);
+        }
+
+        if (stop.Mode == TransitModeSnapshot.Train)
+        {
+            AddStation(mesh, frame, terrain, stop, lineColours);
+            return;
         }
 
         if (stop.Mode == TransitModeSnapshot.Tram)
@@ -93,6 +101,68 @@ public static class TransitGeometry
                 Solids.AddBox(mesh, frame, At(1, 1.3, 3.2 + (0.6 * i)), ahead, 0.7, 0.32, 0.55, colour);
             }
         }
+    }
+
+    // A platform beside its track with a yellow edge, a canopy on posts, a pole with the lines' plates, and at the
+    // street the way in: stairs down or up to it behind a railing, under a sign.
+    private static void AddStation(
+        MeshData mesh, MapFrame frame, TerrainSurface terrain, StopSnapshot stop, IReadOnlyList<int> lineColours)
+    {
+        double ahead = stop.Heading, dx = Math.Cos(ahead), dy = Math.Sin(ahead), half = stop.Length / 2;
+
+        // As high as the track, or the ground where that is higher and the station is in the open.
+        double level = stop.Position.Z < terrain.HeightAt(stop.Position.X, stop.Position.Y) - 1
+            ? stop.Position.Z
+            : Draping.HeightAt(terrain, stop.Position);
+
+        // Metres along the way the trains go, and away from the track.
+        Position At(double along, double away, double up) =>
+            new(stop.Position.X + (dx * along) + (dy * away), stop.Position.Y + (dy * along) - (dx * away), level + up);
+
+        Solids.AddBox(mesh, frame, At(0, 0.2, 0), ahead, stop.Length, 3.4, 0.55, Platform);
+        Solids.AddBox(mesh, frame, At(0, -1.3, 0.05), ahead, stop.Length, 0.4, 0.53, Edge);
+        for (double along = -half + 6; along <= half - 6; along += 12)
+        {
+            Solids.AddBox(mesh, frame, At(along, 1.3, 0.55), ahead, 0.25, 0.25, 3, Frame);
+        }
+
+        Solids.AddBox(mesh, frame, At(0, 0.9, 3.55), ahead, stop.Length - 8, 2.6, 0.22, Roof);
+        for (int i = 0; i < Math.Max(lineColours.Count, 1); i++)
+        {
+            Vector4 colour = lineColours.Count == 0 ? Plate : Colour(lineColours[i]);
+            Solids.AddBox(mesh, frame, At(half - 2, 1.3, 3.9 + (0.7 * i)), ahead, 1.6, 0.4, 0.65, colour);
+        }
+
+        Solids.AddBox(mesh, frame, At(half - 2, 1.3, 0.55), ahead, 0.25, 0.25, 3.4, Frame);
+
+        if (stop.Entrance is not { } way)
+        {
+            return;
+        }
+
+        // Steps from the pavement to the platform.
+        Position street = way with { Z = Draping.HeightAt(terrain, way) + RoadDimensions.KerbLift };
+        Position foot = At(0, 1.4, 0.55);
+        double length = Math.Sqrt(((foot.X - street.X) * (foot.X - street.X)) + ((foot.Y - street.Y) * (foot.Y - street.Y)));
+        double towards = Math.Atan2(foot.Y - street.Y, foot.X - street.X);
+        int steps = Math.Max(1, (int)Math.Ceiling(length / 1.2));
+        for (int i = 0; i < steps; i++)
+        {
+            double share = (i + 0.5) / steps;
+            double x = street.X + ((foot.X - street.X) * share), y = street.Y + ((foot.Y - street.Y) * share);
+            double z = street.Z + ((foot.Z - street.Z) * share);
+            Solids.AddBox(mesh, frame, new Position(x, y, z - 0.25), towards, length / steps * 0.9, 1.8, 0.3, Platform);
+        }
+
+        // The way in, seen from the street.
+        foreach (double side in (double[])[-1.1, 1.1])
+        {
+            var post = new Position(
+                street.X - (Math.Sin(towards) * side), street.Y + (Math.Cos(towards) * side), street.Z);
+            Solids.AddBox(mesh, frame, post, towards, 0.2, 0.2, 3, Frame);
+        }
+
+        Solids.AddBox(mesh, frame, street with { Z = street.Z + 3 }, towards, 0.3, 2.6, 0.7, Sign);
     }
 
     /// <summary>Each line's way, as a strip in its colour along its roads; strips of lines that share one lie side by side.</summary>

@@ -43,8 +43,8 @@ public sealed partial class CommandInterpreter(
     /// <summary>Every command, leaving out the aliases <c>?</c> and <c>exit</c>. Only these are run, and each is in <see cref="HelpText"/>.</summary>
     public static IReadOnlyList<string> CommandNames { get; } =
     [
-        "step", "run", "status", "new", "load", "node", "road", "footpath", "tramway", "tram", "pavements", "crossing", "limit", "lanes", "turnlanes", "signals", "greenwave", "remove", "roads", "building", "remove-building",
-        "buildings", "stop", "remove-stop", "stops", "line", "remove-line", "lines", "agent", "remove-agent", "agents", "send", "commuters", "land", "height", "hill", "help", "quit",
+        "step", "run", "status", "new", "load", "node", "road", "footpath", "tramway", "rail", "tram", "pavements", "crossing", "limit", "lanes", "turnlanes", "signals", "greenwave", "remove", "roads", "building", "remove-building",
+        "buildings", "stop", "station", "remove-stop", "stops", "line", "remove-line", "lines", "agent", "remove-agent", "agents", "send", "commuters", "land", "height", "hill", "help", "quit",
     ];
 
     /// <summary>The help text listing the available commands.</summary>
@@ -103,6 +103,10 @@ public sealed partial class CommandInterpreter(
           tramway <from> <to> [x,y[,z]]… [limit=<km/h>] [pavements=…]
                                        add track of its own for trams, one each way, which no
                                        other vehicle may use
+          rail <from> <to> [x,y[,z]]…
+                                       add railway, one track each way. It joins railway it
+                                       crosses at the same height, but never meets a road there:
+                                       take one over or under. No bend or turn sharper than 45°
           tram <segment> <on|off>      lay tram track in a road, or take it up. 'road … tram'
                                        adds a road with track in it
           remove <segment>             remove a road segment (its nodes stay)
@@ -112,15 +116,18 @@ public sealed partial class CommandInterpreter(
                                        on a land cell
           remove-building <building>   remove a building
           buildings                    list the buildings
-          stop <name> <x,y> [both] [mode=bus|tram]
-                                       add a stop on the road or tramway by the point, on that
-                                       side of it (traffic keeps right); with both, one each side
+          stop <name> <x,y> [both] [mode=bus|tram|train]
+                                       add a stop on the road, tramway or railway by the point,
+                                       on that side of it (traffic keeps right); with both, one
+                                       each side
+          station <name> <x,y[,z]>     add a station on the railway by the point, with a platform
+                                       for each track, within 100 m of a pavement or footpath
           remove-stop <name>           remove the stops of that name
           stops                        list the stops
-          line <bus|tram> <name> <stop> <stop>… [return|loop] [every=<s>] [capacity=<n>]
-                                       run buses or trams along stops of their kind, one every
+          line <bus|tram|train> <name> <stop> <stop>… [return|loop] [every=<s>] [capacity=<n>]
+                                       run buses, trams or trains along stops of their kind, one every
                                        s seconds (default 300), each holding n (default 70 on a
-                                       bus, 200 on a tram). With return they also come back;
+                                       bus, 200 on a tram, 400 on a train). With return they also come back;
                                        with loop they go on from the last to the first
           remove-line <name>           remove a line and its vehicles
           lines                        list the lines and their vehicles
@@ -268,6 +275,7 @@ public sealed partial class CommandInterpreter(
             "road" => AddRoad(arguments),
             "footpath" => AddRoad(arguments, RoadKind.Footpath),
             "tramway" => AddRoad(arguments, RoadKind.Tramway),
+            "rail" => AddRoad(arguments, RoadKind.Rail),
             "tram" => SetTram(arguments),
             "pavements" => SetPavements(arguments),
             "crossing" => SetCrossing(arguments),
@@ -282,6 +290,7 @@ public sealed partial class CommandInterpreter(
             "remove-building" => RemoveBuilding(arguments),
             "buildings" => Ok(ListBuildings()),
             "stop" => AddStop(arguments),
+            "station" => AddStation(arguments),
             "remove-stop" => RemoveStop(arguments),
             "stops" => Ok(ListStops()),
             "line" => AddLine(arguments),
@@ -585,13 +594,14 @@ public sealed partial class CommandInterpreter(
         return Ok(track ? $"Laid tram track in road {id}." : $"Took the tram track out of road {id}.", changed: true);
     }
 
-    private bool HasTramLines => World.Transit.Lines.Any(line => line.Mode == TransitMode.Tram);
+    private bool HasTramLines => World.Transit.Lines.Any(line => line.Mode != TransitMode.Bus);
 
     private Outcome AddRoad(string[] arguments, RoadKind kind = RoadKind.Road)
     {
         string usage = kind switch
         {
             RoadKind.Footpath => "Usage: footpath <from> <to> [x,y[,z]]…, where <from> and <to> are nodes such as n1, or points x,y[,z].",
+            RoadKind.Rail => "Usage: rail <from> <to> [x,y[,z]]…, where <from> and <to> are nodes such as n1, or points x,y[,z].",
             RoadKind.Tramway => "Usage: tramway <from> <to> [x,y[,z]]… [limit=<km/h>] [pavements=none|left|right|both], where <from> and <to> are nodes such as n1, or points x,y[,z].",
             _ => "Usage: road <from> <to> [x,y[,z]]… [limit=<km/h>] [lanes=<n>[/<back>]] [pavements=none|left|right|both] [tram], where <from> and <to> are nodes such as n1, or points x,y[,z].",
         };
@@ -621,6 +631,11 @@ public sealed partial class CommandInterpreter(
             if (kind == RoadKind.Footpath && argument.Contains('=', StringComparison.Ordinal))
             {
                 return Fail($"A footpath has no limit, lanes or pavements. {usage}");
+            }
+
+            if (kind == RoadKind.Rail && argument.Contains('=', StringComparison.Ordinal))
+            {
+                return Fail($"A railway has no limit, lanes or pavements. {usage}");
             }
 
             if (argument.StartsWith("pavements=", StringComparison.OrdinalIgnoreCase))
@@ -1258,7 +1273,7 @@ public sealed partial class CommandInterpreter(
                 ? segment.HasTram ? ", tram track" : string.Empty
                 : ", " + segment.Kind.ToString().ToLowerInvariant();
             string lanes = segment.Kind == RoadKind.Road ? DescribeLanes(segment) : string.Empty;
-            string pavements = segment.Kind != RoadKind.Footpath && segment.Pavements != Pavements.Both
+            string pavements = segment.Kind is RoadKind.Road or RoadKind.Tramway && segment.Pavements != Pavements.Both
                 ? $", pavements {segment.Pavements.ToString().ToLowerInvariant()}"
                 : string.Empty;
             text.AppendLine().Append(
@@ -1344,6 +1359,11 @@ public sealed partial class CommandInterpreter(
             || !TryParseName(arguments[0], out AgentKind kind))
         {
             return Fail(usage);
+        }
+
+        if (kind == AgentKind.Train)
+        {
+            return Fail("Trains are run by lines: add stations and a train line.");
         }
 
         if (FindNode(arguments[1], out NodeId at) is { } failure)
@@ -1458,6 +1478,8 @@ public sealed partial class CommandInterpreter(
             $"riding {KindName(bus)} {bus.Id} of line {World.Transit.Find(on)?.Name} to node {agent.Destination}",
         AgentState.Travelling when agent.WaitingAt is { } stop =>
             $"waiting at {World.Transit.Find(stop)?.Name} for a {ModeName(World.Transit.Find(stop)?.Mode)} to node {agent.Destination}",
+        AgentState.Travelling when Simulation.Transit?.StationOf(agent) is { } station =>
+            $"on the stairs at {station.Name} to node {agent.Destination}",
         AgentState.Travelling =>
             $"travelling to node {agent.Destination}, {Format(agent.Progress)} of {Format(agent.Route?.TotalLength ?? agent.Walk!.TotalLength)} m, now at {FormatPoint(agent.Position)}",
         AgentState.Arrived when agent.Node is { } node => $"arrived at node {node}",

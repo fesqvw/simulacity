@@ -67,6 +67,11 @@ public sealed partial class CommandInterpreter
             }
         }
 
+        if (kind is not null && roads.SegmentsAt(node).Any(id => roads.GetSegment(id).Kind == RoadKind.Rail))
+        {
+            return Fail($"Node {node} is on a railway, which can't be crossed on the level.");
+        }
+
         if (kind is not { } wanted)
         {
             if (roads.CrossingAt(node) is null)
@@ -132,7 +137,10 @@ public sealed partial class CommandInterpreter
     }
 
     private Outcome? RefuseFootpath(SegmentId id) =>
-        World.Roads.GetSegment(id).Kind == RoadKind.Footpath
-            ? Fail($"{id} is a footpath, which has no lanes, limit or pavements to set.")
-            : null;
+        World.Roads.GetSegment(id).Kind switch
+        {
+            RoadKind.Footpath => Fail($"{id} is a footpath, which has no lanes, limit or pavements to set."),
+            RoadKind.Rail => Fail($"{id} is a railway, which has one track each way and no limit or pavements to set."),
+            _ => null,
+        };
 }

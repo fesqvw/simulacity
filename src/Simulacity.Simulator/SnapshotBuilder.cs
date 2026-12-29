@@ -57,6 +57,7 @@ public static partial class SnapshotBuilder
                 AgentKind.Vehicle => AgentSnapshotKind.Vehicle,
                 AgentKind.Bus => AgentSnapshotKind.Bus,
                 AgentKind.Tram => AgentSnapshotKind.Tram,
+                AgentKind.Train => AgentSnapshotKind.Train,
                 AgentKind other => throw new InvalidOperationException($"Agent kind {other} has no snapshot equivalent."),
             },
             ToPosition(agent.Position),
@@ -70,7 +71,10 @@ public static partial class SnapshotBuilder
             })
         {
             // The core keeps the speed of the tick an agent arrived in. The snapshot only speaks of agents on the move.
-            Length = agent.Kind is AgentKind.Bus or AgentKind.Tram ? agent.Length : 0,
+            Length = agent.Kind is AgentKind.Bus or AgentKind.Tram or AgentKind.Train ? agent.Length : 0,
+            OnTrack = agent.Kind == AgentKind.Train && simulation.Transit?.TrackOf(agent, TrackBehind) is { } track
+                ? new TrackLocationSnapshot([.. track.Path.Select(ToPosition)], track.Front)
+                : null,
             Line = agent.Line?.Value,
             Load = agent.Load,
             Capacity = agent.Capacity,
@@ -84,6 +88,9 @@ public static partial class SnapshotBuilder
                     : null,
             OnWalk = agent.State == AgentState.Travelling && agent.Walk is { } walk ? ToWalk(agent, walk) : null,
         };
+
+    // How much of the line behind a train is sent, so that it can be drawn on the way to where it is, in metres.
+    private const double TrackBehind = 100;
 
     // How much of a walker's way is sent, in metres.
     private const double WalkAhead = 15;
@@ -225,6 +232,7 @@ public static partial class SnapshotBuilder
                     {
                         RoadKind.Footpath => RoadKindSnapshot.Footpath,
                         RoadKind.Tramway => RoadKindSnapshot.Tramway,
+                        RoadKind.Rail => RoadKindSnapshot.Rail,
                         _ => RoadKindSnapshot.Road,
                     },
                     HasTram = segment.HasTram,
@@ -304,7 +312,7 @@ public static partial class SnapshotBuilder
     private static TurnArrowsSnapshot[] ArrowsAt(
         RoadNetwork roads, Dictionary<NodeId, Junction?> junctions, RoadSegment segment, bool atStart)
     {
-        if (segment.Kind == RoadKind.Footpath)
+        if (segment.Kind is RoadKind.Footpath or RoadKind.Rail)
         {
             return [];
         }

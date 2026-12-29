@@ -33,6 +33,11 @@ internal static class TransitRouting
     /// <summary>The quickest way from a stop to another, or <see langword="null"/> if there is none.</summary>
     public static LineLeg? Leg(RoadNetwork roads, Stop from, Stop to)
     {
+        if (World.IsStation(from.Mode))
+        {
+            return RailLeg(roads, from, to);
+        }
+
         if (PointRouting.Directed(
                 roads, from.At, from.Forward, to.At, to.Forward, from.Mode == TransitMode.Tram ? TramCost : BusCost, out double start) is not { } route)
         {
@@ -45,4 +50,23 @@ internal static class TransitRouting
         double seconds = route.TotalLength > 0 ? route.TravelSeconds!.Value * metres / route.TotalLength : 0;
         return new LineLeg(route, metres, seconds);
     }
+
+    // From the middle of one platform to the middle of the next, speeding up and braking.
+    private static LineLeg? RailLeg(RoadNetwork roads, Stop from, Stop to)
+    {
+        double here = Along(roads, from), there = Along(roads, to);
+        if (RailRouting.Find(roads, from.At.Segment, from.Forward, here, to.At.Segment, to.Forward, there) is not { } route)
+        {
+            return null;
+        }
+
+        double metres = Math.Max(0, route.TotalLength - here - (route.Steps[^1].Length - there));
+        double top = Agent.DefaultTrainTopSpeed, rate = RailMover.Acceleration;
+        double seconds = metres > top * top / rate ? (metres / top) + (top / rate) : 2 * Math.Sqrt(metres / rate);
+        return new LineLeg(route, metres, seconds);
+    }
+
+    /// <summary>How far along its segment a stop is, the way it serves.</summary>
+    public static double Along(RoadNetwork roads, Stop stop) =>
+        stop.Forward ? stop.At.Offset : roads.LengthOf(stop.At.Segment) - stop.At.Offset;
 }

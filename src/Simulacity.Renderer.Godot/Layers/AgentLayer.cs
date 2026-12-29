@@ -65,6 +65,8 @@ public partial class AgentLayer : RenderLayer
     private MultiMesh _carDots = null!, _personDots = null!, _busDots = null!;
     private MultiMesh _tramPaint = null!, _tramTrim = null!, _tramLamps = null!, _tramDots = null!;
 
+    private MultiMesh _trainPaint = null!, _trainTrim = null!, _trainDots = null!;
+
     // Where the back of each tram's rear section was last drawn.
     private readonly Dictionary<int, System.Numerics.Vector3> _rearEnds = [];
     private float _vehicleScale = 1;
@@ -99,11 +101,15 @@ public partial class AgentLayer : RenderLayer
         _tramTrim = Add("TramTrim", AgentModels.TramTrim(), trim, colours: false);
         _tramLamps = Add("TramLamps", AgentModels.TramLamps(), lamps, colours: true);
 
+        _trainPaint = Add("Trains", AgentModels.TrainPaint(), paint, colours: true);
+        _trainTrim = Add("TrainTrim", AgentModels.TrainTrim(), trim, colours: false);
+
         var shader = new Shader { Code = MarkerShader };
         _carDots = AddDots("CarDots", shader, 8, new Color(0.04f, 0.04f, 0.06f));
         _personDots = AddDots("PeopleDots", shader, 6, new Color(1, 1, 1));
         _busDots = AddDots("BusDots", shader, 12, new Color(1, 1, 1));
         _tramDots = AddDots("TramDots", shader, 14, new Color(0.04f, 0.04f, 0.06f));
+        _trainDots = AddDots("TrainDots", shader, 16, new Color(1, 1, 1));
     }
 
     public override void Apply(SnapshotUpdate update)
@@ -138,15 +144,35 @@ public partial class AgentLayer : RenderLayer
         int trams = Drawn.Count(pose => pose.Kind == AgentSnapshotKind.Tram);
         Grow(2 * trams, _tramPaint, _tramTrim);
         Grow(trams, _tramLamps, _tramDots);
-        Grow(Drawn.Count - vehicles - buses - trams, _bodies, _heads, _personDots);
+        int trains = Drawn.Count(pose => pose.Kind == AgentSnapshotKind.Train);
+        int carriages = Drawn.Where(pose => pose.Kind == AgentSnapshotKind.Train).Sum(Carriages);
+        Grow(carriages, _trainPaint, _trainTrim);
+        Grow(trains, _trainDots);
+        Grow(Drawn.Count - vehicles - buses - trams - trains, _bodies, _heads, _personDots);
 
         // Pixels a metre at one metre from the camera.
         Camera3D camera = Context.Camera;
         Vector3 eye = camera.GlobalPosition;
         float focal = GetViewport().GetVisibleRect().Size.Y * 0.5f / MathF.Tan(Mathf.DegToRad(camera.Fov) / 2);
-        int car = 0, person = 0, bus = 0, tram = 0, number = 0;
+        int car = 0, person = 0, bus = 0, tram = 0, train = 0, carriage = 0, number = 0;
         foreach (AgentPose pose in Drawn)
         {
+            if (pose is { Kind: AgentSnapshotKind.Train, Body: { } body })
+            {
+                bool onLine = _lines.TryGetValue(pose.Id, out (Color Colour, string Name) its);
+                Color colour = onLine ? its.Colour : BusColour;
+                Vector3 middle = DrawTrain(update.Frame, body, Carriages(pose), colour, ref carriage);
+                _trainDots.SetInstanceTransform(train, new Transform3D(Basis.Identity, middle + Vector3.Up));
+                _trainDots.SetInstanceColor(train, colour);
+                if (onLine)
+                {
+                    Number(number++, its.Name, middle + new Vector3(0, 7, 0));
+                }
+
+                train++;
+                continue;
+            }
+
             Transform3D transform = Place(update.Frame, pose);
             float scale = focal / Math.Max(eye.DistanceTo(transform.Origin), 1);
             float far = 1 - Mathf.SmoothStep(2, 7, scale);
@@ -238,6 +264,30 @@ public partial class AgentLayer : RenderLayer
         {
             _numbers[i].Visible = false;
         }
+    }
+
+    private static int Carriages(AgentPose pose) => Math.Max(1, (int)Math.Round(pose.Length / AgentModels.TrainCarLength));
+
+    // A train's carriages, end to end along its track. Returns its middle.
+    private Vector3 DrawTrain(MapFrame frame, IReadOnlyList<Position> body, int carriages, Color colour, ref int next)
+    {
+        var path = new PolylinePath(body);
+        double each = path.Length / carriages;
+        for (int i = 0; i < carriages; i++, next++)
+        {
+            Vector3 front = Meshes.ToGodot(frame.ToView(path.At((i + 1) * each - 0.3).Position));
+            Vector3 back = Meshes.ToGodot(frame.ToView(path.At((i * each) + 0.3).Position));
+            Vector3 along = front - back;
+            float length = Math.Max(along.Length(), 0.1f);
+            along /= length;
+            Vector3 side = along.Cross(Vector3.Up).Normalized();
+            var transform = new Transform3D(new Basis(along * length, side.Cross(along), side), front);
+            _trainPaint.SetInstanceTransform(next, transform);
+            _trainTrim.SetInstanceTransform(next, transform);
+            _trainPaint.SetInstanceColor(next, colour);
+        }
+
+        return Meshes.ToGodot(frame.ToView(path.At(path.Length / 2).Position));
     }
 
     // The name of a bus's line over it, the same size on screen from anywhere.

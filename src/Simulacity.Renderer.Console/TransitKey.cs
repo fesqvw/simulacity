@@ -3,7 +3,7 @@ using Simulacity.Contracts;
 
 namespace Simulacity.Renderer.Console;
 
-/// <summary>The colours that tell bus and tram lines apart, and the key under the map that names them (decision 0050).</summary>
+/// <summary>The colours that tell lines apart, and the key under the map that names them (decision 0050).</summary>
 public static class TransitKey
 {
     // Red, blue, magenta, purple, green and white: none is what a person or a car is drawn in.
@@ -17,17 +17,41 @@ public static class TransitKey
     /// <summary>The character a line's route is drawn with: its place among the lines, from 1.</summary>
     public static char RouteSymbol(int index) => index < 9 ? (char)('1' + index) : '+';
 
-    /// <summary>The key: what stops, buses and trams look like, and each line with the digit of its route.</summary>
+    /// <summary>The key: what stops and vehicles look like, and each line with the digit of its route.</summary>
     /// <returns>The plain text, and the same with colour codes.</returns>
     public static (string Text, string Coloured) Legend(TransitSnapshot transit, bool showRoutes)
     {
         ArgumentNullException.ThrowIfNull(transit);
 
         bool trams = transit.Stops.Any(stop => stop.Mode == TransitModeSnapshot.Tram);
-        bool buses = !trams || transit.Stops.Any(stop => stop.Mode == TransitModeSnapshot.Bus);
-        string busKey = $"{MapView.Stop} bus stop (digit: people waiting)   {MapView.Bus} bus   ";
-        string tramKey = $"{MapView.TramStop} tram stop{(buses ? string.Empty : " (digit: people waiting)")}   {MapView.Tram} tram   ";
-        var text = new StringBuilder((buses ? busKey : string.Empty) + (trams ? tramKey : string.Empty));
+        bool trains = transit.Stops.Any(stop => stop.Mode == TransitModeSnapshot.Train);
+        bool buses = (!trams && !trains) || transit.Stops.Any(stop => stop.Mode == TransitModeSnapshot.Bus);
+
+        // What a digit after a stop means is said once, after the first kind of stop.
+        var keys = new List<(char Stop, string StopName, char Vehicle, string VehicleName)>();
+        if (buses)
+        {
+            keys.Add((MapView.Stop, "bus stop", MapView.Bus, "bus"));
+        }
+
+        if (trams)
+        {
+            keys.Add((MapView.TramStop, "tram stop", MapView.Tram, "tram"));
+        }
+
+        if (trains)
+        {
+            keys.Add((MapView.TrainStation, "station", MapView.Train, "train"));
+        }
+
+        var text = new StringBuilder();
+        for (int i = 0; i < keys.Count; i++)
+        {
+            text.Append(keys[i].Stop).Append(' ').Append(keys[i].StopName)
+                .Append(i == 0 ? " (digit: people waiting)" : string.Empty)
+                .Append("   ").Append(keys[i].Vehicle).Append(' ').Append(keys[i].VehicleName).Append("   ");
+        }
+
         var coloured = new StringBuilder(text.ToString());
         text.Append(showRoutes ? "Routes:" : "Lines (T draws their routes):");
         coloured.Append(showRoutes ? "Routes:" : "Lines (T draws their routes):");

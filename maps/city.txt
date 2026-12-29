@@ -318,3 +318,11 @@ stop Forge 430,667 both mode=tram
 stop Dock 870,667 both mode=tram
 stop Park 1010,667 both mode=tram
 line tram 3 Elm Forge Dock Park return every=240
+
+# --- Trains (decision 0051)
+# The South line runs along the foot of the map on the ground, south of Mill Street and clear of every road, and
+# crosses the river on its own bridge. Its stations are a short walk from Mill Street.
+rail 40,80 1260,80 540,80 620,80,7 680,80,7 760,80
+station Southgate 290,80
+station Junction 1010,80
+line train S Southgate Junction return every=200

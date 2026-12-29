@@ -18,7 +18,8 @@ public static class AgentColours
         (MapView.Vehicle, "vehicle", 51),
         (MapView.HeldUpVehicle, "held-up vehicle", 208),
         (MapView.Bus, "bus", 201),
-        (MapView.Tram, "tram", 183));
+        (MapView.Tram, "tram", 183),
+        (MapView.Train, "train", 159));
 
     /// <summary>The colours of an agent character, as a background and a foreground, or null for any other character.</summary>
     public static (int Background, int Foreground)? Of(char glyph) => Key.Of(glyph);

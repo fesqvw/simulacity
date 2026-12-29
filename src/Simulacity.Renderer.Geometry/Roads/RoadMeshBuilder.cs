@@ -130,6 +130,12 @@ public static class RoadMeshBuilder
                 return;
             }
 
+            if (segment.Kind == RoadKindSnapshot.Rail)
+            {
+                Railway(segment, path, centre, level, from, to);
+                return;
+            }
+
             // Traffic keeps to the right, so the lanes left of the points are the backward ones.
             double leftWidth = RoadDimensions.HalfWidthFor(segment.LanesBackward);
             double rightWidth = RoadDimensions.HalfWidthFor(segment.LanesForward);
@@ -203,6 +209,42 @@ public static class RoadMeshBuilder
                 }
 
                 Rails(centre, track);
+            }
+        }
+
+        // A bed of ballast with a track each way on sleepers.
+        private void Railway(
+            RoadSegmentSnapshot segment, PolylinePath path, IReadOnlyList<Position> centre, RoadLevelKind level,
+            double from, double to)
+        {
+            double half = RoadDimensions.HalfWidthFor(1);
+            Strip(centre, -half, half, RoadDimensions.SurfaceLift, RoadColours.RailBallast);
+            double middle = RoadDimensions.LaneCentre(0);
+            foreach (double track in (double[])[-middle, middle])
+            {
+                for (double at = from + 0.4; at + 0.3 < to; at += 1.4)
+                {
+                    Strip([path.At(at).Position, path.At(at + 0.3).Position], track - 1.3, track + 1.3, RoadDimensions.MarkingLift - 0.015, RoadColours.Sleeper);
+                }
+
+                Rails(centre, track);
+            }
+
+            IReadOnlyList<Position> left = Ribbons.Offset(centre, half), right = Ribbons.Offset(centre, -half);
+            IReadOnlyList<Position> leftReversed = [.. left.Reverse()];
+            if (level == RoadLevelKind.Bridge)
+            {
+                DeckSide(right);
+                DeckSide(leftReversed);
+                Underside(right, left);
+                Railing(Ribbons.Offset(centre, half - 0.15));
+                Railing(Ribbons.Offset(centre, -half + 0.15));
+                Piers(segment, path, from, to);
+            }
+            else if (level == RoadLevelKind.Ground)
+            {
+                Embankment(right);
+                Embankment(leftReversed);
             }
         }
 

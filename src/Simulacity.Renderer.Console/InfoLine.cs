@@ -28,7 +28,7 @@ public static class InfoLine
             : string.Create(
                 CultureInfo.InvariantCulture,
                 $"Waiting: {snapshot.Transit.Stops.Sum(stop => stop.Waiting)}   "
-                + $"Riding: {snapshot.Agents.Where(agent => agent.Kind is AgentSnapshotKind.Bus or AgentSnapshotKind.Tram).Sum(agent => agent.Load)}   "
+                + $"Riding: {snapshot.Agents.Where(agent => agent.Kind is AgentSnapshotKind.Bus or AgentSnapshotKind.Tram or AgentSnapshotKind.Train).Sum(agent => agent.Load)}   "
                 + $"{LineCounts(snapshot.Transit)}Stops: {snapshot.Transit.Stops.Count}   ");
 
         // What changes comes first, because a narrow window cuts the end of the line off (decision 0029).
@@ -43,12 +43,14 @@ public static class InfoLine
             + $"View centre ({centreX:0}, {centreY:0}) m, {metresPerRow:0.##} m per row");
     }
 
-    // How many lines there are of each kind, leaving trams out where there are none.
+    // How many lines there are of each kind, leaving trams and trains out where there are none.
     private static string LineCounts(TransitSnapshot transit)
     {
         int trams = transit.Lines.Count(line => line.Mode == TransitModeSnapshot.Tram);
         string tramLines = trams == 0 ? string.Empty : string.Create(CultureInfo.InvariantCulture, $"Tram lines: {trams}   ");
-        return string.Create(CultureInfo.InvariantCulture, $"Bus lines: {transit.Lines.Count - trams}   ") + tramLines;
+        int trains = transit.Lines.Count(line => line.Mode == TransitModeSnapshot.Train);
+        string trainLines = trains == 0 ? string.Empty : string.Create(CultureInfo.InvariantCulture, $"Train lines: {trains}   ");
+        return string.Create(CultureInfo.InvariantCulture, $"Bus lines: {transit.Lines.Count - trams - trains}   ") + tramLines + trainLines;
     }
 
     /// <summary>Writes the city's day and time of day, such as Day 0 07:30. Whole minutes, rounded down.</summary>

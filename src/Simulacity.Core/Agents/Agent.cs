@@ -22,6 +22,9 @@ public enum AgentKind
     /// and speeds up and brakes more gently than a car.
     /// </summary>
     Tram,
+
+    /// <summary>A train (decision 0051), which runs on railway and is moved by the running of the lines.</summary>
+    Train,
 }
 
 /// <summary>What an agent is doing.</summary>
@@ -86,6 +89,9 @@ public sealed class Agent
     /// <summary>The fastest a tram goes, in metres per second: 50 km/h.</summary>
     public const double DefaultTramTopSpeed = 50 / 3.6;
 
+    /// <summary>The fastest a train goes, in metres per second.</summary>
+    public const double DefaultTrainTopSpeed = 30;
+
     private double _speed;
     private double? _topSpeed; // Null while it is the same as the speed.
 
@@ -97,6 +103,14 @@ public sealed class Agent
         _topSpeed = speed is null ? DefaultTopSpeedOf(kind) : null;
         Node = at.Id;
         Position = at.Position;
+    }
+
+    // A train, which is on rails rather than at a node.
+    internal Agent(AgentId id, AgentKind kind)
+    {
+        Id = id;
+        Kind = kind;
+        Speed = DefaultSpeedOf(kind);
     }
 
     internal Agent(AgentId id, AgentKind kind, double? speed, RoadPoint at, RoadNetwork roads)
@@ -159,8 +173,8 @@ public sealed class Agent
     /// <summary>What the agent is.</summary>
     public AgentKind Kind { get; }
 
-    /// <summary>Whether the agent drives on the road, rather than walking.</summary>
-    public bool IsVehicle => Kind != AgentKind.Person;
+    /// <summary>Whether the agent drives on the road, rather than walking or running on rails.</summary>
+    public bool IsVehicle => Kind is AgentKind.Vehicle or AgentKind.Bus or AgentKind.Tram;
 
     /// <summary>
     /// How long a vehicle is, in metres. <see cref="Position"/> is where its front is taken to be: the next one
@@ -383,6 +397,7 @@ public sealed class Agent
         AgentKind.Vehicle => DefaultVehicleTopSpeed,
         AgentKind.Bus => DefaultBusTopSpeed,
         AgentKind.Tram => DefaultTramTopSpeed,
+        AgentKind.Train => DefaultTrainTopSpeed,
         _ => null,
     };
 
@@ -392,6 +407,7 @@ public sealed class Agent
         AgentKind.Person => DefaultPersonSpeed,
         AgentKind.Vehicle or AgentKind.Bus => DefaultVehicleSpeed,
         AgentKind.Tram => Math.Min(DefaultVehicleSpeed, DefaultTramTopSpeed),
+        AgentKind.Train => DefaultTrainTopSpeed,
         _ => throw new ArgumentOutOfRangeException(nameof(kind)),
     };
 }

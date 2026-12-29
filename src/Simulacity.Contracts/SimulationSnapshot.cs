@@ -108,6 +108,9 @@ public enum TransitModeSnapshot
 
     /// <summary>Trams, on track.</summary>
     Tram,
+
+    /// <summary>Trains, on railway.</summary>
+    Train,
 }
 
 /// <summary>A bus or tram stop, which serves one direction of its road.</summary>
@@ -122,6 +125,15 @@ public sealed record StopSnapshot(int Id, string Name, Position Position, double
 
     /// <summary>What calls there.</summary>
     public TransitModeSnapshot Mode { get; init; }
+
+    /// <summary>
+    /// How long the platform of a station is, in metres, its middle being <see cref="Position"/> beside the track.
+    /// 0 for a stop on a road.
+    /// </summary>
+    public double Length { get; init; }
+
+    /// <summary>Where on the pavement a station is reached from; null for a stop on a road.</summary>
+    public Position? Entrance { get; init; }
 }
 
 /// <summary>A bus or tram line.</summary>
@@ -275,6 +287,9 @@ public enum RoadKindSnapshot
 
     /// <summary>Track of its own for trams, one each way.</summary>
     Tramway,
+
+    /// <summary>Railway, one track each way.</summary>
+    Rail,
 }
 
 /// <summary>Which sides of a road have a pavement, seen from its start node (decision 0049).</summary>
@@ -417,6 +432,9 @@ public enum AgentSnapshotKind
 
     /// <summary>A tram, on track.</summary>
     Tram,
+
+    /// <summary>A train, on railway. Its <see cref="AgentSnapshot.OnTrack"/> says what it lies along.</summary>
+    Train,
 }
 
 /// <summary>What an agent is doing.</summary>
@@ -445,6 +463,9 @@ public sealed record AgentSnapshot(int Id, AgentSnapshotKind Kind, Position Posi
     /// <see cref="SimulationSnapshot.VehicleLength"/> long, and for a person.
     /// </summary>
     public double Length { get; init; }
+
+    /// <summary>The line a train lies along; null for anything else.</summary>
+    public TrackLocationSnapshot? OnTrack { get; init; }
 
     /// <summary>The ID of the line whose vehicle this is (see <see cref="TransitSnapshot.Lines"/>), or null.</summary>
     public int? Line { get; init; }
@@ -551,3 +572,11 @@ public sealed record RoadLegSnapshot(int Segment, bool Forward)
     /// <summary>Where on it the route ends, if it is the last and the trip ends short of its far end (decision 0045).</summary>
     public double? EndDistance { get; init; }
 }
+
+/// <summary>A train's place on the railway (decision 0051).</summary>
+/// <param name="Path">
+/// The middle line of the segments it runs along, in the direction of travel, from some way behind its back to its
+/// front. The track it is on is beside it, to the right.
+/// </param>
+/// <param name="Front">How far along <paramref name="Path"/> its front is.</param>
+public sealed record TrackLocationSnapshot(IReadOnlyList<Position> Path, double Front);

@@ -25,6 +25,9 @@ public static class RoadColours
     /// <summary>The gravel bed of a tramway, and the paved strip the track lies in along a street.</summary>
     public static readonly Vector4 Ballast = new(0.47f, 0.40f, 0.32f, 1);
     public static readonly Vector4 TrackSlab = new(0.42f, 0.40f, 0.38f, 1);
+    /// <summary>The bed of a railway, greyer than a tramway's.</summary>
+    public static readonly Vector4 RailBallast = new(0.40f, 0.37f, 0.35f, 1);
+
     public static readonly Vector4 Sleeper = new(0.24f, 0.18f, 0.13f, 1);
     public static readonly Vector4 TramRail = new(0.80f, 0.83f, 0.87f, 1);
 
