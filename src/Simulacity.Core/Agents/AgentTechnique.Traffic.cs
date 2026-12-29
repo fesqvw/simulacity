@@ -1633,6 +1633,10 @@ public sealed partial class AgentTechnique
             WrongLaneTurns += WrongLanesPassed(agent, asked);
             double moved = Walk(roads, agent, asked, deltaSeconds);
             agent.Lane = agent.State == AgentState.Travelling ? LaneOn(agent, agent.StepIndex) : 0;
+            if (agent.State == AgentState.Travelling && agent.StepIndex > startStep)
+            {
+                agent.CameBy = (agent.Route!.Steps[agent.StepIndex - 1], LaneOn(agent, agent.StepIndex - 1));
+            }
 
             for (int i = agent.Holds.Count - 1; i >= 0; i--)
             {

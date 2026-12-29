@@ -117,7 +117,7 @@ public sealed class AgentAnimator
     /// <param name="Next">The leg its route takes after this one, if known.</param>
     private readonly record struct Place(
         Leg? Leg, double Distance, Position Point, (double X, double Y) Facing, int Node = -1, Leg? Next = null,
-        int Lane = 0, int NextLane = 0);
+        int Lane = 0, int NextLane = 0, Leg? Before = null, int BeforeLane = 0);
 
     private sealed class Actor
     {
@@ -546,17 +546,26 @@ public sealed class AgentAnimator
         actor.Leg = place.Leg;
         if (place.Leg is { } leg)
         {
-            LaneTrack track = Track(actor, WithNext([leg], place.Next));
-            actor.Front = track.At(place.Distance);
-            actor.Back = track.At(place.Distance - trail);
+            // The road it came by, so that one just past a turn is drawn still coming round it (decision 0070).
+            Leg? before = place.Before is { } b && _network!.Contains(b) && _network.To(b) == _network.From(leg) ? b : null;
+            if (before is { } came)
+            {
+                actor.Lanes.TryAdd(came, place.BeforeLane);
+            }
+
+            LaneTrack track = Track(actor, WithNext(before is { } from ? [from, leg] : [leg], place.Next));
+            double at = place.Distance + (before is { } travelled ? _network!.Length(travelled) : 0);
+            actor.Front = track.At(at);
+            actor.Back = track.At(at - trail);
+            actor.Previous = before;
         }
         else
         {
+            actor.Previous = null;
             actor.Front = place.Point;
             actor.Back = place.Point with { X = place.Point.X - (place.Facing.X * trail), Y = place.Point.Y - (place.Facing.Y * trail) };
         }
 
-        actor.Previous = null;
         actor.Motion = null;
         actor.Drive = null;
         actor.Lag = 0;
@@ -602,7 +611,8 @@ public sealed class AgentAnimator
 
             Leg? next = road.Next is { } n ? new Leg(n.Segment, n.Forward) : null;
             places[agent.Id] = new Place(
-                leg, road.Distance, agent.Position, (1, 0), Next: next, Lane: road.Lane, NextLane: road.Next?.Lane ?? 0);
+                leg, road.Distance, agent.Position, (1, 0), Next: next, Lane: road.Lane, NextLane: road.Next?.Lane ?? 0,
+                Before: road.Previous is { } p ? new Leg(p.Segment, p.Forward) : null, BeforeLane: road.Previous?.Lane ?? 0);
         }
 
         // Those already parked, or still pulling out of or into one, keep their spots; the others take the lowest free ones.

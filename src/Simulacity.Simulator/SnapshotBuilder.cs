@@ -152,6 +152,9 @@ public static partial class SnapshotBuilder
                     EndDistance = next.EndDistance,
                 }
                 : null,
+            Previous = place.Previous is { } previous
+                ? new RoadLegSnapshot(previous.Segment.Value, previous.Forward) { Lane = place.PreviousLane }
+                : null,
             IsLast = place.IsLast,
             EndDistance = place.On.EndDistance,
             IsPullingOut = agent.IsPullingOut,

@@ -9,6 +9,7 @@ namespace Simulacity.Renderer.Console;
 public sealed class DetailScene
 {
     private readonly SimulationSnapshot _from;
+    private LaneNetwork? _lanes;
 
     private DetailScene(SimulationSnapshot snapshot)
     {
@@ -27,6 +28,9 @@ public sealed class DetailScene
     }
 
     internal RoadLayout Layout { get; }
+
+    // For the way vehicles lie round turns (decision 0070). The close-up is seen from above, so heights don't matter.
+    internal LaneNetwork Lanes => _lanes ??= new LaneNetwork(_from.Roads, new TerrainSurface(_from.Land));
 
     internal Dictionary<int, RoadSegmentSnapshot> Segments { get; }
 
