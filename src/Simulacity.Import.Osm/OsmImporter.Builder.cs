@@ -162,7 +162,9 @@ public static partial class OsmImporter
                         run.Add(first);
                     }
 
-                    if (Plan(run[^1], last) > 0)
+                    // A node of the file stays even on top of the one before, as other ways may be joined to it:
+                    // the piece between them is then taken out as a very short one.
+                    if (run[^1] != last && (last == b || Plan(run[^1], last) > 0))
                     {
                         run.Add(last);
                     }

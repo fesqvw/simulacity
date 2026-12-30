@@ -74,6 +74,19 @@ public class OsmImportTests
     }
 
     [Fact]
+    public void Two_nodes_in_one_place_do_not_unjoin_the_ways_at_either()
+    {
+        // Nodes 2 and 3 are on top of each other, and another street ends at the second.
+        World world = Load(new OsmFixture()
+            .Node(1, 100, 250).Node(2, 250, 250).Node(3, 250, 250).Node(4, 400, 250).Node(5, 250, 400)
+            .Way(Street, 1, 2, 3, 4).Way(Street, 3, 5)
+            .Import());
+
+        Assert.Equal(3, world.Roads.Segments.Count);
+        Assert.Contains(world.Roads.Nodes, node => world.Roads.SegmentsAt(node.Id).Count == 3);
+    }
+
+    [Fact]
     public void Dual_carriageways_come_in_as_one_way_roads_each_going_its_way()
     {
         // Two one-way carriageways 9 m apart crossed by one street: four nodes, as OpenStreetMap draws them.
