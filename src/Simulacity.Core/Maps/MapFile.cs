@@ -202,7 +202,7 @@ public static class MapFile
             heights[i] = reader.ReadDouble();
         }
 
-        long points = 0;
+        long points = 0, calls = 0;
         List<NodeData> nodes = List(() => new NodeData(Point()));
         List<SegmentData> segments = List(() =>
         {
@@ -238,7 +238,7 @@ public static class MapFile
             reader.ReadInt32(), new TrafficSignal(reader.ReadDouble(), reader.ReadDouble(), reader.ReadDouble())));
         List<CrossingData> crossings = List(() => new CrossingData(reader.ReadInt32(), (CrossingKind)reader.ReadByte()));
         List<ArrowData> arrows = List(() => new ArrowData(
-            reader.ReadInt32(), reader.ReadBoolean(), List(() => (TurnArrows)reader.ReadByte())));
+            reader.ReadInt32(), reader.ReadBoolean(), List(() => (TurnArrows)reader.ReadByte(), RoadSegment.MaxLanes)));
         List<StopData> stops = List(() => new StopData(
             reader.ReadString(), reader.ReadInt32(), reader.ReadDouble(),
             reader.ReadByte() switch { 0 => null, 1 => false, _ => true }, reader.ReadBoolean(), (TransitMode)reader.ReadByte()));
@@ -248,8 +248,19 @@ public static class MapFile
             var mode = (TransitMode)reader.ReadByte();
             double interval = reader.ReadDouble();
             int capacity = reader.ReadInt32();
-            return new LineData(name, mode, [.. List(() => (IReadOnlyList<int>)List(reader.ReadInt32))], interval, capacity);
+            return new LineData(name, mode, [.. List(Pattern, 2)], interval, capacity);
         });
+
+        IReadOnlyList<int> Pattern()
+        {
+            List<int> pattern = List(reader.ReadInt32);
+            if ((calls += pattern.Count) > MaxItems)
+            {
+                throw new InvalidDataException("The map's lines have too many stops.");
+            }
+
+            return pattern;
+        }
 
         return new MapData(new LandData(width, height, cellSize, cells, heights), nodes, segments)
         {
@@ -263,10 +274,10 @@ public static class MapFile
         };
 
         // Items are added as they are read, so a false count can't make room for more than the file holds.
-        List<T> List<T>(Func<T> read)
+        List<T> List<T>(Func<T> read, int most = MaxItems)
         {
             int count = reader.ReadInt32();
-            if (count is < 0 or > MaxItems)
+            if (count < 0 || count > most)
             {
                 throw new InvalidDataException("The map file has a count out of range.");
             }

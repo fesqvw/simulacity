@@ -125,4 +125,25 @@ public class WorldReviewTests : InterpreterTest
 
         Assert.Throws<ArgumentException>(() => World.Load(map, out _));
     }
+
+    [Fact]
+    public void A_saved_map_cannot_grow_without_limit_inside_one_item()
+    {
+        // A gzipped file of a few kilobytes can hold millions of zeros, so each inner list is bounded too.
+        LandData land = LandData.Flat(2, 2, 10);
+        MapData[] maps =
+        [
+            new(land, [], []) { Lines = [new("1", TransitMode.Bus, [[0], [0], [0]], 60, 10)] },
+            new(land, [], []) { TurnArrows = [new(0, true, new TurnArrows[RoadSegment.MaxLanes + 1])] },
+            new(land, [], []) { Lines = [new("1", TransitMode.Bus, [new int[1_500_000], new int[600_000]], 60, 10)] },
+        ];
+
+        foreach (MapData map in maps)
+        {
+            MemoryStream stream = new();
+            MapFile.Write(stream, map);
+            stream.Position = 0;
+            Assert.Throws<InvalidDataException>(() => MapFile.Read(stream));
+        }
+    }
 }
