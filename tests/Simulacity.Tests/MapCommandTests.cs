@@ -11,6 +11,26 @@ public class MapCommandTests : InterpreterTest
     public MapCommandTests() : base(10, 10) { }
 
     [Fact]
+    public async Task A_save_that_fails_leaves_no_part_file_behind()
+    {
+        // A directory in the way: the map is written beside it, and then can't be moved over it.
+        string folder = Directory.CreateTempSubdirectory().FullName;
+        string path = Path.Combine(folder, "taken.smap");
+        Directory.CreateDirectory(path);
+        try
+        {
+            CommandResult result = await _interpreter.ExecuteAsync($"save {path}");
+
+            Assert.False(result.Succeeded);
+            Assert.False(File.Exists(path + ".part"));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task New_starts_an_empty_map_of_the_given_size()
     {
         await _interpreter.ExecuteAsync("node 5 5");
