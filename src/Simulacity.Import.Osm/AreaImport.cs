@@ -52,7 +52,8 @@ internal sealed class AreaImport(OsmData data, Projection projection, ImportRepo
         foreach (OsmRelation relation in data.Areas.Where(relation => wanted(relation.Tags)).OrderBy(relation => relation.Id))
         {
             var pieces = new List<(List<(long, double, double)>, bool)>();
-            foreach (OsmMember member in relation.Members)
+            // A way listed twice, a fault in the data, would cancel itself out by the even-odd rule.
+            foreach (OsmMember member in relation.Members.DistinctBy(member => member.Way))
             {
                 bool hole = member.Role == "inner";
                 if (!_ways.TryGetValue(member.Way, out OsmWay? way))

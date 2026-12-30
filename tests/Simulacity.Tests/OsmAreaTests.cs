@@ -194,6 +194,15 @@ public class OsmAreaTests
     }
 
     [Fact]
+    public void A_way_listed_twice_in_a_multipolygon_does_not_cancel_itself()
+    {
+        OsmFixture fixture = Box(Town(), 10, 100, 100, 140, 140, "");
+        World world = Load(fixture.Relation("type=multipolygon;building=yes", (2, "outer"), (2, "outer")).Import());
+
+        Assert.Equal(16, world.Buildings.Count);
+    }
+
+    [Fact]
     public void The_same_areas_are_read_from_pbf()
     {
         OsmFixture fixture = Box(Box(Town(), 10, 100, 100, 150, 150, ""), 20, 200, 100, 220, 120, "building=retail");
