@@ -249,7 +249,8 @@ public sealed partial class AgentTechnique
                 Reach(roads, agent, deltaSeconds).Distance / deltaSeconds);
 
             // Come to the very start of a step, it is still in the turn on to it.
-            if (agent.StepIndex > 0 && agent.DistanceOnStep < Epsilon)
+            // The road it came by may have been removed or split since: only the way ahead is kept up to date.
+            if (agent.StepIndex > 0 && agent.DistanceOnStep < Epsilon && roads.ContainsSegment(steps[agent.StepIndex - 1].Segment))
             {
                 speed = Math.Min(speed, corners.TurnSpeed(steps[agent.StepIndex - 1], steps[agent.StepIndex]));
             }
@@ -577,7 +578,9 @@ public sealed partial class AgentTechnique
                 double exit = behind.StopDistance(OutBy(now), radius);
                 if (agent.DistanceOnStep < radius + Extra(agent) - Epsilon)
                 {
-                    JunctionArm? from = agent.StepIndex > 0 ? InBy(steps[agent.StepIndex - 1]) : null;
+                    JunctionArm? from = agent.StepIndex > 0 && roads.ContainsSegment(steps[agent.StepIndex - 1].Segment)
+                        ? InBy(steps[agent.StepIndex - 1])
+                        : null;
                     var movement = new Movement(from, OutBy(now), agent.Lane, agent.Lane);
                     double entry = from is { } arm ? behind.StopDistance(arm, radius) : radius;
                     holds.Add(new JunctionHold(now.From, movement, exit - agent.DistanceOnStep, entry, exit));

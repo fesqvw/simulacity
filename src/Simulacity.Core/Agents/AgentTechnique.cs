@@ -835,7 +835,7 @@ public sealed partial class AgentTechnique : ISimulationTechnique
 
             Route? onward = Onward(roads, agent, now);
             FollowFrom(roads, agent, now, onward);
-            agent.RouteCutShort = onward is null;
+            agent.RouteCutShort |= onward is null; // Already set if where it was going has gone.
             return true;
         }
 
@@ -849,9 +849,7 @@ public sealed partial class AgentTechnique : ISimulationTechnique
         NodeId? snapped = NearestExistingEnd(roads, agent);
         if (snapped is not { } node)
         {
-            agent.Route = null;
-            agent.Node = null;
-            agent.State = AgentState.Idle;
+            Stop(roads, agent, AgentState.Idle, null, agent.Position);
             return false;
         }
 
@@ -859,7 +857,8 @@ public sealed partial class AgentTechnique : ISimulationTechnique
         Route? rerouted = goal is { } to
             ? PointRouting.FromNode(roads, node, to, CostFor(agent), toForward: agent.GoalForward)
             : FindRoute(roads, agent, node, route.End);
-        if (rerouted is null)
+        // One cut short with no point to make for has lost its destination: its route ends somewhere else.
+        if (rerouted is null || (agent.RouteCutShort && goal is null))
         {
             Stop(roads, agent, AgentState.Idle, node);
             return false;
