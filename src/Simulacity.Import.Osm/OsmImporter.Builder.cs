@@ -61,6 +61,12 @@ public static partial class OsmImporter
             double width = projection.Width, height = projection.Height;
             foreach (OsmWay way in data.Ways.OrderBy(way => way.Id))
             {
+                // Water, buildings and land use are taken later.
+                if (!way.Tags.ContainsKey("highway") && !way.Tags.ContainsKey("railway"))
+                {
+                    continue;
+                }
+
                 // Said once for all, so that the report is about the area and not the whole file.
                 if (!Reaches(way))
                 {

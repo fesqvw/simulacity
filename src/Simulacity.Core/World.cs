@@ -213,6 +213,11 @@ public sealed partial class World(LandGrid land)
         return Buildings.Add(type, x, y);
     }
 
+    /// <summary>Whether <see cref="AddBuilding"/> would take a building on a cell.</summary>
+    public bool CanBuildAt(int x, int y) =>
+        Land.Contains(x, y) && !Buildings.TryGetAt(x, y, out _) && Land[x, y] != LandType.Water
+        && !BuildingRules.TryFindRoadThroughCell(Land, Roads, x, y, out _);
+
     /// <summary>Removes a building.</summary>
     /// <returns><see langword="false"/> if there was no such building.</returns>
     public bool RemoveBuilding(BuildingId id) => Buildings.Remove(id);

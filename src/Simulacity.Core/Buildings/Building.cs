@@ -24,8 +24,9 @@ public enum BuildingType
 /// A building on one cell of the land grid (decision 0018). Its footprint is exactly that cell.
 /// </summary>
 /// <remarks>
-/// Its capacity comes from its type, and later phases use it to route people between homes and jobs.
-/// The numbers are placeholders until the simulation has an economy to tune them against.
+/// Its capacity is how many people live or work there. It comes from its type unless it has its own, as buildings of
+/// an imported map do (decision 0072). The numbers are placeholders until the simulation has an economy to tune them
+/// against.
 /// </remarks>
 /// <param name="Id">The building's stable ID.</param>
 /// <param name="Type">What the building is for.</param>
@@ -42,14 +43,26 @@ public sealed record Building(BuildingId Id, BuildingType Type, int X, int Y)
     /// <summary>How many people work in an industrial building.</summary>
     public const int IndustrialJobs = 15;
 
-    /// <summary>How many people live here: 20 in a residential building, and none in the others.</summary>
-    public int Residents => Type == BuildingType.Residential ? ResidentialResidents : 0;
+    /// <summary>The most people a building can have of its own.</summary>
+    public const int MaxCapacity = 10_000;
 
-    /// <summary>How many people work here: 10 in a commercial building, 15 in an industrial one, and none in a home.</summary>
+    /// <summary>
+    /// How many residents or jobs this building has, if it isn't the usual number for its type: 1 to
+    /// <see cref="MaxCapacity"/>.
+    /// </summary>
+    public int? Capacity { get; init; }
+
+    /// <summary>How many people live here: 20 in a residential building unless it says, and none in the others.</summary>
+    public int Residents => Type == BuildingType.Residential ? Capacity ?? ResidentialResidents : 0;
+
+    /// <summary>
+    /// How many people work here: 10 in a commercial building and 15 in an industrial one unless it says, and none in
+    /// a home.
+    /// </summary>
     public int Jobs => Type switch
     {
-        BuildingType.Commercial => CommercialJobs,
-        BuildingType.Industrial => IndustrialJobs,
+        BuildingType.Commercial => Capacity ?? CommercialJobs,
+        BuildingType.Industrial => Capacity ?? IndustrialJobs,
         _ => 0,
     };
 }

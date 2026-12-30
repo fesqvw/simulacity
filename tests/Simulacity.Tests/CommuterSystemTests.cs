@@ -622,17 +622,14 @@ public class CommuterSystemTests
     }
 
     [Fact]
-    public void The_plan_is_worked_out_again_every_morning()
+    public void The_plan_stands_over_a_morning_when_the_world_has_not_changed()
     {
         CommuterSystem commuters = HomeAndWork();
         CommuterAssignment before = commuters.Assignment;
 
-        Steps(1080 - 1);
-        Assert.Same(before, commuters.Assignment);
-        Steps(1);
+        Steps(1080);
 
-        Assert.NotSame(before, commuters.Assignment);
-        Assert.Equal(before.Flows, commuters.Assignment.Flows);
+        Assert.Same(before, commuters.Assignment);
         Assert.Equal(1, commuters.Day);
         Assert.Equal(0, commuters.TimeOfDayHours);
     }

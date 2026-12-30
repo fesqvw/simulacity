@@ -86,7 +86,11 @@ public sealed record SegmentData(int Start, int End, IReadOnlyList<Point3> Inner
 }
 
 /// <summary>A building on a cell.</summary>
-public readonly record struct BuildingData(BuildingType Type, int X, int Y);
+public readonly record struct BuildingData(BuildingType Type, int X, int Y)
+{
+    /// <summary>Its own number of residents or jobs, or <see langword="null"/> for the usual one of its type.</summary>
+    public int? Capacity { get; init; }
+}
 
 /// <summary>Traffic signals on a node.</summary>
 public sealed record SignalData(int Node, TrafficSignal Signal);
