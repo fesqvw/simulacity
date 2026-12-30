@@ -128,7 +128,16 @@ internal static class OsmPbf
 
         var unpacked = new byte[rawSize];
         using var zlib = new ZLibStream(new MemoryStream(zipped.ToArray()), CompressionMode.Decompress);
-        zlib.ReadExactly(unpacked);
+        try
+        {
+            zlib.ReadExactly(unpacked);
+        }
+        catch (IOException exception) when (exception is not EndOfStreamException)
+        {
+            // zlib has an error of its own, a kind of IOException, for some damage.
+            throw new InvalidDataException("The PBF file is damaged.", exception);
+        }
+
         return unpacked;
     }
 

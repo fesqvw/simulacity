@@ -381,6 +381,19 @@ public class OsmImportTests
     }
 
     [Fact]
+    public void A_PBF_block_that_does_not_decompress_is_refused_as_damaged()
+    {
+        byte[] pbf = Crossroads().Pbf();
+
+        // Make the first zlib stream ask for a preset dictionary, which zlib answers with an error of its own.
+        int at = pbf.AsSpan().IndexOf((ReadOnlySpan<byte>)[0x78, 0x9C]);
+        Assert.True(at > 0);
+        pbf[at + 1] = 0xBB; // The dictionary flag, with the check bits still right.
+
+        Assert.Throws<InvalidDataException>(() => OsmReader.Read(new MemoryStream(pbf)));
+    }
+
+    [Fact]
     public async Task The_simulator_imports_a_file_and_sends_its_credit()
     {
         string file = Path.Combine(Path.GetTempPath(), $"simulacity-{Guid.NewGuid():N}.osm");
