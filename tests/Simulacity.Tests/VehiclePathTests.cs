@@ -38,6 +38,25 @@ public class VehiclePathTests
         Assert.InRange(Math.Sqrt(Math.Pow(front.X - back.X, 2) + Math.Pow(front.Y - back.Y, 2)), 3.5, 4.5 + 1e-6);
     }
 
+    [Theory]
+    [InlineData(2, 4.185)] // In the turn, which is shorter than the road: 93 % of its length.
+    [InlineData(60, 4.5)] // Well past it.
+    public void It_is_drawn_a_little_shorter_round_a_right_turn(double along, double expected)
+    {
+        var road = new RoadLocationSnapshot(2, true, along) { Previous = new RoadLegSnapshot(1, true) };
+        VehiclePath way = VehiclePath.Of(Network, road)!;
+
+        // Its length along the way drawn, from short pieces of it.
+        double length = 0;
+        for (int i = 1; i <= 90; i++)
+        {
+            Position a = way.Behind((i - 1) * 0.05).Position, b = way.Behind(i * 0.05).Position;
+            length += Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2));
+        }
+
+        Assert.Equal(expected, length, 1);
+    }
+
     [Fact]
     public void Without_the_way_it_came_by_it_lies_straight_along_its_lane()
     {
