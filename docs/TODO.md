@@ -171,3 +171,25 @@ These are things to keep in mind, not tasks.
 
 - The geometry model was reworked several times ("feeling it does not make sense"). Settle the geometry and topology model early, in a decision record.
 - Road intersections (bounding boxes, a spatial index such as a BVH, segment intersection) were the next hard problem. Plan for it.
+
+## Review phase (paused)
+
+Fix clear bugs; bring judgement calls to the owner.
+
+- [x] OpenStreetMap importer, and Agents, Routing, Walking and Demand: fixed, tested and on `main`
+- [x] Renderers, simulator and pipes, and world, transit and saved maps: fixed and merged on the work branch
+- [ ] Run the full tests on the branch with both of those merged, then push to `main`
+- [ ] Check that the starting-map repro no longer sticks: `step 25`, `tramway 140,60 200,180`, `step 16` ("There is no segment s16"); add a test for a road split behind a vehicle at the very start of the next one
+- [ ] Review the test suite (stopped before reporting)
+- [ ] Mark 0065 as partly replaced by 0073
+
+Judgement calls waiting for the owner, with the reviewer's recommendation:
+
+- Import: PBF has no overall size cap (cap kept nodes and tags); ways of 100,000 nodes hit quadratic steps (cap at about 10,000); buildings centred outside the area and outlines with over 2,000 loose ends are dropped silently (report them)
+- Later edits can leave bus and tram stops on a railway or where `AddStop` would refuse (suspend the lines)
+- `World.Load` only warns about level crossings `AddRoad` would refuse (keep the warning for now)
+- A second simulator takes over the pipe (refuse or warn); a pipe that can't be created crashes on exit (report it at startup)
+- Road points far off the map are accepted and can exhaust the 3D renderer's memory (limit them in Core)
+- `AgentAnimator` is too tangled (split parking first); the driving code is hard to follow (leave for now)
+- Commuters without a car drive when a walk is cut, and one still at work at midnight skips a morning (keep for now)
+- Possible slow spots, not measured: pulling out, level crossings and passenger queues (profile first)
