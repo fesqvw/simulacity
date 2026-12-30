@@ -51,7 +51,8 @@
   - [x] 3b: trains
   - [x] 3c: subway
 - [x] Level crossings, and much less train queuing at flat junctions (0065, 0066)
-- [ ] Trains under about 40 s apart still queue; no trams across railways; route choice ignores barrier delays; lane changing ignores the tracks (0065, 0066)
+- [x] Busy rail junctions keep moving, and trams cross railways (0073)
+- [ ] A platform takes about one train every 30 s; route choice ignores barrier delays; lane changing ignores the tracks (0065, 0073)
 - [ ] Rail draws riders from buses more than from cars (3b, 3c)
 - [ ] A commuter group of up to 10 is drawn as one figure, so a stop can say "15 waiting" and show three; someone left behind twice counts twice; no fuzz test with passengers aboard (2c, 2d)
 - [ ] check-motion.py labels buses as people; some bus fuzz agents give up at pitch 25 (0.5%); car-only fuzz seeds 240 and 324 have hard stops; watch for the screenshot hang on quit (2a, 2b)
