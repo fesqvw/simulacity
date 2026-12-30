@@ -442,7 +442,8 @@ internal sealed class AreaImport(OsmData data, Projection projection, ImportRepo
         report.Note("building footprints", footprints.Count);
         foreach (BuildingType type in taken.Values)
         {
-            report.Note($"cells with a {type.ToString().ToLowerInvariant()} building");
+            string article = type == BuildingType.Industrial ? "an" : "a";
+            report.Note($"cells with {article} {type.ToString().ToLowerInvariant()} building");
         }
 
         var buildings = taken.OrderBy(pair => pair.Key.Y).ThenBy(pair => pair.Key.X)

@@ -151,8 +151,11 @@ public class OsmAreaTests
     [InlineData("building=yes", BuildingType.Residential)]
     public void A_buildings_tags_say_what_it_is_for(string tags, BuildingType type)
     {
-        World world = Load(Box(Town(), 10, 102, 102, 108, 108, tags).Import());
+        ImportResult result = Box(Town(), 10, 102, 102, 108, 108, tags).Import();
+        World world = Load(result);
 
+        string named = type == BuildingType.Industrial ? "an industrial" : $"a {type.ToString().ToLowerInvariant()}";
+        Assert.Equal(1, result.Report.Count(ReportKind.Note, $"cells with {named} building"));
         Building building = Assert.Single(Buildings(world));
         Assert.Equal((type, 10, 10), (building.Type, building.X, building.Y));
     }
