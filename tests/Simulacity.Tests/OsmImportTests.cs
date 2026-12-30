@@ -405,6 +405,30 @@ public class OsmImportTests
         Assert.Throws<InvalidDataException>(() => OsmReader.Read(new MemoryStream(pbf)));
     }
 
+    [Theory]
+    [InlineData("action='delete'")]
+    [InlineData("visible='false'")]
+    public void Deleted_elements_of_an_edited_file_are_not_imported(string deleted)
+    {
+        // As an editor saves a file, or a history holds it.
+        string xml = $"""
+            <osm>
+              <node id='-1' lat='52.001' lon='5.001'/><node id='-2' lat='52.001' lon='5.003'/>
+              <node id='-3' lat='52.002' lon='5.001'/><node id='-4' lat='52.002' lon='5.003'/>
+              <node id='-5' lat='52.003' lon='5.001' {deleted}/>
+              <way id='1'><nd ref='-1'/><nd ref='-2'/><tag k='highway' v='residential'/></way>
+              <way id='2' {deleted}><nd ref='-3'/><nd ref='-4'/><tag k='highway' v='residential'/></way>
+              <way id='3'><nd ref='-2'/><nd ref='-5'/><tag k='highway' v='residential'/></way>
+              <relation id='1' {deleted}><tag k='type' v='route'/></relation>
+            </osm>
+            """;
+        OsmData data = OsmReader.Read(new MemoryStream(Encoding.UTF8.GetBytes(xml)));
+
+        Assert.Equal([1L, 3L], data.Ways.Select(way => way.Id));
+        Assert.DoesNotContain(-5, data.Nodes.Keys);
+        Assert.Equal(0, data.Relations);
+    }
+
     [Fact]
     public async Task The_simulator_imports_a_file_and_sends_its_credit()
     {
