@@ -816,20 +816,6 @@ public sealed class Junction
         return false;
     }
 
-    /// <summary>How long ago the arm's phase last began, or -1 for an arm that isn't here or isn't in it now.</summary>
-    private double IntoPhaseOf(JunctionArm arm, TrafficSignal signal, double seconds)
-    {
-        int i = IndexOf(arm);
-        if (i < 0)
-        {
-            return -1;
-        }
-
-        double phase = signal.GreenSeconds + TrafficSignal.AmberSeconds + TrafficSignal.AllRedSeconds;
-        double into = seconds % (phase * PhaseCount);
-        return (int)(into / phase) == _phase[i] ? into - (_phase[i] * phase) : -1;
-    }
-
     private int IndexOf(JunctionArm arm)
     {
         for (int i = 0; i < _arms.Count; i++)

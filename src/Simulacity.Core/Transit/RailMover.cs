@@ -391,10 +391,8 @@ internal sealed class RailMover(World world, AgentTechnique technique)
         [
             .. world.Roads.SegmentsAt(into.End).Distinct().Select(id =>
             {
-                IReadOnlyList<Point3> points = world.Roads.PolylineOf(id);
-                (Point3 from, Point3 to) = world.Roads.GetSegment(id).Start == into.End
-                    ? (points[0], points[1]) : (points[^1], points[^2]);
-                return (Math.Atan2(to.Y - from.Y, to.X - from.X), id);
+                bool fromStart = world.Roads.GetSegment(id).Start == into.End;
+                return (RailRouting.Leaving(world.Roads.PolylineOf(id), fromStart), id);
             }).Order(Comparer<(double Bearing, SegmentId Segment)>.Create((a, b) =>
                 a.Bearing != b.Bearing ? a.Bearing.CompareTo(b.Bearing) : a.Segment.Value.CompareTo(b.Segment.Value))),
         ];

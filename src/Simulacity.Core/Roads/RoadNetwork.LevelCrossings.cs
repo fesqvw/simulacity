@@ -158,6 +158,37 @@ public sealed partial class RoadNetwork
             (track + (half * cosine)) / sine, (half + (track * cosine)) / sine, half, contact.Heading, contact.OtherHeading);
     }
 
+    /// <summary>
+    /// Whether a railway and a road or path that have no node where they meet make level crossings there that
+    /// could have been built (decision 0065).
+    /// </summary>
+    internal bool CrossOnTheLevel(SegmentId one, SegmentId other)
+    {
+        RoadSegment first = _segments[one], second = _segments[other];
+        if ((first.Kind == RoadKind.Rail) == (second.Kind == RoadKind.Rail))
+        {
+            return false;
+        }
+
+        (RoadSegment road, RoadSegment rail) = first.Kind == RoadKind.Rail ? (second, first) : (first, second);
+        var piece = new Piece(
+            road.Start, road.End, PolylineOf(road.Id), null, road.LanesForward, road.LanesBackward, false, road.Kind,
+            road.Pavements, road.HasTram);
+        try
+        {
+            foreach (Contact contact in ContactsBetween(piece.Polyline, PolylineOf(rail.Id)))
+            {
+                RequireCrossing(piece, contact);
+            }
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+
+        return true;
+    }
+
     // Refuses, before anything changes, a new or split road or railway that would make a level crossing that can't be.
     private void CheckLevelCrossings(List<Piece> added, List<(SegmentId Removed, List<Piece> Pieces)> splits)
     {

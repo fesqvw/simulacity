@@ -721,7 +721,7 @@ public sealed partial class CommandInterpreter(
                 if (lanes is not null || counts.Length > 2 || !TryParseLanes(counts[0], out int forward)
                     || !TryParseLanes(counts[^1], out int back) || (forward == 0 && back == 0))
                 {
-                    return Fail("Give the lanes once, as lanes=<n> or lanes=<n>/<back>, with whole numbers, not both 0.");
+                    return Fail($"Give the lanes once, as lanes=<n> or lanes=<n>/<back>, with whole numbers up to {RoadSegment.MaxLanes}, not both 0.");
                 }
 
                 lanes = (forward, back);
@@ -904,11 +904,11 @@ public sealed partial class CommandInterpreter(
             changed: true);
     }
 
-    private static bool TryParseLanes(string text, out int lanes) => TryParseInt(text, out lanes) && lanes >= 0;
+    private static bool TryParseLanes(string text, out int lanes) => TryParseInt(text, out lanes) && lanes is >= 0 and <= RoadSegment.MaxLanes;
 
     private Outcome SetLanes(string[] arguments)
     {
-        const string usage = "Usage: lanes <segment> <n> [<back>], with whole numbers, not both 0, such as lanes s3 2 1.";
+        const string usage = "Usage: lanes <segment> <n> [<back>], with whole numbers up to 100, not both 0, such as lanes s3 2 1.";
         int backward = 0;
         if (arguments.Length is < 2 or > 3
             || !TryParseId(arguments[0], 's', out int value)
