@@ -130,19 +130,53 @@ internal sealed class AreaImport(OsmData data, Projection projection, ImportRepo
         return cells;
     }
 
-    private static IEnumerable<Point3> Along(IReadOnlyList<Point3> line, double step)
+    // Points along a line, no further apart than a step. With the size of an area, only those in or just by it are
+    // given, however far outside the line reaches.
+    private static IEnumerable<Point3> Along(IReadOnlyList<Point3> line, double step, (double Width, double Height)? area = null)
     {
         for (int i = 1; i < line.Count; i++)
         {
             Point3 a = line[i - 1], b = line[i];
             double dx = b.X - a.X, dy = b.Y - a.Y;
             int parts = Math.Max(1, (int)Math.Ceiling(Math.Sqrt((dx * dx) + (dy * dy)) / step));
-            for (int k = 0; k <= parts; k++)
+            int first = 0, last = parts;
+            if (area is { } size)
+            {
+                double from = 0, to = 1;
+                Clip(a.X, dx, size.Width, ref from, ref to);
+                Clip(a.Y, dy, size.Height, ref from, ref to);
+                if (from > to)
+                {
+                    continue;
+                }
+
+                (first, last) = ((int)Math.Floor(from * parts), (int)Math.Ceiling(to * parts));
+            }
+
+            for (int k = first; k <= last; k++)
             {
                 double t = (double)k / parts;
                 yield return new Point3(a.X + (dx * t), a.Y + (dy * t), a.Z + ((b.Z - a.Z) * t));
             }
         }
+    }
+
+    // Narrows the fractions of a straight piece to where one coordinate is within a metre of 0 to a length.
+    private static void Clip(double start, double change, double length, ref double from, ref double to)
+    {
+        if (change == 0)
+        {
+            if (start < -1 || start > length + 1)
+            {
+                to = -1;
+            }
+
+            return;
+        }
+
+        double one = (-1 - start) / change, other = (length + 1 - start) / change;
+        from = Math.Max(from, Math.Min(one, other));
+        to = Math.Min(to, Math.Max(one, other));
     }
 
     // Water is the cells whose middle is in an area of water, or within half the width of a waterway's line. Along the
@@ -183,7 +217,7 @@ internal sealed class AreaImport(OsmData data, Projection projection, ImportRepo
                 }
 
                 Point3[] middle = [.. points.Select(point => new Point3(point.X, point.Y, 0))];
-                foreach (Point3 point in Along(middle, size / 4))
+                foreach (Point3 point in Along(middle, size / 4, (grid.Width * size, grid.Height * size)))
                 {
                     if (CellBy(grid, trodden, point) is (int x, int y))
                     {

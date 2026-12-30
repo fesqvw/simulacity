@@ -85,6 +85,23 @@ public class OsmAreaTests
     }
 
     [Fact]
+    public void Waterways_reaching_far_outside_the_area_cost_only_what_is_inside()
+    {
+        // Nodes are wherever the file puts them: here 10,000 km off each side.
+        OsmFixture fixture = Town().Node(10, -10_000_000, 105).Node(11, 10_000_000, 105);
+        for (int i = 0; i < 100; i++)
+        {
+            fixture.Way("waterway=river", 10, 11);
+        }
+
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        World world = Load(fixture.Import());
+
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(20), $"It took {clock.Elapsed}.");
+        Assert.All(Enumerable.Range(0, 50), x => Assert.Equal(LandType.Water, world.Land[x, 10]));
+    }
+
+    [Fact]
     public void A_bridge_keeps_the_water_under_it_and_a_road_on_the_ground_drains_it()
     {
         OsmFixture fixture = new OsmFixture()
