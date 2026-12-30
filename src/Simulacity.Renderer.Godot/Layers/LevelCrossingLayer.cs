@@ -41,7 +41,9 @@ public partial class LevelCrossingLayer : RenderLayer
             var decks = new MeshData();
             foreach (LevelCrossingSnapshot crossing in crossings)
             {
-                LevelCrossingShapes.AddDeck(decks, update.Frame, update.Terrain, crossing);
+                bool trams = update.Current.Roads.Segments.Any(segment => segment.Id == crossing.Road
+                    && (segment.HasTram || segment.Kind == RoadKindSnapshot.Tramway));
+                LevelCrossingShapes.AddDeck(decks, update.Frame, update.Terrain, crossing, trams);
             }
 
             _root.AddChild(Meshes.Instance(decks, _structures));

@@ -32,7 +32,7 @@ public class TrainTests : InterpreterTest
     }
 
     [Theory]
-    [InlineData("tramway 100,20 100,180", "trams")]
+    [InlineData("tramway 100,110 100,300", "70 m of tram track")]
     [InlineData("road 20,140 20,300", "take one over or under")] // From the end of the railway.
     [InlineData("road 100,110 100,300", "40 m of road")] // Ending just short of it.
     public async Task Some_things_cannot_meet_a_railway_on_the_level(string command, string why)
@@ -271,6 +271,21 @@ public class TrainTests : InterpreterTest
 
         Assert.True(shared);
         Assert.True(worst < 60, $"a train stood {worst} s");
+    }
+
+    // Giving way to every train that waited at all let a busy layout take little more than half of this (0073).
+    [Fact]
+    public async Task Giving_way_only_to_trains_that_have_waited_long_keeps_busy_junctions_moving()
+    {
+        await TriangleAsync(40);
+        for (int tick = 0; tick < 3000; tick++)
+        {
+            Simulation.Step();
+        }
+
+        // 600 are due in that time.
+        int sent = World.Transit.Lines.Sum(line => Running.DeparturesOf(line.Id));
+        Assert.True(sent > 500, $"{sent} trains sent");
     }
 
     // More trains than the junctions can take: they queue, and those that wait longest are first over a crossing.

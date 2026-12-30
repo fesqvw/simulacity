@@ -8,6 +8,9 @@ public sealed partial class RoadNetwork
     // Crossings closer than this along a road share their barriers: there is no room to stand between them.
     private const double ZoneGap = 25;
 
+    // The same on track that trams use, which are longer (decision 0073).
+    private const double TramZoneGap = 40;
+
     // How far beyond the tracks nothing pulls out on to a road or leaves it: room for a bus to stand clear.
     private const double PointClearance = 16;
 
@@ -78,10 +81,11 @@ public sealed partial class RoadNetwork
         foreach (IGrouping<SegmentId, LevelCrossing> road in all.GroupBy(crossing => crossing.Road))
         {
             var merged = new List<TrackZone>();
+            double gap = _segments[road.Key].CarriesTrams ? TramZoneGap : ZoneGap;
             foreach (LevelCrossing crossing in road.OrderBy(crossing => crossing.RoadAlong))
             {
                 double from = crossing.RoadAlong - crossing.RoadReach, to = crossing.RoadAlong + crossing.RoadReach;
-                if (merged.Count > 0 && from - merged[^1].To < ZoneGap)
+                if (merged.Count > 0 && from - merged[^1].To < gap)
                 {
                     merged[^1] = merged[^1] with { To = Math.Max(to, merged[^1].To), Crossings = [.. merged[^1].Crossings, crossing] };
                 }
@@ -203,23 +207,20 @@ public sealed partial class RoadNetwork
     {
         string? why = null;
         double length = PlanDistances(road.Polyline)[^1];
-        if (road.Kind == RoadKind.Tramway || road.HasTram)
-        {
-            why = "trams can't cross a railway on the level";
-        }
-        else if (Math.Abs(Math.Sin(contact.OtherHeading - contact.Heading)) < Math.Sin(Roads.LevelCrossing.LeastAngle) - 1e-9)
+        if (Math.Abs(Math.Sin(contact.OtherHeading - contact.Heading)) < Math.Sin(Roads.LevelCrossing.LeastAngle) - 1e-9)
         {
             why = "they have to cross at 30 degrees or more";
         }
         else
         {
+            bool trams = road.Kind == RoadKind.Tramway || road.HasTram;
             double clear = road.Kind == RoadKind.Footpath
                 ? (Roads.LevelCrossing.TrackHalfWidth * 2) + 2
-                : Roads.LevelCrossing.RoadClearance;
+                : trams ? Roads.LevelCrossing.TramClearance : Roads.LevelCrossing.RoadClearance;
             if (contact.Along < clear - SnapDistance || length - contact.Along < clear - SnapDistance)
             {
                 why = FormattableString.Invariant(
-                    $"a level crossing needs {clear:0} m of {(road.Kind == RoadKind.Footpath ? "footpath" : "road")} each side of it, clear of ends and junctions");
+                    $"a level crossing needs {clear:0} m of {(road.Kind == RoadKind.Footpath ? "footpath" : trams ? "tram track" : "road")} each side of it, clear of ends and junctions");
             }
         }
 

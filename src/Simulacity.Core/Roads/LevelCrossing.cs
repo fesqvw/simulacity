@@ -24,6 +24,12 @@ public sealed record LevelCrossing(
     /// <summary>The road each side of a crossing that has no end of the road: room to stand clear before what follows.</summary>
     public const double RoadClearance = 40;
 
+    /// <summary>
+    /// The same for track that trams use: a tram is 30 m long, and has to stand clear of the tracks and short of the
+    /// stop line of what follows (decision 0073).
+    /// </summary>
+    public const double TramClearance = 70;
+
     /// <summary>The sharpest a road may cross a railway, as the angle between them.</summary>
     public const double LeastAngle = Math.PI / 6;
 

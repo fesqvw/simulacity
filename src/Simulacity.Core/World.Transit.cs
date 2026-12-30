@@ -100,10 +100,12 @@ public sealed partial class World
             throw new ArgumentException($"A stop needs a road, not a {instead}.");
         }
 
-        if (Roads.TrackZonesOn(at.Segment).Any(zone => at.Offset > zone.From - StopClearOfTracks && at.Offset < zone.To + StopClearOfTracks))
+        // A tram halts in its lane, so one that has just gone over the tracks needs all its length beyond them.
+        double Beyond(bool way) => mode == TransitMode.Tram && (both || way == forward) ? TramStopClearance : StopClearOfTracks;
+        if (Roads.TrackZonesOn(at.Segment).Any(zone => at.Offset > zone.From - Beyond(false) && at.Offset < zone.To + Beyond(true)))
         {
             throw new ArgumentException(FormattableString.Invariant(
-                $"A stop has to be {StopClearOfTracks:0} m or more clear of the tracks of a level crossing."));
+                $"A stop has to be {StopClearOfTracks:0} m or more clear of the tracks of a level crossing, and a tram stop {TramStopClearance:0} m or more beyond them."));
         }
 
         if (!segment.CanDrive(forward) || (both && !segment.CanDrive(!forward)))

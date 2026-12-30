@@ -284,7 +284,7 @@ send a18 900,400
 # --- Level crossings (decision 0065)
 # A road or footpath drawn across a railway at its height gets a level crossing: barriers and red lights shut it well
 # before a train comes, people and vehicles wait, and a vehicle drives on to it only with room to get off again. It
-# needs 40 m of road each side (10 m of footpath), and trams can't cross. 'crossings' lists them. The renderers draw
+# needs 40 m of road each side (70 m of tram track, 10 m of footpath). 'crossings' lists them. The renderers draw
 # 'X' while one is open and '!' while it is shut; the 3D one draws the barriers. Here a short shuttle crosses a road
 # that leaves the lake road eastwards, and a footpath.
 road 1300,100 1590,100
@@ -312,3 +312,16 @@ oneway 1590,30 1590,100
 # A car that has to go the long way: from the near corner it can only leave eastwards.
 agent vehicle 1455,30
 send a21 1455,100
+
+# --- Trams across a railway (decision 0073)
+# Trams go over level crossings as other vehicles do: they stop for the barriers, and go on to the tracks only with room
+# to get off again. Track they use needs 70 m each side of a crossing, and a tram stop beyond one stands 32 m or more
+# past the tracks. Here a short tramway east of the river crosses a shuttle.
+tramway 690,200 880,200
+rail 780,110 780,290
+station Mill 780,150
+station Kiln 780,250
+line train 6 Mill Kiln return every=90
+stop Ferry 722,197 both mode=tram
+stop Orchard 845,197 both mode=tram
+line tram 7 Ferry Orchard return every=100

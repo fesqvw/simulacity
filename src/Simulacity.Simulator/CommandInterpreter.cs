@@ -119,9 +119,9 @@ public sealed partial class CommandInterpreter(
           rail <from> <to> [x,y[,z]]…
                                        add railway, one track each way. It joins railway it
                                        crosses at the same height. A road or footpath it crosses
-                                       there gets a level crossing with barriers: not trams,
-                                       at 30° or more, with 40 m of road each side (10 m of
-                                       footpath). No bend or turn sharper than 45°
+                                       there gets a level crossing with barriers, at 30° or
+                                       more, with 40 m of road each side (70 m of tram track,
+                                       10 m of footpath). No bend or turn sharper than 45°
           tram <segment> <on|off>      lay tram track in a road, or take it up. 'road … tram'
                                        adds a road with track in it
           remove <segment>             remove a road segment (its nodes stay)
@@ -767,7 +767,7 @@ public sealed partial class CommandInterpreter(
             {
                 addition = World.AddRoad(
                     start, end, new PolylineShape(points), lanes?.Forward ?? 1, lanes?.Backward ?? 1,
-                    kind, pavements ?? Pavements.Both);
+                    kind, pavements ?? Pavements.Both, track);
             }
             catch (ArgumentException exception)
             {
@@ -779,14 +779,6 @@ public sealed partial class CommandInterpreter(
                 foreach (RoadSegment segment in addition.Segments)
                 {
                     World.Roads.SetSpeedLimit(segment.Id, limit);
-                }
-            }
-
-            if (track)
-            {
-                foreach (RoadSegment segment in addition.Segments)
-                {
-                    World.SetTram(segment.Id, true);
                 }
             }
         }

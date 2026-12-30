@@ -47,8 +47,8 @@ public class LevelCrossingTests : InterpreterTest
     [Theory]
     [InlineData("road 970,30 970,200|rail 940,60 1200,60", "40 m of road")] // Too near the road's end.
     [InlineData("road 20,400 1980,400|rail 900,390 1400,440", "30 degrees")]
-    [InlineData("tramway 20,400 1980,400|rail 1000,30 1000,770", "trams")]
-    [InlineData("road 20,400 1980,400 tram|rail 1000,30 1000,770", "trams")]
+    [InlineData("tramway 940,400 1060,400|rail 1000,30 1000,770", "70 m of tram track")]
+    [InlineData("rail 1000,30 1000,770|road 940,400 1060,400 tram", "70 m of tram track")]
     [InlineData("rail 1000,30 1000,770|road 20,400 1000,400", "take one over or under")]
     [InlineData("rail 1000,30 1000,770|road 20,400 1980,400|road 1020,200 1020,600", "40 m of road")] // A junction too near.
     public async Task A_level_crossing_that_cannot_be_is_refused(string commands, string why)
@@ -166,6 +166,64 @@ public class LevelCrossingTests : InterpreterTest
         Assert.All(Running.Rail.Trains, running => Assert.True(running.Standing < 120, $"stood {running.Standing}"));
     }
 
+    [Theory]
+    [InlineData("road 20,400 1980,400 tram", 30)]
+    [InlineData("road 20,400 1980,400 tram", 120)]
+    [InlineData("tramway 20,400 1980,400", 45)]
+    public async Task Trams_cross_a_railway_and_never_meet_a_train(string track, int every)
+    {
+        // A tram stop just west of the crossing, and signals 75 m east of it, so that trams wait close by both sides.
+        await RunAllAsync(
+            track, $"rail {Rail},30 {Rail},770", "road 1075,200 1075,600", "signals 1075,400",
+            "road 960,40 960,200", "road 960,600 960,760",
+            $"station North {Rail},680", $"station South {Rail},120", $"line train 1 South North return every={every}",
+            "stop West 200,400 both mode=tram", "stop Near 955,400 both mode=tram", "stop East 1800,400 both mode=tram",
+            "line tram 2 West Near East return every=45");
+        LevelCrossing crossing = Assert.Single(World.Roads.LevelCrossings);
+        var trams = new HashSet<Agent>();
+        var crossed = new HashSet<Agent>();
+        int trainPasses = 0, held = 0;
+
+        for (int tick = 0; tick < 3000; tick++)
+        {
+            Simulation.Step();
+            bool train = Running.Rail.Trains.Any(running =>
+            {
+                double[] ys = [.. Enumerable.Range(0, 31).Select(k => running.SampleAt(World.Roads, running.Back + (running.Length * k / 30)).Position.Y)];
+                return ys.Min() < Road + crossing.RailReach - 0.1 && ys.Max() > Road - crossing.RailReach + 0.1;
+            });
+            trainPasses += train ? 1 : 0;
+            foreach (Agent tram in Running.Vehicles.Where(agent => agent.Kind == AgentKind.Tram))
+            {
+                trams.Add(tram);
+                double front = tram.Position.X, back = front - (Math.Cos(tram.Heading) * tram.Length);
+                if (Math.Min(front, back) < Rail + 3 && Math.Max(front, back) > Rail - 3)
+                {
+                    Assert.False(train, $"tick {tick}: {tram.Id} under a train at {front:0.0}");
+                    Assert.False(tram.IsHalted || (tram.Velocity < 0.1 && tram.IsBlocked), $"tick {tick}: {tram.Id} stands on the tracks");
+                    crossed.Add(tram);
+                }
+
+                held += Math.Abs(front - Rail) < 20 && tram.Velocity < 0.1 && !tram.IsHalted ? 1 : 0;
+            }
+        }
+
+        Assert.True(trainPasses > 0);
+        Assert.True(crossed.Count > 40, $"{crossed.Count} trams crossed");
+        Assert.True(held > 0, "no tram waited for a train");
+        Assert.DoesNotContain(trams, tram => tram.GaveUp);
+        Assert.All(Running.Rail.Trains, running => Assert.True(running.Standing < 120, $"stood {running.Standing}"));
+    }
+
+    [Fact]
+    public async Task A_tram_stop_is_all_a_trams_length_beyond_the_tracks()
+    {
+        await RunAllAsync("road 20,400 1980,400 tram", $"rail {Rail},30 {Rail},770");
+
+        Assert.Contains("tram stop", (await _interpreter.ExecuteAsync("stop A 1030,397 mode=tram")).Output);
+        await RunAllAsync("stop B 960,400 both mode=tram", "stop C 1045,397 mode=tram");
+    }
+
     // A grid of streets with two railways across it, one of them close to a row of signals, and random trips.
     [Theory]
     [InlineData(1)]
@@ -259,5 +317,25 @@ public class LevelCrossingTests : InterpreterTest
         Assert.Equal(
             [LevelCrossingStateSnapshot.Open, LevelCrossingStateSnapshot.Warning, LevelCrossingStateSnapshot.Closed, LevelCrossingStateSnapshot.Open],
             shown.Take(4));
+    }
+
+    [Fact]
+    public async Task Tram_track_is_drawn_on_across_the_crossing()
+    {
+        await RunAllAsync("road 20,400 1980,400 tram", $"rail {Rail},30 {Rail},770");
+        SimulationSnapshot snapshot = _publisher.Published[^1];
+        LevelCrossingSnapshot crossing = Assert.Single(snapshot.Roads.LevelCrossings);
+
+        var close = new MapViewport(970, 420, 2.5);
+        IReadOnlyList<string> rows = DetailView.Render(snapshot, DetailScene.For(snapshot, null), close, 96, 48).Rows;
+        int middle = (int)((Rail - 970) / close.MetresPerColumn);
+        Assert.Contains(rows, row => row[middle] == '═');
+
+        var terrain = new TerrainSurface(snapshot.Land);
+        var frame = new MapFrame(snapshot.Land);
+        MeshData plain = new(), trams = new();
+        LevelCrossingShapes.AddDeck(plain, frame, terrain, crossing);
+        LevelCrossingShapes.AddDeck(trams, frame, terrain, crossing, tramTrack: true);
+        Assert.True(trams.Indices.Count > plain.Indices.Count);
     }
 }

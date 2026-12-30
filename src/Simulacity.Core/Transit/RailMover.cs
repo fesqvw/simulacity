@@ -103,7 +103,7 @@ internal sealed class Train
 /// Moves the trains (decision 0051). A train keeps braking distance and <see cref="Gap"/> behind the tail of the one
 /// ahead on its track. A junction is taken by trains whose ways through it don't share or cross a track, and only
 /// together with all the line beyond it up to where the whole train can stand clear, so that a train never stands
-/// holding one junction while it waits for another. One that has waited has the next turn, before any that asked
+/// holding one junction while it waits for another. One that has waited long has the next turn, before any that asked
 /// later and would get in its way, so that a busy line can't keep a junction to itself (decision 0066). That turn
 /// lapses now and then, so that trains that can't move before others do don't wait on each other for ever.
 /// </summary>
@@ -121,7 +121,10 @@ internal sealed class RailMover(World world, AgentTechnique technique)
     /// <summary>The fewest segments that make a node a junction of the railway.</summary>
     private const int JunctionArms = 3;
 
-    // How long a waiting train's turn holds, and how long it then lapses, in steps.
+    // A train that waits is let go before later ones only once it has waited this long, since giving way to every
+    // waiting train at once held up trains that could have gone, and roughly halved what a busy junction took. The
+    // turn then holds until it has waited TurnSteps, and lapses for a while. All in steps.
+    private const int TurnAfterSteps = 30;
     private const int TurnSteps = 90;
     private const int LapseSteps = 30;
 
@@ -454,7 +457,7 @@ internal sealed class RailMover(World world, AgentTechnique technique)
         Train other, (long, int) turn, Train train, List<(NodeId Node, Crossover Way)> chain, TrackSpan[] wanted)
     {
         if (other.AskedSince is not { } since || (since, other.Agent.Id.Value).CompareTo(turn) >= 0
-            || (_steps - since) % (TurnSteps + LapseSteps) >= TurnSteps)
+            || _steps - since < TurnAfterSteps || (_steps - since) % (TurnSteps + LapseSteps) >= TurnSteps)
         {
             return false;
         }

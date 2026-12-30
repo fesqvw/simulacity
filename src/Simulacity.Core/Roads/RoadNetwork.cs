@@ -231,7 +231,8 @@ public sealed partial class RoadNetwork
     /// </summary>
     internal RoadAddition AddRoad(
         NodeId start, NodeId end, SegmentShape? shape, Action<IReadOnlyList<Point3>, int, int>? checkBentPiece,
-        int lanesForward, int lanesBackward, RoadKind kind = RoadKind.Road, Pavements pavements = Pavements.Both)
+        int lanesForward, int lanesBackward, RoadKind kind = RoadKind.Road, Pavements pavements = Pavements.Both,
+        bool tram = false)
     {
         RequireEnds(start, end);
         RequireLanes(lanesForward, lanesBackward);
@@ -315,7 +316,7 @@ public sealed partial class RoadNetwork
 
         List<Piece> roadPieces = PlanPieces(
             start, end, road, roadDistances, InnerCuts(roadCuts, roadLength), newNodes, speedLimit: null,
-            lanesForward, lanesBackward, kind, pavements);
+            lanesForward, lanesBackward, kind, pavements, tram && kind == RoadKind.Road);
         roadPieces.RemoveAll(piece => IsThereAlready(piece, splits));
         CheckBentPieces([.. splits.SelectMany(split => split.Pieces), .. roadPieces], cutsBySegment, splits, checkBentPiece);
         CheckLevelCrossings(roadPieces, splits);
@@ -1052,9 +1053,12 @@ public sealed partial class RoadNetwork
             return segment;
         }
 
-        if (track && TrackZonesOn(id).Count > 0)
+        double length = LengthOf(id);
+        if (track && TrackZonesOn(id).SelectMany(zone => zone.Crossings).Any(crossing =>
+            Math.Min(crossing.RoadAlong, length - crossing.RoadAlong) < LevelCrossing.TramClearance - SnapDistance))
         {
-            throw new InvalidOperationException($"{segment.Id} crosses a railway on the level, which trams can't.");
+            throw new InvalidOperationException(FormattableString.Invariant(
+                $"{segment.Id} crosses a railway on the level, and trams need {LevelCrossing.TramClearance:0} m of track each side of it, clear of ends and junctions."));
         }
 
         Version++;
