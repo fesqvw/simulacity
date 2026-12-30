@@ -19,6 +19,15 @@ internal sealed class OsmFixture
     private readonly Dictionary<long, (double Latitude, double Longitude, Dictionary<string, string> Tags)> _nodes = [];
     private readonly List<(long Id, long[] Nodes, Dictionary<string, string> Tags)> _ways = [];
 
+    private readonly List<((long Way, string Role)[] Members, Dictionary<string, string> Tags)> _relations = [];
+
+    /// <summary>A relation of ways, numbered from 1 in the order they were added, with their roles.</summary>
+    public OsmFixture Relation(string tags, params (long Way, string Role)[] members)
+    {
+        _relations.Add((members, Tags(tags)));
+        return this;
+    }
+
     /// <summary>A node at a place in metres from the box's south-west corner.</summary>
     public OsmFixture Node(long id, double x, double y, string tags = "")
     {
@@ -54,6 +63,14 @@ internal sealed class OsmFixture
         }
 
         root.Add(new XElement("relation", new XAttribute("id", 1)));
+        for (int i = 0; i < _relations.Count; i++)
+        {
+            root.Add(new XElement("relation", new XAttribute("id", i + 2),
+                _relations[i].Members.Select(m => new XElement("member", new XAttribute("type", "way"),
+                    new XAttribute("ref", m.Way), new XAttribute("role", m.Role))),
+                TagElements(_relations[i].Tags)));
+        }
+
         return Encoding.UTF8.GetBytes(root.ToString());
 
         static IEnumerable<XElement> TagElements(Dictionary<string, string> tags) =>
@@ -124,6 +141,34 @@ internal sealed class OsmFixture
         }
 
         Field(group, 4, [8, 1]);
+        for (int i = 0; i < _relations.Count; i++)
+        {
+            var relation = new List<byte>();
+            Varint(relation, 1 << 3);
+            Varint(relation, (ulong)(i + 2));
+            var keys = new List<byte>();
+            var values = new List<byte>();
+            var roles = new List<byte>();
+            var refs = new List<byte>();
+            var types = new List<byte>();
+            foreach ((string key, string value) in _relations[i].Tags)
+            {
+                Varint(keys, Index(key));
+                Varint(values, Index(value));
+            }
+
+            long last = 0;
+            foreach ((long way, string role) in _relations[i].Members)
+            {
+                Varint(roles, Index(role));
+                Signed(refs, way - last);
+                Varint(types, 1);
+                last = way;
+            }
+
+            Field(group, 4, [.. relation, .. Bytes(2, keys), .. Bytes(3, values), .. Bytes(8, roles), .. Bytes(9, refs), .. Bytes(10, types)]);
+        }
+
         var table = new List<byte>();
         foreach (string text in strings)
         {

@@ -17,10 +17,10 @@ public static class MapFile
     public const string Extension = ".smap";
 
     /// <summary>
-    /// The version written. Version 2 may have roads with no lanes one way (decision 0067); it is otherwise as
-    /// version 1, which is still read.
+    /// The version written. Version 2 may have roads with no lanes one way (decision 0067). Version 3 has each
+    /// building's capacity, 0 for the usual one (decision 0072). Older versions are still read.
     /// </summary>
-    public const int Version = 2;
+    public const int Version = 3;
 
     private const int OldestVersion = 1;
 
@@ -86,6 +86,7 @@ public static class MapFile
             writer.Write((byte)building.Type);
             writer.Write(building.X);
             writer.Write(building.Y);
+            writer.Write(building.Capacity ?? 0);
         });
         List(map.Signals, signal =>
         {
@@ -227,7 +228,12 @@ public static class MapFile
                 HasTram = tram,
             };
         });
-        List<BuildingData> buildings = List(() => new BuildingData((BuildingType)reader.ReadByte(), reader.ReadInt32(), reader.ReadInt32()));
+        List<BuildingData> buildings = List(() =>
+        {
+            var building = new BuildingData((BuildingType)reader.ReadByte(), reader.ReadInt32(), reader.ReadInt32());
+            int capacity = version >= 3 ? reader.ReadInt32() : 0;
+            return capacity == 0 ? building : building with { Capacity = capacity };
+        });
         List<SignalData> signals = List(() => new SignalData(
             reader.ReadInt32(), new TrafficSignal(reader.ReadDouble(), reader.ReadDouble(), reader.ReadDouble())));
         List<CrossingData> crossings = List(() => new CrossingData(reader.ReadInt32(), (CrossingKind)reader.ReadByte()));

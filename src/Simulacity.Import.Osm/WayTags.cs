@@ -85,6 +85,14 @@ internal sealed record WayTags(RoadKind Kind)
                 return null;
             }
 
+            // Below the street in the open, as a wharf is: on flat ground it would fill the water it runs along.
+            if (tags.GetValueOrDefault("layer")?.StartsWith('-') == true
+                && !tags.ContainsKey("tunnel") && !tags.ContainsKey("bridge"))
+            {
+                report.Drop("paths below the street that are not in a tunnel, such as wharves along canals");
+                return null;
+            }
+
             return new WayTags(RoadKind.Footpath) { Level = LevelOf(tags, report) };
         }
 

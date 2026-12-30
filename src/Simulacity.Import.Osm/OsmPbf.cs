@@ -6,7 +6,7 @@ namespace Simulacity.Import.Osm;
 
 /// <summary>
 /// The PBF form of an OpenStreetMap file, as far as the importer needs it: blocks stored raw or with zlib, plain and
-/// dense nodes, ways, and a count of relations. See https://wiki.openstreetmap.org/wiki/PBF_Format. It is read by
+/// dense nodes, ways and relations. See https://wiki.openstreetmap.org/wiki/PBF_Format. It is read by
 /// hand so that no library is needed; everything is bounded, as the file is untrusted.
 /// </summary>
 internal static class OsmPbf
@@ -16,6 +16,7 @@ internal static class OsmPbf
     private const int MaxBlob = 32 * 1024 * 1024;
     private const int MaxTags = 500;
     private const int MaxWayNodes = 100_000;
+    private const int MaxMembers = 100_000;
 
     public static void Read(Stream stream, OsmReader.Sink sink)
     {
@@ -158,7 +159,7 @@ internal static class OsmPbf
                     };
                 }
 
-                if (!sink.Nodes)
+                if (sink.Stage == OsmReader.Stage.Ways)
                 {
                     sink.Bounds(bottom, left, top, right);
                 }
@@ -251,21 +252,21 @@ internal static class OsmPbf
                 }
 
                 ReadOnlyMemory<byte> item = group.Bytes();
-                if (field == 1 && sink.Nodes)
+                if (field == 1 && sink.Stage == OsmReader.Stage.Nodes)
                 {
                     PlainNode(new Message(item));
                 }
-                else if (field == 2 && sink.Nodes)
+                else if (field == 2 && sink.Stage == OsmReader.Stage.Nodes)
                 {
                     DenseNodes(new Message(item));
                 }
-                else if (field == 3 && !sink.Nodes)
+                else if (field == 3 && sink.Stage == OsmReader.Stage.Ways)
                 {
                     Way(new Message(item));
                 }
-                else if (field == 4)
+                else if (field == 4 && sink.Stage == OsmReader.Stage.Relations)
                 {
-                    sink.Relation();
+                    Relation(new Message(item));
                 }
             }
         }
@@ -358,6 +359,62 @@ internal static class OsmPbf
                     sink.Node(id, Latitude(lat), Longitude(lon), Tags(keys, values));
                 }
             }
+        }
+
+        void Relation(Message relation)
+        {
+            long id = 0;
+            List<long> keys = [], values = [], roles = [], deltas = [], types = [];
+            while (relation.Next(out int field, out int wire))
+            {
+                switch (field, wire)
+                {
+                    case (1, 0):
+                        id = (long)relation.Varint();
+                        break;
+                    case (2, 2):
+                        relation.Packed(keys, signed: false);
+                        break;
+                    case (3, 2):
+                        relation.Packed(values, signed: false);
+                        break;
+                    case (8, 2):
+                        relation.Packed(roles, signed: false);
+                        break;
+                    case (9, 2):
+                        relation.Packed(deltas, signed: true);
+                        break;
+                    case (10, 2):
+                        relation.Packed(types, signed: false);
+                        break;
+                    default:
+                        relation.Skip(wire);
+                        break;
+                }
+            }
+
+            if (deltas.Count > MaxMembers)
+            {
+                throw new InvalidDataException("A relation has too many members.");
+            }
+
+            if (roles.Count != deltas.Count || types.Count != deltas.Count)
+            {
+                throw new InvalidDataException("The PBF file has a relation that doesn't add up.");
+            }
+
+            long at = 0;
+            var members = new List<OsmMember>();
+            for (int i = 0; i < deltas.Count; i++)
+            {
+                at += deltas[i];
+                if (types[i] == 1) // A way.
+                {
+                    members.Add(new OsmMember(at, strings[checked((int)roles[i])]));
+                }
+            }
+
+            sink.Relation(id, members, Tags(keys, values));
         }
 
         void Way(Message way)

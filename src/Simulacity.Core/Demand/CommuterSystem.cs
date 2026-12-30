@@ -243,9 +243,14 @@ public sealed class CommuterSystem
         }
 
         ClockSeconds += deltaSeconds;
-        if (Day != _plannedDay || (_world.Version, _world.TransitVersion) != _plannedVersion)
+        if ((_world.Version, _world.TransitVersion) != _plannedVersion)
         {
             Replan();
+        }
+        else if (Day != _plannedDay)
+        {
+            // Who works where follows from the world alone, so it stands; only the groups are gone over again.
+            Reconcile();
         }
 
         foreach (Commuter commuter in _commuters)

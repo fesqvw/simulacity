@@ -31,8 +31,8 @@ public sealed record ImportOptions
 public sealed record ImportResult(MapData Map, ImportReport Report);
 
 /// <summary>
-/// Makes a map of the roads, footpaths, pavements and marked crossings of an OpenStreetMap file, on flat ground
-/// (decision 0055). The same file gives the same map.
+/// Makes a map of the roads, footpaths, pavements, marked crossings, water and buildings of an OpenStreetMap file, on
+/// flat ground (decisions 0055 and 0072). The same file gives the same map.
 /// </summary>
 public static partial class OsmImporter
 {
@@ -69,7 +69,7 @@ public static partial class OsmImporter
                 $"{projection.Width / 1000:0.#} by {projection.Height / 1000:0.#} km is too big for cells of {options.CellSize} m: take a smaller area."));
         }
 
-        report.Drop("relations in the file (turn restrictions, routes and areas are not imported yet)", data.Relations);
+        report.Drop("relations in the file (turn restrictions, routes and the like are not imported yet)", data.Relations - data.Areas.Count);
 
         var builder = new Builder(data, options, projection, report);
         builder.ReadWays();
@@ -79,14 +79,16 @@ public static partial class OsmImporter
         builder.DropDuplicates();
         builder.DropSmallParts();
         builder.OpenOneWayTraps();
-        MapData map = builder.ToMap(LandData.Flat(Math.Max(1, (int)across), Math.Max(1, (int)down), options.CellSize)) with
-        {
-            Info = new MapInfo(Attribution, $"{options.Source}, area {box}"),
-        };
+        MapData map = builder.ToMap(LandData.Flat(Math.Max(1, (int)across), Math.Max(1, (int)down), options.CellSize));
         if (map.Segments.Count == 0)
         {
             throw new ArgumentException($"There are no roads or paths to import in {box}.");
         }
+
+        map = new AreaImport(data, projection, report).AddTo(map) with
+        {
+            Info = new MapInfo(Attribution, $"{options.Source}, area {box}"),
+        };
 
         Describe(map, report);
         return new ImportResult(map, report);

@@ -91,7 +91,7 @@ public sealed partial class World
                 }),
             ])
         {
-            Buildings = [.. Buildings.All.OrderBy(b => b.Id.Value).Select(b => new BuildingData(b.Type, b.X, b.Y))],
+            Buildings = [.. Buildings.All.OrderBy(b => b.Id.Value).Select(b => new BuildingData(b.Type, b.X, b.Y) { Capacity = b.Capacity })],
             Signals = [.. Roads.Signals.OrderBy(s => s.Node.Value).Select(s => new SignalData(nodeAt[s.Node], s.Signal))],
             Crossings =
             [
@@ -200,7 +200,7 @@ public sealed partial class World
         foreach (BuildingData building in data.Buildings)
         {
             Require(world.Land.Contains(building.X, building.Y), "A building is off the grid.");
-            world.Buildings.Add(building.Type, building.X, building.Y);
+            world.Buildings.Add(building.Type, building.X, building.Y, building.Capacity);
         }
 
         List<StopId> stops = [];

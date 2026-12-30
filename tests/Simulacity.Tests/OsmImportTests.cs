@@ -39,7 +39,7 @@ public class OsmImportTests
         Assert.Equal((50, 50, 10.0), (world.Land.Width, world.Land.Height, world.Land.CellSize));
         Assert.Contains(world.Roads.Nodes, n => Math.Abs(n.Position.X - 100) < 0.1 && Math.Abs(n.Position.Y - 250) < 0.1);
         Assert.Equal(OsmImporter.Attribution, world.Info!.Attribution);
-        Assert.Equal(1, Dropped(result, "relations in the file (turn restrictions, routes and areas are not imported yet)"));
+        Assert.Equal(1, Dropped(result, "relations in the file (turn restrictions, routes and the like are not imported yet)"));
     }
 
     [Fact]

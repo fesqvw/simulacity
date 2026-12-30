@@ -25,9 +25,16 @@ public sealed class BuildingRegistry
     internal long Version { get; private set; }
 
     /// <summary>Adds a building on a cell, skipping the rules about land and roads.</summary>
-    /// <exception cref="ArgumentException">The type isn't a building type, or the cell already has a building.</exception>
-    public Building Add(BuildingType type, int x, int y)
+    /// <exception cref="ArgumentException">
+    /// The type isn't a building type, the cell already has a building, or the capacity is out of range.
+    /// </exception>
+    public Building Add(BuildingType type, int x, int y, int? capacity = null)
     {
+        if (capacity is < 1 or > Building.MaxCapacity)
+        {
+            throw new ArgumentException($"A building has room for 1 to {Building.MaxCapacity} people, not {capacity}.", nameof(capacity));
+        }
+
         if (!Enum.IsDefined(type))
         {
             throw new ArgumentException($"{type} isn't a building type.", nameof(type));
@@ -38,7 +45,7 @@ public sealed class BuildingRegistry
             throw new ArgumentException($"Cell ({x}, {y}) already has building {existing.Id}.");
         }
 
-        var building = new Building(new BuildingId(_nextId++), type, x, y);
+        var building = new Building(new BuildingId(_nextId++), type, x, y) { Capacity = capacity };
         _buildings.Add(building.Id, building);
         _byCell.Add((x, y), building);
         Version++;
