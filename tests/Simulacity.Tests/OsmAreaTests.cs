@@ -203,6 +203,31 @@ public class OsmAreaTests
     }
 
     [Fact]
+    public void A_land_use_with_part_of_its_outline_missing_does_not_outrank_a_smaller_one_inside_it()
+    {
+        // The large residential area is open along the west: the way there isn't in the file.
+        OsmFixture fixture = Box(Town(), 10, 102, 102, 108, 108, "building=yes")
+            .Node(20, 20, 20).Node(21, 220, 20).Node(22, 220, 220).Node(23, 20, 220)
+            .Way("", 20, 21, 22).Way("", 22, 23);
+        Box(fixture, 30, 90, 90, 130, 130, "landuse=retail");
+        World world = Load(fixture.Relation("type=multipolygon;landuse=residential", (3, "outer"), (4, "outer"), (99, "outer")).Import());
+
+        Assert.Equal(BuildingType.Commercial, Assert.Single(Buildings(world)).Type);
+    }
+
+    [Fact]
+    public void A_building_with_part_of_its_outline_missing_still_has_its_size()
+    {
+        OsmFixture fixture = Town()
+            .Node(10, 100, 100).Node(11, 140, 100).Node(12, 140, 120).Node(13, 100, 120)
+            .Way("", 10, 11, 12).Way("", 12, 13);
+        World world = Load(fixture.Relation("type=multipolygon;building=apartments;building:levels=5", (2, "outer"), (3, "outer")).Import());
+
+        Assert.Equal(8, world.Buildings.Count);
+        Assert.All(Buildings(world), b => Assert.Equal(10, b.Residents));
+    }
+
+    [Fact]
     public void The_same_areas_are_read_from_pbf()
     {
         OsmFixture fixture = Box(Box(Town(), 10, 100, 100, 150, 150, ""), 20, 200, 100, 220, 120, "building=retail");
