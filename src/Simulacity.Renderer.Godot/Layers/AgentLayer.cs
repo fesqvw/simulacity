@@ -183,7 +183,8 @@ public partial class AgentLayer : RenderLayer
                 _carDots.SetInstanceColor(car, CarColours[pose.Id % CarColours.Length]);
 
                 // Across and up only: the widest still keeps within its lane.
-                transform = transform.ScaledLocal(new Vector3(_vehicleScale, 1 + (0.5f * far), 1 + (0.45f * far)));
+                float along = pose.Length > 0 ? (float)pose.Length / AgentModels.VehicleLength : _vehicleScale;
+                transform = transform.ScaledLocal(new Vector3(along, 1 + (0.5f * far), 1 + (0.45f * far)));
                 _paint.SetInstanceTransform(car, transform);
                 _trim.SetInstanceTransform(car, transform);
                 _lamps.SetInstanceTransform(car, transform);

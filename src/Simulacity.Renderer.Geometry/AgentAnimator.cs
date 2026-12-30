@@ -12,7 +12,10 @@ namespace Simulacity.Renderer.Geometry;
 /// <param name="Braking">Whether a vehicle's brake lights are on: it is slowing or standing on the road.</param>
 public readonly record struct AgentPose(int Id, AgentSnapshotKind Kind, Position Front, Position Back, bool Braking)
 {
-    /// <summary>How long a bus, a tram or a train is, in metres; 0 for a car or a person.</summary>
+    /// <summary>
+    /// How long a bus, a tram or a train is, in metres. 0 for a person, and for a car drawn at its full length:
+    /// one going round a tight turn is drawn shorter (decision 0071).
+    /// </summary>
     public double Length { get; init; }
 
     /// <summary>
@@ -127,6 +130,9 @@ public sealed class AgentAnimator
 
         /// <summary>How long it is, in metres.</summary>
         public required double Length { get; init; }
+
+        /// <summary>The length it is drawn at, having shortened round a turn; 0 at full length.</summary>
+        public double Shortened { get; set; }
 
         /// <summary>How far behind its front the point it is faced from trails.</summary>
         public double Trail => Length * 0.65;
@@ -267,7 +273,7 @@ public sealed class AgentAnimator
             .. _actors.Values
                 .Select(actor => new AgentPose(actor.Id, actor.Kind, actor.DrawnFront, actor.DrawnBack, actor.Braking)
                 {
-                    Length = actor.Kind is AgentSnapshotKind.Bus or AgentSnapshotKind.Tram ? actor.Length : 0,
+                    Length = actor.Kind is AgentSnapshotKind.Bus or AgentSnapshotKind.Tram ? actor.Length : actor.Shortened,
                 })
                 .Concat(People(time))
                 .Concat(Trains(time))
@@ -557,11 +563,13 @@ public sealed class AgentAnimator
             double at = place.Distance + (before is { } travelled ? _network!.Length(travelled) : 0);
             actor.Front = track.At(at);
             actor.Back = track.At(at - trail);
+            Shorten(actor, track, at);
             actor.Previous = before;
         }
         else
         {
             actor.Previous = null;
+            actor.Shortened = 0;
             actor.Front = place.Point;
             actor.Back = place.Point with { X = place.Point.X - (place.Facing.X * trail), Y = place.Point.Y - (place.Facing.Y * trail) };
         }
@@ -1151,6 +1159,7 @@ public sealed class AgentAnimator
             return;
         }
 
+        actor.Shortened = 0;
         double trail = actor.Trail;
         double done = drive.Distance;
         double seconds = time - drive.Time;
@@ -1435,6 +1444,7 @@ public sealed class AgentAnimator
         }
 
         actor.Leg = motion.Track.LegAt(along);
+        Shorten(actor, motion.Track, along);
         actor.Lag = Math.Max(0, target - along);
         motion.Along = along;
         motion.Done = share;
@@ -1618,6 +1628,20 @@ public sealed class AgentAnimator
             point.X + (motion.Correction.X * left),
             point.Y + (motion.Correction.Y * left),
             point.Z + (motion.Correction.Z * left));
+    }
+
+    // Where the lane track has less between a car's front and back than it is long, as round a right turn, it is
+    // drawn a little shorter, as in the console, so that one queued behind is less drawn into it (decision 0071).
+    private static void Shorten(Actor actor, LaneTrack track, double front)
+    {
+        if (actor.Kind != AgentSnapshotKind.Vehicle)
+        {
+            return;
+        }
+
+        double length = actor.Length;
+        double drawn = Math.Max(Size(Gap(track.At(front), track.At(front - length))), length * VehiclePath.Shortest);
+        actor.Shortened = drawn < length - 0.05 ? drawn : 0;
     }
 
     // The back is dragged along behind the front, as a trailer's axle is.
