@@ -6,7 +6,7 @@ namespace Simulacity.Renderer.Geometry;
 internal readonly record struct Footprint(double X, double Y, double Z, double AlongX, double AlongY, double HalfLength)
 {
     /// <summary>As the car model is drawn, in metres.</summary>
-    public const double Width = 1.8;
+    public const double Width = AgentModels.VehicleWidth;
 
     // Road surfaces this far apart in height are one over the other, as at a bridge.
     private const double Apart = 2;

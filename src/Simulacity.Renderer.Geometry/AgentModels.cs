@@ -9,8 +9,19 @@ namespace Simulacity.Renderer.Geometry;
 /// </summary>
 public static class AgentModels
 {
-    public const float VehicleLength = 4.5f;
-    public const float VehicleWidth = 1.8f;
+    /// <summary>
+    /// The size a car is drawn at, a little smaller than the room the simulation gives it, so that cars passing
+    /// close in junctions cover less of each other (decision 0074).
+    /// </summary>
+    public const float VehicleLength = 4;
+    public const float VehicleWidth = 1.7f;
+
+    // The length the simulation usually gives a car, and the size its shape below is laid out in.
+    private const float SimulatedLength = 4.5f;
+    private const float ShapeWidth = 1.8f;
+
+    /// <summary>The length to draw a car that the simulation has at some length.</summary>
+    public static double CarLength(double simulated) => simulated * VehicleLength / SimulatedLength;
 
     public const float BusLength = 12;
     public const float BusWidth = 2.4f;
@@ -35,17 +46,17 @@ public static class AgentModels
     public static MeshData CarPaint()
     {
         var mesh = new MeshData();
-        float half = VehicleWidth / 2;
-        Box(mesh, new(-VehicleLength, 0.32f, -half), new(0, 0.82f, half), White);
+        float half = ShapeWidth / 2;
+        Box(mesh, new(-SimulatedLength, 0.32f, -half), new(0, 0.82f, half), White);
         Box(mesh, new(-3.35f, 1.34f, -half + 0.12f), new(-1.85f, 1.46f, half - 0.12f), White);
-        return mesh;
+        return Shrunk(mesh);
     }
 
     /// <summary>Its windows, wheels and headlights.</summary>
     public static MeshData CarTrim()
     {
         var mesh = new MeshData();
-        float half = VehicleWidth / 2;
+        float half = ShapeWidth / 2;
 
         // The cabin is glass, sloping in front and behind, under the painted roof.
         Frustum(mesh, new(-3.85f, -1.2f), new(-3.35f, -1.85f), 0.82f, 1.34f, half - 0.08f, half - 0.12f, Glass);
@@ -59,20 +70,34 @@ public static class AgentModels
 
         Box(mesh, new(-0.04f, 0.55f, -half + 0.12f), new(0.02f, 0.72f, -half + 0.5f), Headlight);
         Box(mesh, new(-0.04f, 0.55f, half - 0.5f), new(0.02f, 0.72f, half - 0.12f), Headlight);
-        return mesh;
+        return Shrunk(mesh);
     }
 
     /// <summary>The rear lamps, which light up when braking.</summary>
     public static MeshData CarLamps()
     {
         var mesh = new MeshData();
-        float half = VehicleWidth / 2;
-        float back = -VehicleLength;
+        float half = ShapeWidth / 2;
+        float back = -SimulatedLength;
         Box(mesh, new(back - 0.03f, 0.58f, -half + 0.1f), new(back + 0.04f, 0.78f, -half + 0.55f), White);
         Box(mesh, new(back - 0.03f, 0.58f, half - 0.55f), new(back + 0.04f, 0.78f, half - 0.1f), White);
 
         // A high lamp too, so braking shows from above.
         Box(mesh, new(-3.42f, 1.43f, -0.3f), new(-3.3f, 1.49f, 0.3f), White);
+        return Shrunk(mesh);
+    }
+
+    private static MeshData Shrunk(MeshData mesh)
+    {
+        var scale = new Vector3(VehicleLength / SimulatedLength, 1, VehicleWidth / ShapeWidth);
+        for (int i = 0; i < mesh.Positions.Count; i++)
+        {
+            mesh.Positions[i] *= scale;
+
+            // A sloping face leans differently once squashed.
+            mesh.Normals[i] = Vector3.Normalize(mesh.Normals[i] / scale);
+        }
+
         return mesh;
     }
 

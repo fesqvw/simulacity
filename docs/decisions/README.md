@@ -84,3 +84,4 @@ Don't edit an accepted decision to change it. Write a new record and set the old
 | [0071](0071-shorter-round-turns-tails-not-kept.md) | Vehicles drawn shorter round turns; tails not kept | Accepted |
 | [0072](0072-importing-water-and-buildings.md) | Importing water and buildings | Accepted |
 | [0073](0073-giving-way-to-waiting-trains-and-trams-over-crossings.md) | Giving way to waiting trains, and trams over crossings | Accepted |
+| [0074](0074-cars-drawn-smaller.md) | Cars are drawn smaller than the room they take | Accepted |

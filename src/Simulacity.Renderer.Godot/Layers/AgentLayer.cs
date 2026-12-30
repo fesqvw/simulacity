@@ -114,7 +114,7 @@ public partial class AgentLayer : RenderLayer
 
     public override void Apply(SnapshotUpdate update)
     {
-        _vehicleScale = (float)(update.Current.VehicleLength / AgentModels.VehicleLength);
+        _vehicleScale = (float)(AgentModels.CarLength(update.Current.VehicleLength) / AgentModels.VehicleLength);
         _animator.Apply(update, RenderContext.Now);
         Dictionary<int, LineSnapshot> lines = update.Current.Transit.Lines.ToDictionary(line => line.Id);
         foreach (AgentSnapshot agent in update.Current.Agents)

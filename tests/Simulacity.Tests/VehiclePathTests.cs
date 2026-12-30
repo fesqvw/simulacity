@@ -58,6 +58,17 @@ public class VehiclePathTests
     }
 
     [Fact]
+    public void A_car_is_drawn_smaller_than_the_room_it_takes()
+    {
+        Assert.Equal(AgentModels.VehicleLength, AgentModels.CarLength(AgentOptions.DefaultVehicleLength), 6);
+        foreach (MeshData mesh in (MeshData[])[AgentModels.CarPaint(), AgentModels.CarTrim(), AgentModels.CarLamps()])
+        {
+            Assert.All(mesh.Positions, p => Assert.InRange(p.X, -AgentModels.VehicleLength - 0.05, 0.05));
+            Assert.All(mesh.Positions, p => Assert.InRange(Math.Abs(p.Z), 0, (AgentModels.VehicleWidth / 2) + 0.05));
+        }
+    }
+
+    [Fact]
     public void Without_the_way_it_came_by_it_lies_straight_along_its_lane()
     {
         VehiclePath way = VehiclePath.Of(Network, new RoadLocationSnapshot(2, true, 2))!;

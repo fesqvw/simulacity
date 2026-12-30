@@ -273,7 +273,7 @@ public sealed class AgentAnimator
             .. _actors.Values
                 .Select(actor => new AgentPose(actor.Id, actor.Kind, actor.DrawnFront, actor.DrawnBack, actor.Braking)
                 {
-                    Length = actor.Kind is AgentSnapshotKind.Bus or AgentSnapshotKind.Tram ? actor.Length : actor.Shortened,
+                    Length = actor.Shortened > 0 ? actor.Shortened : actor.Length,
                 })
                 .Concat(People(time))
                 .Concat(Trains(time))
@@ -589,8 +589,12 @@ public sealed class AgentAnimator
         after.Kind != AgentSnapshotKind.Person && after.State == AgentSnapshotState.Travelling
         && (after.CurrentSpeed < 0.2 || after.CurrentSpeed < before.CurrentSpeed - 0.2);
 
-    private static double LengthOf(AgentSnapshot agent, Frame frame) =>
-        agent.Length > 0 ? agent.Length : frame.Snapshot.VehicleLength;
+    // How long it is drawn.
+    private static double LengthOf(AgentSnapshot agent, Frame frame)
+    {
+        double length = agent.Length > 0 ? agent.Length : frame.Snapshot.VehicleLength;
+        return agent.Kind == AgentSnapshotKind.Vehicle ? AgentModels.CarLength(length) : length;
+    }
 
     // People and trains are not actors: see People and Trains.
     private static IEnumerable<AgentSnapshot> Vehicles(Frame frame) =>

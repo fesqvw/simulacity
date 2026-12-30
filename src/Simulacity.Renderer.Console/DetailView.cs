@@ -25,7 +25,7 @@ public static class DetailView
         "░ pavement  │ middle  ╎ lanes  ←↑→ turns  ┃ stop line  g/x light  ▌▀ zebra  w/d walk  ┿ rails  ═║ tram track";
 
     // How wide vehicles are, in metres, as the 3D renderer draws them.
-    private const double CarWidth = 1.8;
+    private const double CarWidth = AgentModels.VehicleWidth;
     private const double BusWidth = 2.4;
     private const double TramWidth = 2.65;
     private const double TrainWidth = 2.9;
@@ -647,6 +647,10 @@ public static class DetailView
 
             double length = agent.Length > 0 ? agent.Length
                 : agent.Kind == AgentSnapshotKind.Vehicle ? snapshot.VehicleLength : UnsaidLength;
+            if (agent.Kind == AgentSnapshotKind.Vehicle)
+            {
+                length = AgentModels.CarLength(length);
+            }
             if (!canvas.Sees(new PlanRect(at.X, at.Y, at.X, at.Y), length + 30))
             {
                 continue;
