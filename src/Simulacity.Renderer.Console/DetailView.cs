@@ -484,12 +484,13 @@ public static class DetailView
             bool open = crossing.State == LevelCrossingStateSnapshot.Open;
             bool path = scene.Segments.TryGetValue(crossing.Road, out RoadSegmentSnapshot? road)
                 && road.Kind == RoadKindSnapshot.Footpath;
+            bool tramway = road?.Kind == RoadKindSnapshot.Tramway;
             double deck = RoadDimensions.HalfWidthFor(1) + 1;
             Position Along(double along) =>
                 new(crossing.Position.X + (x * along), crossing.Position.Y + (y * along), crossing.Position.Z);
             canvas.Band(
                 [Along(-deck), Along(deck)], -crossing.RoadHalfWidth, crossing.RoadHalfWidth,
-                path ? MapView.Footpath : ' ', path ? Path : Asphalt);
+                path ? MapView.Footpath : ' ', path ? Path : tramway ? Ballast : Asphalt);
             double railX = Math.Cos(crossing.RailHeading), railY = Math.Sin(crossing.RailHeading);
             double reach = crossing.RoadHalfWidth;
             foreach (double track in (ReadOnlySpan<double>)[-RoadDimensions.LaneCentre(0), RoadDimensions.LaneCentre(0)])
@@ -498,6 +499,16 @@ public static class DetailView
                     [new Position(crossing.Position.X - (railX * reach), crossing.Position.Y - (railY * reach), 0),
                      new Position(crossing.Position.X + (railX * reach), crossing.Position.Y + (railY * reach), 0)],
                     track, Track, Asphalt);
+            }
+
+            // Trams' rails go on across the railway's.
+            if (tramway || road is { HasTram: true })
+            {
+                double lane = RoadDimensions.LaneCentre(0);
+                foreach (double track in (ReadOnlySpan<double>)[-lane, lane])
+                {
+                    canvas.Stroke([Along(-deck), Along(deck)], track, tramway ? Track : TramTrack, tramway ? Ballast : Asphalt);
+                }
             }
 
             foreach (double along in (ReadOnlySpan<double>)[-crossing.RoadReach, crossing.RoadReach])

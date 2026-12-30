@@ -14,8 +14,11 @@ public static class LevelCrossingShapes
     private const double ArmHeight = 1.1;
     private const double ArmPiece = 1;
 
-    /// <summary>The deck over the tracks.</summary>
-    public static void AddDeck(MeshData mesh, MapFrame frame, TerrainSurface surface, LevelCrossingSnapshot crossing)
+    /// <summary>
+    /// The deck over the tracks. Where trams use the road, <paramref name="tramTrack"/>, their rails are laid over it.
+    /// </summary>
+    public static void AddDeck(
+        MeshData mesh, MapFrame frame, TerrainSurface surface, LevelCrossingSnapshot crossing, bool tramTrack = false)
     {
         ArgumentNullException.ThrowIfNull(crossing);
 
@@ -34,6 +37,31 @@ public static class LevelCrossingShapes
                 double at = rail / sine, half = RoadDimensions.TramRailWidth / 2 / sine;
                 Quad(-along, along, at - half, at + half, RoadDimensions.MarkingLift + 0.045, RoadColours.TramRail);
             }
+        }
+
+        if (tramTrack)
+        {
+            // Along the road from one edge of the deck to the other, over the railway's rails.
+            double reach = (across + (along * Math.Abs(Math.Cos(angle))));
+            foreach (double track in (double[])[-middle, middle])
+            {
+                foreach (double rail in (double[])[track - RoadDimensions.HalfGauge, track + RoadDimensions.HalfGauge])
+                {
+                    Along(-reach, reach, rail, RoadDimensions.TramRailWidth / 2, RoadDimensions.MarkingLift + 0.06);
+                }
+            }
+        }
+
+        // A strip along the road, some metres left of its middle.
+        void Along(double from, double to, double left, double half, double lift)
+        {
+            double x = Math.Cos(crossing.RoadHeading), y = Math.Sin(crossing.RoadHeading);
+            Position At(double road, double aside) => new(
+                crossing.Position.X + (x * road) - (y * aside), crossing.Position.Y + (y * road) + (x * aside),
+                crossing.Position.Z);
+            Draping.AddQuad(
+                mesh, frame, surface, At(from, left - half), At(to, left - half), At(to, left + half),
+                At(from, left + half), lift, RoadColours.TramRail);
         }
 
         void Quad(double railFrom, double railTo, double roadFrom, double roadTo, double lift, System.Numerics.Vector4 colour)

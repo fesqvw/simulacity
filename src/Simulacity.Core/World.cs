@@ -62,7 +62,7 @@ public sealed partial class World(LandGrid land)
     /// <exception cref="ArgumentOutOfRangeException">A number of lanes is less than 0, or both are 0. Nothing is changed.</exception>
     public RoadAddition AddRoad(
         NodeId start, NodeId end, SegmentShape? shape = null, int lanesForward = 1, int lanesBackward = 1,
-        RoadKind kind = RoadKind.Road, Pavements pavements = Pavements.Both)
+        RoadKind kind = RoadKind.Road, Pavements pavements = Pavements.Both, bool tram = false)
     {
         if (kind is RoadKind.Footpath or RoadKind.Tramway or RoadKind.Rail)
         {
@@ -95,7 +95,8 @@ public sealed partial class World(LandGrid land)
             lanesForward,
             lanesBackward,
             kind,
-            pavements);
+            pavements,
+            tram);
     }
 
     /// <summary>
