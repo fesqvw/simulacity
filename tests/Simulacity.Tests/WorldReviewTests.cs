@@ -83,4 +83,16 @@ public class WorldReviewTests : InterpreterTest
 
         Assert.Equal(MapIssueKind.CrossingWithoutJunction, Assert.Single(warnings).Kind);
     }
+
+    [Fact]
+    public async Task A_crossing_does_not_split_tram_track_too_near_a_level_crossing()
+    {
+        await RunAllAsync("road 20,400 1980,400 tram", "rail 1000,30 1000,770");
+
+        CommandResult result = await _interpreter.ExecuteAsync("crossing 1050,400");
+
+        Assert.False(result.Succeeded, result.Output);
+        Assert.Contains("70 m of a level crossing", result.Output);
+        Assert.Equal(2, World.Roads.Segments.Count);
+    }
 }
