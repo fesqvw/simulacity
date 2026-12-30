@@ -152,7 +152,10 @@ Plan: [research/osm/walking-and-transit.md](research/osm/walking-and-transit.md)
 - [ ] 4,000 cars still jam Utrecht: entry control for large loops is next; routing round queues is off by default in Core until its rare hard stops are fixed; roundabout priority (0067, 0069)
 - [ ] Road classes, junction clusters and signals in the importer; buses against one-way traffic
 - [ ] Public transport from route relations: bus, then tram, then rail
-- [ ] Water, then buildings with their own capacity, then elevation
+- [x] Water, and buildings with their own capacity (0072)
+- [ ] Elevation (0072)
+- [ ] Narrow canals between close quays break up at 10 m cells; sea coastlines aren't read; an untagged road over water makes a dam (0072)
+- [ ] City-sized imports: switching commuters on or editing stalls for seconds, snapshots resend every building; floor area per resident and job needs tuning (0072)
 - [ ] Faster ticks and commuter assignment; static and dynamic snapshots (2 MB each on the 2 km area); A* routing
 - [ ] Turn restrictions, turn lanes, driving on the left
 - [ ] Offer altered map data under ODbL if anything made from it is shown publicly
