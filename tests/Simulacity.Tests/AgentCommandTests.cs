@@ -330,6 +330,8 @@ public class AgentCommandTests : InterpreterTest
     [InlineData("run 5 -1")]
     [InlineData("run 5 fast")]
     [InlineData("run 5 1001")]
+    [InlineData("run 5 1e-300")] // Once ended the simulator: the wait between frames overflowed.
+    [InlineData("run 5 0.0000001")] // Too long a wait for a timer.
     [InlineData("run 86401")]
     [InlineData("run NaN")]
     public async Task Run_with_the_wrong_arguments_changes_nothing(string line)

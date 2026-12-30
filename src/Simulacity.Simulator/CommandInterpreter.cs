@@ -187,6 +187,7 @@ public sealed partial class CommandInterpreter(
 
     private const int MaxScriptDepth = 8;
     private const double MaxRunSeconds = 86400;
+    private const double MinRunSpeed = 0.001; // Slower, and the wait between frames is more than a timer can hold.
     private const double MaxRunSpeed = 1000;
     private const double MinSpeedLimitKmh = 0.1;
     private const double MaxSpeedLimitKmh = 500;
@@ -423,10 +424,10 @@ public sealed partial class CommandInterpreter(
         if (arguments.Length is < 1 or > 2
             || !TryParseNumber(arguments[0], out double seconds)
             || seconds is <= 0 or > MaxRunSeconds
-            || (arguments.Length == 2 && (!TryParseNumber(arguments[1], out speed) || speed is <= 0 or > MaxRunSpeed)))
+            || (arguments.Length == 2 && (!TryParseNumber(arguments[1], out speed) || speed is < MinRunSpeed or > MaxRunSpeed)))
         {
             return new CommandResult(
-                $"Usage: run <seconds> [speed], with up to {MaxRunSeconds} seconds of simulated time and a speed above 0 and up to {MaxRunSpeed}.",
+                $"Usage: run <seconds> [speed], with up to {MaxRunSeconds} seconds of simulated time and a speed from {MinRunSpeed.ToString(CultureInfo.InvariantCulture)} to {MaxRunSpeed}.",
                 Succeeded: false);
         }
 
