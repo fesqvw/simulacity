@@ -249,10 +249,11 @@ public static partial class OsmImporter
         // Cuts the runs where they share a point, and at marked crossings of roads.
         public void Split()
         {
-            var uses = new Dictionary<long, int>();
+            // By the point and not its ID: a file may number its nodes below 0, as the points made here are.
+            var uses = new Dictionary<Vertex, int>();
             foreach (Vertex vertex in _runs.SelectMany(run => run.Points))
             {
-                uses[vertex.Id] = uses.GetValueOrDefault(vertex.Id) + 1;
+                uses[vertex] = uses.GetValueOrDefault(vertex) + 1;
             }
 
             var pieces = new List<Run>();
@@ -262,7 +263,7 @@ public static partial class OsmImporter
                 for (int i = 1; i < run.Points.Count; i++)
                 {
                     Vertex vertex = run.Points[i];
-                    if (i == run.Points.Count - 1 || uses[vertex.Id] > 1
+                    if (i == run.Points.Count - 1 || uses[vertex] > 1
                         || (run.Tags.Kind == RoadKind.Road && vertex.Crossing is not null))
                     {
                         pieces.Add(run with { Points = run.Points.GetRange(start, i - start + 1) });

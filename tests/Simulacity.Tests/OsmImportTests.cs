@@ -430,6 +430,19 @@ public class OsmImportTests
     }
 
     [Fact]
+    public void Nodes_numbered_below_zero_are_not_taken_for_points_made_at_the_edge()
+    {
+        // As an editor numbers what it has not yet uploaded. Node -1 is in the middle of one street, and the other
+        // is cut at the edge of the area.
+        ImportResult result = new OsmFixture()
+            .Node(1, 100, 250).Node(-1, 250, 250).Node(2, 400, 250).Node(3, 100, 400).Node(4, 100, 600)
+            .Way(Street, 1, -1, 2).Way(Street, 1, 3, 4)
+            .Import();
+
+        Assert.Equal(2, result.Map.Segments.Count);
+    }
+
+    [Fact]
     public async Task The_simulator_imports_a_file_and_sends_its_credit()
     {
         string file = Path.Combine(Path.GetTempPath(), $"simulacity-{Guid.NewGuid():N}.osm");
