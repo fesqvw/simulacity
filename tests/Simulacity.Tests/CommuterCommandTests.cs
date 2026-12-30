@@ -1,3 +1,5 @@
+using Simulacity.Core.Demand;
+using System.Globalization;
 using Simulacity.Simulator;
 
 namespace Simulacity.Tests;
@@ -7,6 +9,20 @@ public class CommuterCommandTests : InterpreterTest
 {
 
     public CommuterCommandTests() : base(20, 20) { }
+
+    [Fact]
+    public void Help_gives_the_length_and_start_of_the_day_as_they_are()
+    {
+        var options = new CommuterOptions();
+        string help = string.Join(' ', CommandInterpreter.HelpText.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        TimeSpan start = TimeSpan.FromHours(options.StartHour);
+
+        Assert.Contains(
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"a day is {options.DayLengthSeconds / 3600} simulated hours, and starts at {start:hh\\:mm}"),
+            help, StringComparison.Ordinal);
+    }
 
     [Fact]
     public async Task Commuters_are_off_until_turned_on()

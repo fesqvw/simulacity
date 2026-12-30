@@ -29,7 +29,20 @@ public sealed partial class CommandInterpreter
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
+            DeletePart(part);
             return Fail($"Can't save '{path}': {exception.Message}");
+        }
+    }
+
+    // What a failed save wrote is of no use. That it can't be removed either isn't worth a second message.
+    private static void DeletePart(string part)
+    {
+        try
+        {
+            File.Delete(part);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
         }
     }
 
