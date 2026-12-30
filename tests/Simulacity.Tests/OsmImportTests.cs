@@ -185,6 +185,18 @@ public class OsmImportTests
         Assert.Equal([(2, 2), (2, 1)], Segments(world).Where(s => s.Kind == RoadKind.Road).Select(s => (s.LanesForward, s.LanesBackward)));
     }
 
+    [Theory]
+    [InlineData("lanes=4;lanes:forward=3", 3, 1)]
+    [InlineData("lanes=4;lanes:backward=3", 1, 3)]
+    [InlineData("lanes=2;lanes:forward=2", 2, 1)]
+    public void Lanes_stated_for_one_direction_leave_the_rest_to_the_other(string lanes, int forward, int backward)
+    {
+        ImportResult result = new OsmFixture().Node(1, 50, 250).Node(2, 450, 250).Way($"highway=primary;{lanes}", 1, 2).Import();
+
+        SegmentData road = Assert.Single(result.Map.Segments);
+        Assert.Equal((forward, backward), (road.LanesForward, road.LanesBackward));
+    }
+
     [Fact]
     public void Marked_crossings_split_their_road_and_footways_make_their_own()
     {
