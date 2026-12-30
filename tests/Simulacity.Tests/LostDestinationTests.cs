@@ -86,4 +86,12 @@ public class LostDestinationTests
         Assert.Null(vehicle.Goal);
         Assert.False(vehicle.IsPullingOut);
     }
+
+    [Fact]
+    public void A_train_cannot_be_put_beside_a_road()
+    {
+        SegmentId road = Road(Node(0, 100), Node(100, 100));
+
+        Assert.Throws<ArgumentException>(() => _technique.AddAgent(_world, AgentKind.Train, new RoadPoint(road, 50)));
+    }
 }

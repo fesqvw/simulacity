@@ -18,6 +18,11 @@ public sealed partial class AgentTechnique
             throw new ArgumentException($"There is no road {at.Segment}.", nameof(at));
         }
 
+        if (kind == AgentKind.Train)
+        {
+            throw new ArgumentException("Trains are run by lines.", nameof(kind));
+        }
+
         at = world.Roads.ClearOfTracks(at); // Nothing stands on a railway (decision 0065).
         var agent = new Agent(new AgentId(_nextId), kind, speed, at, world.Roads) { Length = LengthOf(kind) };
         _nextId++;
