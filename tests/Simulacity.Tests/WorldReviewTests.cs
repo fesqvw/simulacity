@@ -1,5 +1,8 @@
+using Simulacity.Core;
 using Simulacity.Core.Agents;
 using Simulacity.Core.Geometry;
+using Simulacity.Core.Land;
+using Simulacity.Core.Maps;
 using Simulacity.Core.Roads;
 using Simulacity.Simulator;
 
@@ -50,5 +53,34 @@ public class WorldReviewTests : InterpreterTest
         SegmentId road = World.AddRoad(a, b, lanesForward: RoadSegment.MaxLanes).Segments[0].Id;
         Assert.Throws<ArgumentOutOfRangeException>(() => World.SetLanes(road, 1, RoadSegment.MaxLanes + 1));
         Assert.Equal(1, World.Roads.GetSegment(road).LanesBackward);
+    }
+
+    [Fact]
+    public async Task A_saved_level_crossing_loads_without_a_warning()
+    {
+        await RunAllAsync(
+            "road 20,400 1980,400 tram", "rail 1000,30 1000,770", "footpath 900,500 1100,500");
+
+        World.Load(World.Export(), out IReadOnlyList<MapIssue> warnings);
+
+        Assert.Empty(warnings);
+    }
+
+    [Theory]
+    [InlineData(1000, 400)] // Too near the end of the road.
+    [InlineData(1980, 660)] // Too shallow an angle.
+    public void A_loaded_crossing_that_could_not_be_built_is_still_reported(double east, double north)
+    {
+        SegmentData road = new(0, 1, []), rail = new(2, 3, []) { Kind = RoadKind.Rail };
+        NodeData[] nodes =
+        [
+            new(new Point3(20, 400, 0)), new(new Point3(east, north, 0)),
+            new(new Point3(north > 400 ? 20 : 990, 100, 0)),
+            new(new Point3(north > 400 ? 1980 : 990, north > 400 ? 960 : 700, 0)),
+        ];
+
+        World.Load(new MapData(LandData.Flat(200, 100, 10), nodes, [road, rail]), out IReadOnlyList<MapIssue> warnings);
+
+        Assert.Equal(MapIssueKind.CrossingWithoutJunction, Assert.Single(warnings).Kind);
     }
 }

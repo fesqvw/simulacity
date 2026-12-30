@@ -120,7 +120,7 @@ public enum MapIssueKind
     /// <summary>A road through a building at ground level.</summary>
     RoadThroughBuilding,
 
-    /// <summary>A railway sharing a node with a road or path: there are no level crossings.</summary>
+    /// <summary>A railway sharing a node with a road or path: a level crossing has no node.</summary>
     RailMeetsRoad,
 
     /// <summary>A railway that bends more sharply than a train can take.</summary>

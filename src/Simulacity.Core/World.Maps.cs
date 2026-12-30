@@ -363,7 +363,8 @@ public sealed partial class World
                     return (MapIssueKind.Overlap, first);
                 }
 
-                if (!itself && SharedNodeAt(segment, other, first))
+                // A level crossing is no junction and needs none. One that couldn't be built is still reported.
+                if (!itself && (SharedNodeAt(segment, other, first) || Roads.CrossOnTheLevel(segment.Id, other.Id)))
                 {
                     continue;
                 }
