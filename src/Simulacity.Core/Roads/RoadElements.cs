@@ -117,6 +117,9 @@ public sealed record RoadSegment(
     /// <summary>Whether trams can go along it: it is a tramway, or a road with track in it.</summary>
     public bool CarriesTrams => Kind == RoadKind.Tramway || HasTram;
 
+    /// <summary>The most lanes one way, which is what a saved map can hold.</summary>
+    public const int MaxLanes = 100;
+
     /// <summary>The width of a lane, in metres.</summary>
     public const double LaneWidth = 3.25;
 

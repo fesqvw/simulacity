@@ -1083,6 +1083,8 @@ public sealed partial class RoadNetwork
     {
         ArgumentOutOfRangeException.ThrowIfNegative(forward);
         ArgumentOutOfRangeException.ThrowIfNegative(backward);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(forward, RoadSegment.MaxLanes);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(backward, RoadSegment.MaxLanes);
         if (forward == 0 && backward == 0)
         {
             throw new ArgumentOutOfRangeException(nameof(forward), "A road needs a lane one way at least.");

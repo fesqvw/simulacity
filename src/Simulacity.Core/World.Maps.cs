@@ -173,9 +173,9 @@ public sealed partial class World
 
             Require(segment.SpeedLimit is null or (> 0 and <= 1000), "A speed limit is out of range.");
             Require(
-                segment.LanesForward is >= 0 and <= 100 && segment.LanesBackward is >= 0 and <= 100
+                segment.LanesForward is >= 0 and <= RoadSegment.MaxLanes && segment.LanesBackward is >= 0 and <= RoadSegment.MaxLanes
                     && segment.LanesForward + segment.LanesBackward > 0,
-                "Lanes are 0 to 100 each way, and there is one at least.");
+                $"Lanes are 0 to {RoadSegment.MaxLanes} each way, and there is one at least.");
             return world.Roads.AddLoaded(NodeAt(segment.Start), NodeAt(segment.End), segment).Id;
         })];
         SegmentId SegmentAt(int index) => index >= 0 && index < segments.Length

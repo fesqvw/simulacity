@@ -1,4 +1,7 @@
 using Simulacity.Core.Agents;
+using Simulacity.Core.Geometry;
+using Simulacity.Core.Roads;
+using Simulacity.Simulator;
 
 namespace Simulacity.Tests;
 
@@ -19,5 +22,33 @@ public class WorldReviewTests : InterpreterTest
             "pavements s2 none", "agent person n1");
 
         await RunAllAsync("send a1 n4", "step 100");
+    }
+
+    [Theory]
+    [InlineData("road 20,400 1980,400 lanes=101")]
+    [InlineData("road 20,400 1980,400 lanes=1/300")]
+    [InlineData("road 20,400 1980,400|lanes s1 300")]
+    public async Task No_road_has_more_lanes_than_a_saved_map_holds(string commands)
+    {
+        string[] all = commands.Split('|');
+        await RunAllAsync(all[..^1]);
+
+        CommandResult result = await _interpreter.ExecuteAsync(all[^1]);
+
+        Assert.False(result.Succeeded, result.Output);
+        Assert.Contains("up to 100", result.Output);
+        Assert.All(World.Roads.Segments, segment => Assert.Equal(1, segment.LanesForward));
+    }
+
+    [Fact]
+    public void The_world_refuses_more_lanes_than_that_too()
+    {
+        NodeId a = World.Roads.AddNode(new Point3(20, 400, 0)).Id, b = World.Roads.AddNode(new Point3(900, 400, 0)).Id;
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => World.AddRoad(a, b, lanesForward: 300));
+        Assert.Empty(World.Roads.Segments);
+        SegmentId road = World.AddRoad(a, b, lanesForward: RoadSegment.MaxLanes).Segments[0].Id;
+        Assert.Throws<ArgumentOutOfRangeException>(() => World.SetLanes(road, 1, RoadSegment.MaxLanes + 1));
+        Assert.Equal(1, World.Roads.GetSegment(road).LanesBackward);
     }
 }
