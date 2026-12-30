@@ -85,7 +85,7 @@
 - [ ] A few drawn overlaps remain (city map: 9 pairs, 2 over 1 m); holding back to avoid them lets a drawn vehicle drift further from the data
 - [x] Fewer overlaps behind vehicles turning right at junctions (city map: 28 pairs a day to 13) (0048)
 - [x] Draw turning vehicles round their curve, in the console close-up and from any one 3D snapshot (0070)
-- [ ] Overlaps in junctions remain in the simulation; every fix tried cost traffic. Cheapest: keep a turning vehicle's tail in the lane it left (25–40% fewer overlaps, 3–8% fewer arrivals), the user's call (0070)
+- [ ] Overlaps in junctions remain in the simulation; the tail rule costs traffic even limited to paths that split. Drawing shortens to 93% round a turn; two thirds would clear queue overlaps but needs a test changed, the user's call (0070, 0071)
 - [x] Stop vehicles at the stop line of wide junctions ([0040](decisions/0040-stop-lines-at-wide-junctions.md))
 - [ ] Blocks under about 60 m between wide junctions still have vehicles waiting inside them; the fixes tried jammed grids (0043)
 - [x] Bring give-ups and wrong-lane turns on jammed multi-lane grids back down ([0043](decisions/0043-easing-jams-at-wide-junctions.md))
