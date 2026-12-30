@@ -224,9 +224,10 @@ public sealed class JourneyPlanner
 
             if (graph.Aboard(current.Vertex) is { } aboard)
             {
-                if (aboard.Index > 0)
+                // A stop that can't be walked to, for want of a pavement or a way into its station, lets nobody off.
+                if (aboard.Index > 0 && graph.VertexOf(aboard.Stop) is { } platform)
                 {
-                    Offer((graph.VertexOf(aboard.Stop), true), here, 0, current);
+                    Offer((platform, true), here, 0, current);
                 }
 
                 if (aboard.Onward is { } onward)
@@ -405,7 +406,7 @@ public sealed class JourneyPlanner
         public IReadOnlyList<(int Next, LineId Line, double Interval)> Boardings(int vertex) =>
             _boardings.GetValueOrDefault(vertex) ?? [];
 
-        public int VertexOf(StopId stop) => _stops[stop];
+        public int? VertexOf(StopId stop) => _stops.TryGetValue(stop, out int vertex) ? vertex : null;
 
         public Onboard? Aboard(int vertex) => vertex >= _firstAboard ? _aboard[vertex - _firstAboard] : null;
     }
