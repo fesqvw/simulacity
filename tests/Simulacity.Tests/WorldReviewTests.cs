@@ -4,6 +4,7 @@ using Simulacity.Core.Geometry;
 using Simulacity.Core.Land;
 using Simulacity.Core.Maps;
 using Simulacity.Core.Roads;
+using Simulacity.Core.Transit;
 using Simulacity.Simulator;
 
 namespace Simulacity.Tests;
@@ -94,5 +95,18 @@ public class WorldReviewTests : InterpreterTest
         Assert.False(result.Succeeded, result.Output);
         Assert.Contains("70 m of a level crossing", result.Output);
         Assert.Equal(2, World.Roads.Segments.Count);
+    }
+
+    [Fact]
+    public void A_railway_with_a_point_given_twice_is_as_straight_as_without_it()
+    {
+        NodeId[] nodes = [.. new double[] { 100, 400, 700 }.Select(y => World.Roads.AddNode(new Point3(100, y, 0)).Id)];
+        PolylineShape twice = new([new Point3(100, 400, 0)]);
+
+        SegmentId south = World.AddRoad(nodes[0], nodes[1], twice, kind: RoadKind.Rail).Segments[0].Id;
+        SegmentId north = World.AddRoad(nodes[1], nodes[2], twice, kind: RoadKind.Rail).Segments[0].Id;
+
+        Assert.NotNull(RailRouting.Find(World.Roads, south, true, 10, north, true, 10));
+        Assert.NotNull(RailRouting.Find(World.Roads, north, false, 10, south, false, 10));
     }
 }

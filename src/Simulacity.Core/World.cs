@@ -141,15 +141,24 @@ public sealed partial class World(LandGrid land)
     // A train can't take a sharp bend (decision 0051).
     private static void CheckCurves(IReadOnlyList<Point3> polyline)
     {
-        for (int i = 2; i < polyline.Count; i++)
+        double? before = null;
+        for (int i = 1; i < polyline.Count; i++)
         {
-            double before = Math.Atan2(polyline[i - 1].Y - polyline[i - 2].Y, polyline[i - 1].X - polyline[i - 2].X);
-            double after = Math.Atan2(polyline[i].Y - polyline[i - 1].Y, polyline[i].X - polyline[i - 1].X);
-            if (Math.Abs(Math.IEEERemainder(after - before, 2 * Math.PI)) > Simulacity.Core.Transit.RailRouting.SharpestTurn)
+            double dx = polyline[i].X - polyline[i - 1].X, dy = polyline[i].Y - polyline[i - 1].Y;
+            if (dx == 0 && dy == 0)
+            {
+                continue; // A point given twice has no direction of its own.
+            }
+
+            double after = Math.Atan2(dy, dx);
+            if (before is { } from
+                && Math.Abs(Math.IEEERemainder(after - from, 2 * Math.PI)) > Simulacity.Core.Transit.RailRouting.SharpestTurn)
             {
                 throw new ArgumentException(
                     $"A railway can't bend by more than 45 degrees at once, as this one would near {Describe(polyline[i - 1])}.");
             }
+
+            before = after;
         }
     }
 

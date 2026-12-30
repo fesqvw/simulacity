@@ -81,7 +81,7 @@ internal static class RailRouting
         RoadSegment here = roads.GetSegment(segment);
         NodeId node = forward ? here.End : here.Start;
         IReadOnlyList<Point3> line = roads.PolylineOf(segment);
-        double arriving = forward ? Heading(line[^2], line[^1]) : Heading(line[1], line[0]);
+        double arriving = Leaving(line, fromStart: !forward) + Math.PI;
         foreach (SegmentId id in roads.SegmentsAt(node).Distinct().OrderBy(id => id.Value))
         {
             RoadSegment next = roads.GetSegment(id);
@@ -92,7 +92,7 @@ internal static class RailRouting
 
             IReadOnlyList<Point3> points = roads.PolylineOf(id);
             bool away = next.Start == node;
-            double leaving = away ? Heading(points[0], points[1]) : Heading(points[^1], points[^2]);
+            double leaving = Leaving(points, fromStart: away);
             if (Math.Abs(Math.IEEERemainder(leaving - arriving, 2 * Math.PI)) <= SharpestTurn)
             {
                 yield return (id, away);
@@ -100,7 +100,17 @@ internal static class RailRouting
         }
     }
 
-    private static double Heading(Point3 from, Point3 to) => Math.Atan2(to.Y - from.Y, to.X - from.X);
+    /// <summary>The direction a track leaves one end of its line in, past any point that only repeats that end.</summary>
+    internal static double Leaving(IReadOnlyList<Point3> line, bool fromStart)
+    {
+        Point3 end = fromStart ? line[0] : line[^1], next = end;
+        for (int i = 1; i < line.Count && next.X == end.X && next.Y == end.Y; i++)
+        {
+            next = line[fromStart ? i : line.Count - 1 - i];
+        }
+
+        return Math.Atan2(next.Y - end.Y, next.X - end.X);
+    }
 
     private static Route RouteOf(RoadNetwork roads, List<(SegmentId Segment, bool Forward)> steps)
     {
