@@ -156,8 +156,8 @@ public sealed partial class CommandInterpreter(
           agents                       list the agents, what they are doing and where
           send <agent> <node>          send an agent to a road node by the shortest route
           commuters [on|off]           send residents from homes to jobs and back each day, or
-                                       show the statistics (a day is 24 simulated minutes,
-                                       and starts at 06:00)
+                                       show the statistics (a day is 2 simulated hours,
+                                       and starts at 06:45)
           land <type> <x> <y> [<x2> <y2>]
                                        set a land cell, or a rectangle of cells, to ground or water
           height <i> <j> [<i2> <j2>] <z>
