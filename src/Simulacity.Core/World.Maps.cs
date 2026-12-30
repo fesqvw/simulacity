@@ -219,6 +219,8 @@ public sealed partial class World
             Require(Enum.IsDefined(line.Mode), "There is a kind of line that doesn't exist.");
             Require(line.IntervalSeconds >= 10 && double.IsFinite(line.IntervalSeconds) && line.Capacity >= 1, "A line's interval or capacity is out of range.");
             Require(line.Patterns.Count is 1 or 2 && line.Patterns.All(p => p.Count >= 2 && p.All(i => i >= 0 && i < stops.Count)), "A line's stops are wrong.");
+            Require(line.Patterns.All(p => p.All(i => world.Transit.Find(stops[i])!.Mode == line.Mode)), "A line has a stop of another kind.");
+            Require(world.Transit.LineNamed(line.Name) is null, "Two lines have the same name.");
             world.Transit.Add(
                 line.Name, line.Mode, [.. line.Patterns.Select(p => (IReadOnlyList<StopId>)[.. p.Select(i => stops[i])])],
                 line.IntervalSeconds, line.Capacity);

@@ -109,4 +109,20 @@ public class WorldReviewTests : InterpreterTest
         Assert.NotNull(RailRouting.Find(World.Roads, south, true, 10, north, true, 10));
         Assert.NotNull(RailRouting.Find(World.Roads, north, false, 10, south, false, 10));
     }
+
+    [Theory]
+    [InlineData(TransitMode.Tram, "1", "2")] // Trams on bus stops.
+    [InlineData(TransitMode.Bus, "1", "1")] // Two lines of one name, only one of which could be removed.
+    public void A_map_with_lines_no_command_could_make_is_refused(TransitMode mode, string first, string second)
+    {
+        StopData Stop(string name, double offset) => new(name, 0, offset, false, true, TransitMode.Bus);
+        MapData map = new(
+            LandData.Flat(100, 100, 10), [new(new Point3(10, 500, 0)), new(new Point3(900, 500, 0))], [new(0, 1, [])])
+        {
+            Stops = [Stop("A", 100), Stop("B", 600)],
+            Lines = [new(first, mode, [[0, 1]], 60, 10), new(second, mode, [[0, 1]], 60, 10)],
+        };
+
+        Assert.Throws<ArgumentException>(() => World.Load(map, out _));
+    }
 }
