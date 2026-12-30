@@ -16,7 +16,7 @@ public readonly record struct LineId(int Value)
     public override string ToString() => $"l{Value}";
 }
 
-/// <summary>What runs on a line (decision 0050). Only buses run so far.</summary>
+/// <summary>What runs on a line (decisions 0050 and 0051).</summary>
 public enum TransitMode
 {
     Bus,
