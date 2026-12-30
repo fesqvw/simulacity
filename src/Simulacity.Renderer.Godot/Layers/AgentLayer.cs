@@ -72,7 +72,7 @@ public partial class AgentLayer : RenderLayer
     private float _vehicleScale = 1;
 
     // Each line bus's colour and line name, and the labels that show the names over them.
-    private readonly Dictionary<int, (Color Colour, string Name)> _lines = [];
+    private readonly LineBadges _lines = new();
     private readonly List<Label3D> _numbers = [];
 
     /// <summary>What was drawn in the last frame, for recording.</summary>
@@ -112,18 +112,13 @@ public partial class AgentLayer : RenderLayer
         _trainDots = AddDots("TrainDots", shader, 16, new Color(1, 1, 1));
     }
 
+    private static Color Tint(int colour) => Meshes.ToGodot(TransitGeometry.Colour(colour));
+
     public override void Apply(SnapshotUpdate update)
     {
         _vehicleScale = (float)(AgentModels.CarLength(update.Current.VehicleLength) / AgentModels.VehicleLength);
         _animator.Apply(update, RenderContext.Now);
-        Dictionary<int, LineSnapshot> lines = update.Current.Transit.Lines.ToDictionary(line => line.Id);
-        foreach (AgentSnapshot agent in update.Current.Agents)
-        {
-            if (agent.Line is { } id && lines.TryGetValue(id, out LineSnapshot? line))
-            {
-                _lines[agent.Id] = (Meshes.ToGodot(TransitGeometry.Colour(line.Colour)), line.Name);
-            }
-        }
+        _lines.Take(update.Current);
     }
 
     public override void _Process(double delta)
@@ -159,8 +154,8 @@ public partial class AgentLayer : RenderLayer
         {
             if (pose is { Kind: AgentSnapshotKind.Train, Body: { } body })
             {
-                bool onLine = _lines.TryGetValue(pose.Id, out (Color Colour, string Name) its);
-                Color colour = onLine ? its.Colour : BusColour;
+                bool onLine = _lines.TryGet(pose.Id, out (int Colour, string Name) its);
+                Color colour = onLine ? Tint(its.Colour) : BusColour;
                 Vector3 middle = DrawTrain(update.Frame, body, Carriages(pose), colour, ref carriage);
                 _trainDots.SetInstanceTransform(train, new Transform3D(Basis.Identity, middle + Vector3.Up));
                 _trainDots.SetInstanceColor(train, colour);
@@ -197,8 +192,8 @@ public partial class AgentLayer : RenderLayer
                 float length = (float)pose.Length;
                 Vector3 middle = transform.Origin - (transform.Basis.X * length / 2);
                 _busDots.SetInstanceTransform(bus, new Transform3D(Basis.Identity, middle + Vector3.Up));
-                bool onLine = _lines.TryGetValue(pose.Id, out (Color Colour, string Name) its);
-                Color colour = onLine ? its.Colour : BusColour;
+                bool onLine = _lines.TryGet(pose.Id, out (int Colour, string Name) its);
+                Color colour = onLine ? Tint(its.Colour) : BusColour;
                 _busDots.SetInstanceColor(bus, colour);
                 if (onLine)
                 {
@@ -216,8 +211,8 @@ public partial class AgentLayer : RenderLayer
             else if (pose.Kind == AgentSnapshotKind.Tram)
             {
                 float section = (float)pose.Length / 2;
-                bool onLine = _lines.TryGetValue(pose.Id, out (Color Colour, string Name) its);
-                Color colour = onLine ? its.Colour : BusColour;
+                bool onLine = _lines.TryGet(pose.Id, out (int Colour, string Name) its);
+                Color colour = onLine ? Tint(its.Colour) : BusColour;
                 Vector3 joint = transform.Origin - (transform.Basis.X * section);
                 System.Numerics.Vector3 rear = TramShape.RearEnd(
                     new(joint.X, joint.Y, joint.Z), new(transform.Basis.X.X, transform.Basis.X.Y, transform.Basis.X.Z),
