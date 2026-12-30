@@ -107,11 +107,18 @@ internal sealed class Polygon
                 continue;
             }
 
-            // The shoelace formula, about the first point to keep the numbers small.
-            double twice = 0, cx = 0, cy = 0, x0 = chain[0].X, y0 = chain[0].Y;
-            for (int i = 1; i < chain.Count; i++)
+            Ring([.. chain.Select(point => (point.X, point.Y))], hole);
+        }
+
+        // Adds a closed ring to the area and the middle, by the shoelace formula about its first point to keep the
+        // numbers small.
+        void Ring(IReadOnlyList<(double X, double Y)> ring, bool hole)
+        {
+            double twice = 0, cx = 0, cy = 0, x0 = ring[0].X, y0 = ring[0].Y;
+            for (int i = 1; i <= ring.Count; i++)
             {
-                double ax = chain[i - 1].X - x0, ay = chain[i - 1].Y - y0, bx = chain[i].X - x0, by = chain[i].Y - y0;
+                double ax = ring[i - 1].X - x0, ay = ring[i - 1].Y - y0;
+                double bx = ring[i % ring.Count].X - x0, by = ring[i % ring.Count].Y - y0;
                 double cross = (ax * by) - (bx * ay);
                 twice += cross;
                 cx += (ax + bx) * cross;
@@ -140,6 +147,8 @@ internal sealed class Polygon
                 }
             }
 
+            // End 2k is the start of an open chain and 2k + 1 its end.
+            var partner = new int[ends.Count];
             var joined = new HashSet<int>();
             foreach ((_, int a, int b) in pairs.OrderBy(pair => pair.Square).ThenBy(pair => pair.A).ThenBy(pair => pair.B))
             {
@@ -148,6 +157,27 @@ internal sealed class Polygon
                     joined.Add(a);
                     joined.Add(b);
                     polygon.Edge(ends[a].X, ends[a].Y, ends[b].X, ends[b].Y);
+                    (partner[a], partner[b]) = (b, a);
+                }
+            }
+
+            // The rings so closed count towards the area and the middle like any other.
+            var walked = new HashSet<int>();
+            for (int seed = 0; seed < ends.Count; seed += 2)
+            {
+                var ring = new List<(double X, double Y)>();
+                bool hole = true;
+                for (int end = seed; walked.Add(end / 2); end = partner[end ^ 1])
+                {
+                    (List<(long Id, double X, double Y)> chain, bool inner) = chains[ends[end].Chain];
+                    hole &= inner;
+                    IEnumerable<(long Id, double X, double Y)> along = end % 2 == 0 ? chain : Enumerable.Reverse(chain);
+                    ring.AddRange(along.Select(point => (point.X, point.Y)));
+                }
+
+                if (ring.Count > 0)
+                {
+                    Ring(ring, hole);
                 }
             }
 

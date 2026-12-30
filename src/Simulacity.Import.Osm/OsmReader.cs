@@ -77,6 +77,13 @@ public static class OsmReader
                     continue;
                 }
 
+                // An editor keeps what has been deleted in its file, and a history does too.
+                if (xml.GetAttribute("action") == "delete" || xml.GetAttribute("visible") == "false")
+                {
+                    xml.Skip();
+                    continue;
+                }
+
                 switch (xml.Name)
                 {
                     case "bounds" when sink.Stage == Stage.Ways:

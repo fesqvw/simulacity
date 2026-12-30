@@ -74,6 +74,19 @@ public class OsmImportTests
     }
 
     [Fact]
+    public void Two_nodes_in_one_place_do_not_unjoin_the_ways_at_either()
+    {
+        // Nodes 2 and 3 are on top of each other, and another street ends at the second.
+        World world = Load(new OsmFixture()
+            .Node(1, 100, 250).Node(2, 250, 250).Node(3, 250, 250).Node(4, 400, 250).Node(5, 250, 400)
+            .Way(Street, 1, 2, 3, 4).Way(Street, 3, 5)
+            .Import());
+
+        Assert.Equal(3, world.Roads.Segments.Count);
+        Assert.Contains(world.Roads.Nodes, node => world.Roads.SegmentsAt(node.Id).Count == 3);
+    }
+
+    [Fact]
     public void Dual_carriageways_come_in_as_one_way_roads_each_going_its_way()
     {
         // Two one-way carriageways 9 m apart crossed by one street: four nodes, as OpenStreetMap draws them.
@@ -170,6 +183,18 @@ public class OsmImportTests
             .Import());
 
         Assert.Equal([(2, 2), (2, 1)], Segments(world).Where(s => s.Kind == RoadKind.Road).Select(s => (s.LanesForward, s.LanesBackward)));
+    }
+
+    [Theory]
+    [InlineData("lanes=4;lanes:forward=3", 3, 1)]
+    [InlineData("lanes=4;lanes:backward=3", 1, 3)]
+    [InlineData("lanes=2;lanes:forward=2", 2, 1)]
+    public void Lanes_stated_for_one_direction_leave_the_rest_to_the_other(string lanes, int forward, int backward)
+    {
+        ImportResult result = new OsmFixture().Node(1, 50, 250).Node(2, 450, 250).Way($"highway=primary;{lanes}", 1, 2).Import();
+
+        SegmentData road = Assert.Single(result.Map.Segments);
+        Assert.Equal((forward, backward), (road.LanesForward, road.LanesBackward));
     }
 
     [Fact]
@@ -365,6 +390,56 @@ public class OsmImportTests
         Assert.Throws<ArgumentException>(() => OsmImporter.Import(Read("<osm/>"), new ImportOptions { Box = new GeoBox(50, 4, 53, 7) }));
 
         static OsmData Read(string xml) => OsmReader.Read(new MemoryStream(Encoding.UTF8.GetBytes(xml)));
+    }
+
+    [Fact]
+    public void A_PBF_block_that_does_not_decompress_is_refused_as_damaged()
+    {
+        byte[] pbf = Crossroads().Pbf();
+
+        // Make the first zlib stream ask for a preset dictionary, which zlib answers with an error of its own.
+        int at = pbf.AsSpan().IndexOf((ReadOnlySpan<byte>)[0x78, 0x9C]);
+        Assert.True(at > 0);
+        pbf[at + 1] = 0xBB; // The dictionary flag, with the check bits still right.
+
+        Assert.Throws<InvalidDataException>(() => OsmReader.Read(new MemoryStream(pbf)));
+    }
+
+    [Theory]
+    [InlineData("action='delete'")]
+    [InlineData("visible='false'")]
+    public void Deleted_elements_of_an_edited_file_are_not_imported(string deleted)
+    {
+        // As an editor saves a file, or a history holds it.
+        string xml = $"""
+            <osm>
+              <node id='-1' lat='52.001' lon='5.001'/><node id='-2' lat='52.001' lon='5.003'/>
+              <node id='-3' lat='52.002' lon='5.001'/><node id='-4' lat='52.002' lon='5.003'/>
+              <node id='-5' lat='52.003' lon='5.001' {deleted}/>
+              <way id='1'><nd ref='-1'/><nd ref='-2'/><tag k='highway' v='residential'/></way>
+              <way id='2' {deleted}><nd ref='-3'/><nd ref='-4'/><tag k='highway' v='residential'/></way>
+              <way id='3'><nd ref='-2'/><nd ref='-5'/><tag k='highway' v='residential'/></way>
+              <relation id='1' {deleted}><tag k='type' v='route'/></relation>
+            </osm>
+            """;
+        OsmData data = OsmReader.Read(new MemoryStream(Encoding.UTF8.GetBytes(xml)));
+
+        Assert.Equal([1L, 3L], data.Ways.Select(way => way.Id));
+        Assert.DoesNotContain(-5, data.Nodes.Keys);
+        Assert.Equal(0, data.Relations);
+    }
+
+    [Fact]
+    public void Nodes_numbered_below_zero_are_not_taken_for_points_made_at_the_edge()
+    {
+        // As an editor numbers what it has not yet uploaded. Node -1 is in the middle of one street, and the other
+        // is cut at the edge of the area.
+        ImportResult result = new OsmFixture()
+            .Node(1, 100, 250).Node(-1, 250, 250).Node(2, 400, 250).Node(3, 100, 400).Node(4, 100, 600)
+            .Way(Street, 1, -1, 2).Way(Street, 1, 3, 4)
+            .Import();
+
+        Assert.Equal(2, result.Map.Segments.Count);
     }
 
     [Fact]

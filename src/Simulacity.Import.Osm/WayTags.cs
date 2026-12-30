@@ -258,10 +258,10 @@ internal sealed record WayTags(RoadKind Kind)
             return oneWay > 0 ? (count, 0) : (0, count);
         }
 
-        int total = Lanes("lanes") ?? 2;
-        int forward = Lanes("lanes:forward") ?? Math.Max(1, total / 2);
-        int backward = Lanes("lanes:backward") ?? Math.Max(1, total / 2);
-        return (forward, backward);
+        // A direction with no count of its own has what the other's leaves of the total, or else half.
+        int? total = Lanes("lanes"), ahead = Lanes("lanes:forward"), back = Lanes("lanes:backward");
+        int Share(int? other) => Math.Max(1, total is { } all && other is { } taken ? all - taken : (total ?? 2) / 2);
+        return (ahead ?? Share(back), back ?? Share(ahead));
 
         int? Lanes(string key) =>
             int.TryParse(tags.GetValueOrDefault(key), NumberStyles.None, CultureInfo.InvariantCulture, out int count)

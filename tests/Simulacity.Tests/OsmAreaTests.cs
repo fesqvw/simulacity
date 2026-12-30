@@ -85,6 +85,23 @@ public class OsmAreaTests
     }
 
     [Fact]
+    public void Waterways_reaching_far_outside_the_area_cost_only_what_is_inside()
+    {
+        // Nodes are wherever the file puts them: here 10,000 km off each side.
+        OsmFixture fixture = Town().Node(10, -10_000_000, 105).Node(11, 10_000_000, 105);
+        for (int i = 0; i < 100; i++)
+        {
+            fixture.Way("waterway=river", 10, 11);
+        }
+
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        World world = Load(fixture.Import());
+
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(20), $"It took {clock.Elapsed}.");
+        Assert.All(Enumerable.Range(0, 50), x => Assert.Equal(LandType.Water, world.Land[x, 10]));
+    }
+
+    [Fact]
     public void A_bridge_keeps_the_water_under_it_and_a_road_on_the_ground_drains_it()
     {
         OsmFixture fixture = new OsmFixture()
@@ -134,8 +151,11 @@ public class OsmAreaTests
     [InlineData("building=yes", BuildingType.Residential)]
     public void A_buildings_tags_say_what_it_is_for(string tags, BuildingType type)
     {
-        World world = Load(Box(Town(), 10, 102, 102, 108, 108, tags).Import());
+        ImportResult result = Box(Town(), 10, 102, 102, 108, 108, tags).Import();
+        World world = Load(result);
 
+        string named = type == BuildingType.Industrial ? "an industrial" : $"a {type.ToString().ToLowerInvariant()}";
+        Assert.Equal(1, result.Report.Count(ReportKind.Note, $"cells with {named} building"));
         Building building = Assert.Single(Buildings(world));
         Assert.Equal((type, 10, 10), (building.Type, building.X, building.Y));
     }
@@ -191,6 +211,40 @@ public class OsmAreaTests
 
         Assert.Equal(16, world.Buildings.Count);
         Assert.False(world.Buildings.TryGetAt(12, 12, out _));
+    }
+
+    [Fact]
+    public void A_way_listed_twice_in_a_multipolygon_does_not_cancel_itself()
+    {
+        OsmFixture fixture = Box(Town(), 10, 100, 100, 140, 140, "");
+        World world = Load(fixture.Relation("type=multipolygon;building=yes", (2, "outer"), (2, "outer")).Import());
+
+        Assert.Equal(16, world.Buildings.Count);
+    }
+
+    [Fact]
+    public void A_land_use_with_part_of_its_outline_missing_does_not_outrank_a_smaller_one_inside_it()
+    {
+        // The large residential area is open along the west: the way there isn't in the file.
+        OsmFixture fixture = Box(Town(), 10, 102, 102, 108, 108, "building=yes")
+            .Node(20, 20, 20).Node(21, 220, 20).Node(22, 220, 220).Node(23, 20, 220)
+            .Way("", 20, 21, 22).Way("", 22, 23);
+        Box(fixture, 30, 90, 90, 130, 130, "landuse=retail");
+        World world = Load(fixture.Relation("type=multipolygon;landuse=residential", (3, "outer"), (4, "outer"), (99, "outer")).Import());
+
+        Assert.Equal(BuildingType.Commercial, Assert.Single(Buildings(world)).Type);
+    }
+
+    [Fact]
+    public void A_building_with_part_of_its_outline_missing_still_has_its_size()
+    {
+        OsmFixture fixture = Town()
+            .Node(10, 100, 100).Node(11, 140, 100).Node(12, 140, 120).Node(13, 100, 120)
+            .Way("", 10, 11, 12).Way("", 12, 13);
+        World world = Load(fixture.Relation("type=multipolygon;building=apartments;building:levels=5", (2, "outer"), (3, "outer")).Import());
+
+        Assert.Equal(8, world.Buildings.Count);
+        Assert.All(Buildings(world), b => Assert.Equal(10, b.Residents));
     }
 
     [Fact]
