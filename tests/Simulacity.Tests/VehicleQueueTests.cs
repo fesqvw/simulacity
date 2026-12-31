@@ -8,6 +8,7 @@ using Simulacity.Core.Routing;
 namespace Simulacity.Tests;
 
 /// <summary>Vehicles keep their spacing and queue, people don't (decision 0021).</summary>
+[Collection(TimingCollection.Name)]
 public class VehicleQueueTests
 {
     private const double Spacing = AgentOptions.DefaultVehicleLength + AgentOptions.DefaultMinimumGap;

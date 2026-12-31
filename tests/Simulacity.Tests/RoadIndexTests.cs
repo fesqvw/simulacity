@@ -7,6 +7,7 @@ using Simulacity.Core.Roads;
 namespace Simulacity.Tests;
 
 /// <summary>Decision 0016: the spatial index gives the same results as checking every segment.</summary>
+[Collection(TimingCollection.Name)]
 public class RoadIndexTests
 {
     [Theory]

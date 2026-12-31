@@ -11,6 +11,7 @@ namespace Simulacity.Tests;
 /// Variants of the review's road bugs: meeting heights and overlaps (decision 0025), roads through their
 /// own ends, and roads far longer than the map.
 /// </summary>
+[Collection(TimingCollection.Name)]
 public class RoadMeetingFixTests : RoadNetworkTest
 {
     private static World RiverWorld()
