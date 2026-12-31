@@ -211,7 +211,7 @@ public class TramTests : InterpreterTest
         await RunAllAsync($"tram {RoadAt(1000).Id} off", "step 2000");
 
         Assert.Empty(Running.Vehicles);
-        Assert.Contains("no way by track", (await RunAllAsync("lines")).Output);
+        Assert.Contains("A tram stop needs track", (await RunAllAsync("lines")).Output);
         Assert.All(people, person => Assert.Equal((AgentState.Arrived, null), (person.State, person.RidingIn)));
     }
 

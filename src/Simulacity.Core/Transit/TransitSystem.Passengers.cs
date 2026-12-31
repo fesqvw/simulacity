@@ -27,7 +27,7 @@ public sealed partial class TransitSystem
     private readonly Dictionary<LineId, int> _carried = [];
     private readonly Dictionary<LineId, int> _leftBehind = [];
     private JourneyPlanner? _planner;
-    private (long Roads, long Transit) _seen;
+    private (long Roads, long Land, long Transit) _seen;
     private double _time;
 
     /// <summary>Finds journeys over the stops and lines as they are.</summary>
@@ -90,7 +90,7 @@ public sealed partial class TransitSystem
 
         _passengers.RemoveAll(p => p.Agent == person && p != passenger);
         _passengers.Add(passenger);
-        _seen = (roads.Version, _world.TransitVersion);
+        _seen = (roads.Version, _world.LandVersion, _world.TransitVersion);
         return true;
     }
 
@@ -109,7 +109,7 @@ public sealed partial class TransitSystem
     private void StepPassengers(double time, double deltaSeconds)
     {
         _time = time;
-        (long, long) now = (_world.Roads.Version, _world.TransitVersion);
+        (long, long, long) now = (_world.Roads.Version, _world.LandVersion, _world.TransitVersion);
         bool changed = now != _seen;
         _seen = now;
         foreach (Passenger passenger in _passengers.OrderBy(p => p.Agent.Id.Value).ToList())

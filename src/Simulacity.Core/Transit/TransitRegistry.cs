@@ -14,7 +14,7 @@ public sealed class TransitRegistry
     private readonly Dictionary<LineId, LineCheck> _checks = [];
     private long _version;
     private long _followed = -1;
-    private (long Roads, long Transit) _checked;
+    private (long Roads, long Land, long Transit) _checked;
     private int _nextStop = 1;
     private int _nextLine = 1;
 
@@ -25,8 +25,6 @@ public sealed class TransitRegistry
         _world = world;
         _roads = world.Roads;
     }
-
-    private bool FitsPlatform(Stop stop) => _world.PlatformProblem(stop.At, stop.Mode) is null;
 
     /// <summary>The stops, in ID order.</summary>
     public IReadOnlyCollection<Stop> Stops
@@ -69,11 +67,11 @@ public sealed class TransitRegistry
     public Line? LineNamed(string name) =>
         _lines.Values.FirstOrDefault(line => string.Equals(line.Name, name, StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>The legs of a line on the roads as they are, or why it can't be run.</summary>
+    /// <summary>The legs of a line on the roads and ground as they are, or why it can't be run.</summary>
     public LineCheck Check(Line line)
     {
         ArgumentNullException.ThrowIfNull(line);
-        (long, long) now = (_roads.Version, Version);
+        (long, long, long) now = (_roads.Version, _world.LandVersion, Version);
         if (_checked != now)
         {
             _checks.Clear();
@@ -126,19 +124,21 @@ public sealed class TransitRegistry
         var patterns = new List<IReadOnlyList<LineLeg>>();
         foreach (IReadOnlyList<StopId> pattern in line.Patterns)
         {
-            // A road added across a station's line splits it, maybe leaving no room for the platform.
-            if (World.IsStation(line.Mode)
-                && pattern.Any(id => Find(id) is { } stop && !FitsPlatform(stop)))
-            {
-                return new LineCheck("a station no longer fits its track", []);
-            }
-
             var legs = new List<LineLeg>();
-            for (int i = 0; i < pattern.Count; i++)
+            foreach (StopId id in pattern)
             {
-                if (Find(pattern[i]) is null)
+                if (Find(id) is not { } stop)
                 {
                     return new LineCheck("a stop has been removed", []);
+                }
+
+                // Edits since it was added may have left a stop where it couldn't be added now (decision 0075).
+                if (_world.StopProblem(stop) is { } problem)
+                {
+                    return new LineCheck(
+                        World.IsStation(stop.Mode) && _world.PlatformProblem(stop.At, stop.Mode) is not null
+                            ? "a station no longer fits its track"
+                            : $"stop {stop.Name} can't be used where it is now ({problem.TrimEnd('.')})", []);
                 }
             }
 

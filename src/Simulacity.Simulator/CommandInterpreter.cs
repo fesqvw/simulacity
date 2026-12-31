@@ -257,7 +257,7 @@ public sealed partial class CommandInterpreter(
             return await RunScriptAsync(lines, Path.GetFileName(path), cancellationToken).ConfigureAwait(false);
         }
 
-        Outcome outcome = LoadSavedMap(path);
+        Outcome outcome = NotingLines(() => LoadSavedMap(path));
         if (outcome.Changed)
         {
             await PublishAsync(cancellationToken).ConfigureAwait(false);
@@ -290,7 +290,7 @@ public sealed partial class CommandInterpreter(
 
         try
         {
-            return (Dispatch(command, words[1..]), command == "quit");
+            return (NotingLines(() => Dispatch(command, words[1..])), command == "quit");
         }
 #pragma warning disable CA1031 // No command input may end the simulator (decision 0027).
         catch (Exception exception)
