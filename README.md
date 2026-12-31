@@ -62,7 +62,7 @@ dotnet run --project src/Simulacity.Simulator
 dotnet run --project src/Simulacity.Renderer.Console
 ```
 
-You can start them in either order. The renderer waits for the simulator, and reconnects if the simulator restarts.
+You can start them in either order. The renderer waits for the simulator, and reconnects if the simulator restarts. Only one simulator can run at a time: a second one says so and stops ([decision 0076](docs/decisions/0076-one-simulator-per-pipe.md)).
 
 The simulator starts with the **starting map**, [`maps/starter.txt`](maps/starter.txt): 1600 m × 800 m with a downtown grid, a river with a bridge and a tunnel, a lake, a hill and an interchange ([decision 0013](docs/decisions/0013-map-scripts.md)). The map is a script of simulator commands, in sections. To try out a new feature, add a section for it. Pass `--map <file>` to start with another map script, or `--empty` for an empty 640 m × 320 m map:
 

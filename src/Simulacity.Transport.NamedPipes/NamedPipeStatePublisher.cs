@@ -1,4 +1,5 @@
 using System.IO.Pipes;
+using System.Net.Sockets;
 using Simulacity.Contracts;
 
 namespace Simulacity.Transport.NamedPipes;
@@ -13,13 +14,18 @@ namespace Simulacity.Transport.NamedPipes;
 /// <para>A renderer that doesn't take a snapshot within <see cref="SendTimeout"/>, plus a second for every
 /// 16 MiB of it, is disconnected, so a stuck renderer can't hold up the simulator.</para>
 /// <para>A snapshot too big for a renderer to accept isn't sent: see <see cref="SnapshotDropped"/>.</para>
+/// <para>Only one publisher at a time can have a pipe name (decision 0076).</para>
 /// </remarks>
 public sealed class NamedPipeStatePublisher : IStatePublisher
 {
     /// <summary>How long a renderer has to take a snapshot before it's disconnected.</summary>
     public static readonly TimeSpan SendTimeout = TimeSpan.FromSeconds(1);
 
+    /// <summary>How long to wait before listening again after failing to.</summary>
+    private static readonly TimeSpan ListenRetryDelay = TimeSpan.FromSeconds(1);
+
     private readonly string _pipeName;
+    private readonly FileStream _lock;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly List<NamedPipeServerStream> _renderers = [];
     private readonly CancellationTokenSource _stop = new();
@@ -30,10 +36,30 @@ public sealed class NamedPipeStatePublisher : IStatePublisher
     private bool _disposed;
 
     /// <summary>Starts listening for renderers on <paramref name="pipeName"/>.</summary>
+    /// <exception cref="IOException">
+    /// Another publisher, in this or another process, has the pipe name, or the pipe can't be created.
+    /// The message says which, and is fit to show to the user.
+    /// </exception>
     public NamedPipeStatePublisher(string pipeName = NamedPipeDefaults.PipeName)
     {
+        ArgumentNullException.ThrowIfNull(pipeName);
         _pipeName = pipeName;
-        _acceptLoop = Task.Run(() => AcceptRenderersAsync(_stop.Token));
+        _lock = PipeLock.Take(pipeName);
+
+        // Created here rather than in the accept loop, so that a failure reaches the caller.
+        NamedPipeServerStream first;
+        try
+        {
+            // On Windows this also refuses a pipe that someone with another temporary folder has.
+            first = CreatePipe(OperatingSystem.IsWindows() ? PipeOptions.FirstPipeInstance : PipeOptions.None);
+        }
+        catch (Exception e) when (IsCreationFailure(e))
+        {
+            _lock.Dispose();
+            throw PipeLock.CannotCreate(pipeName, e);
+        }
+
+        _acceptLoop = Task.Run(() => AcceptRenderersAsync(first, _stop.Token));
     }
 
     /// <summary>
@@ -42,6 +68,12 @@ public sealed class NamedPipeStatePublisher : IStatePublisher
     /// Handlers must not call back into the publisher.
     /// </summary>
     public event Action<string>? SnapshotDropped;
+
+    /// <summary>
+    /// Raised with the reason when, after having started, no more renderers can be listened for. It keeps trying.
+    /// Raised once until listening works again.
+    /// </summary>
+    public event Action<string>? ListenFailed;
 
     /// <summary>The number of renderers currently connected.</summary>
     public int ConnectedRenderers
@@ -76,17 +108,49 @@ public sealed class NamedPipeStatePublisher : IStatePublisher
         }
     }
 
-    private async Task AcceptRenderersAsync(CancellationToken stop)
+    private NamedPipeServerStream CreatePipe(PipeOptions extra = PipeOptions.None) =>
+        // InOut only so a pending read can notice when the renderer goes away. Renderers never send anything.
+        new(
+            _pipeName,
+            PipeDirection.InOut,
+            NamedPipeServerStream.MaxAllowedServerInstances,
+            PipeTransmissionMode.Byte,
+            PipeOptions.Asynchronous | extra);
+
+    // Not all of these are IOExceptions: on Linux and macOS the pipe is a socket, and its path can be too long.
+    private static bool IsCreationFailure(Exception e) =>
+        e is IOException or UnauthorizedAccessException or SocketException or ArgumentException or NotSupportedException;
+
+    private async Task AcceptRenderersAsync(NamedPipeServerStream? next, CancellationToken stop)
     {
+        bool failed = false;
         while (!stop.IsCancellationRequested)
         {
-            // InOut only so a pending read can notice when the renderer goes away. Renderers never send anything.
-            var pipe = new NamedPipeServerStream(
-                _pipeName,
-                PipeDirection.InOut,
-                NamedPipeServerStream.MaxAllowedServerInstances,
-                PipeTransmissionMode.Byte,
-                PipeOptions.Asynchronous);
+            NamedPipeServerStream pipe;
+            try
+            {
+                pipe = next ?? CreatePipe();
+                (next, failed) = (null, false);
+            }
+            catch (Exception e) when (IsCreationFailure(e))
+            {
+                if (!failed)
+                {
+                    failed = true;
+                    ListenFailed?.Invoke(PipeLock.CannotCreate(_pipeName, e).Message);
+                }
+
+                try
+                {
+                    await Task.Delay(ListenRetryDelay, stop).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+
+                continue;
+            }
 
             try
             {
@@ -120,6 +184,9 @@ public sealed class NamedPipeStatePublisher : IStatePublisher
 
             _ = WatchForDisconnectAsync(pipe);
         }
+
+        // Stopped before the first pipe was ever waited on.
+        next?.Dispose();
     }
 
     /// <summary>Waits for the renderer to close its end, then forgets it.</summary>
@@ -224,5 +291,6 @@ public sealed class NamedPipeStatePublisher : IStatePublisher
         }
 
         _stop.Dispose();
+        await _lock.DisposeAsync().ConfigureAwait(false); // Last, when the pipe is gone.
     }
 }

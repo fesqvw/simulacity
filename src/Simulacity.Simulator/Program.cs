@@ -33,7 +33,20 @@ switch (args)
         return 2;
 }
 
-await using var publisher = new NamedPipeStatePublisher();
+// Before loading anything, so that a second simulator stops straight away (decision 0076).
+NamedPipeStatePublisher pipe;
+try
+{
+    pipe = new NamedPipeStatePublisher();
+}
+catch (IOException exception)
+{
+    Console.Error.WriteLine($"The simulator can't start. {exception.Message}");
+    return 1;
+}
+
+await using NamedPipeStatePublisher publisher = pipe;
+publisher.ListenFailed += reason => Console.Error.WriteLine($"No more renderers can connect for now. {reason}");
 publisher.SnapshotDropped += reason => Console.Error.WriteLine($"The renderer wasn't updated. {reason}");
 var interpreter = new CommandInterpreter(
     CommandInterpreter.NewSimulation(new World(new LandGrid(64, 32, 10))), publisher);
