@@ -53,4 +53,12 @@ public sealed class OsmData
 
     /// <summary>How many relations the file has. Only those in <see cref="Areas"/> are imported.</summary>
     public int Relations { get; set; }
+
+    /// <summary>What the reader left out, and how many of each, for the report.</summary>
+    internal Dictionary<string, int> Skipped { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>How many multipolygons were left out for their size.</summary>
+    internal int LargeAreas { get; set; }
+
+    internal void Skip(string what) => Skipped[what] = Skipped.GetValueOrDefault(what) + 1;
 }

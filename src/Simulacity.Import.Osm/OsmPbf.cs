@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Globalization;
 using System.IO.Compression;
 using System.Text;
 
@@ -15,14 +16,19 @@ internal static class OsmPbf
     private const int MaxHeader = 64 * 1024;
     private const int MaxBlob = 32 * 1024 * 1024;
     private const int MaxTags = 500;
-    private const int MaxWayNodes = 100_000;
     private const int MaxMembers = 100_000;
+
+    // Writers put about 8,000 things in a block. These keep what is made of one small beside the machine's memory.
+    private const int MaxStrings = 2_000_000;
+    private const int MaxGroups = 100_000;
+    private const int MaxNumbers = 4_000_000;
 
     public static void Read(Stream stream, OsmReader.Sink sink)
     {
         try
         {
             var prefix = new byte[4];
+            long unpackedTotal = 0;
             while (true)
             {
                 int got = stream.ReadAtLeast(prefix, 4, throwOnEndOfStream: false);
@@ -67,13 +73,26 @@ internal static class OsmPbf
                 }
 
                 byte[] blob = Exactly(stream, size);
+                if (type is not ("OSMHeader" or "OSMData"))
+                {
+                    continue;
+                }
+
+                byte[] content = Unpack(blob);
+                if ((unpackedTotal += content.Length) > sink.Limits.UnpackedBytes)
+                {
+                    throw new InvalidDataException(string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"The PBF file unpacks to more than {sink.Limits.UnpackedBytes:N0} bytes: cut a smaller extract from it first."));
+                }
+
                 if (type == "OSMHeader")
                 {
-                    ReadHeader(new Message(Unpack(blob)), sink);
+                    ReadHeader(new Message(content), sink);
                 }
-                else if (type == "OSMData")
+                else
                 {
-                    ReadBlock(new Message(Unpack(blob)), sink);
+                    ReadBlock(new Message(content), sink);
                 }
             }
         }
@@ -203,6 +222,11 @@ internal static class OsmPbf
                     {
                         if (entry == 1 && kind == 2)
                         {
+                            if (strings.Count >= MaxStrings)
+                            {
+                                throw new InvalidDataException("A block of the PBF file has too many strings.");
+                            }
+
                             strings.Add(table.String());
                         }
                         else
@@ -213,6 +237,11 @@ internal static class OsmPbf
 
                     break;
                 case (2, 2):
+                    if (groups.Count >= MaxGroups)
+                    {
+                        throw new InvalidDataException("A block of the PBF file has too many groups.");
+                    }
+
                     groups.Add(block.Bytes());
                     break;
                 case (17, 0):
@@ -241,7 +270,13 @@ internal static class OsmPbf
             }
 
             var tags = new Dictionary<string, string>();
-            for (int i = 0; i < Math.Min(Math.Min(keys.Count, values.Count), MaxTags); i++)
+            if (keys.Count != values.Count)
+            {
+                throw new InvalidDataException("The PBF file has tags that don't add up.");
+            }
+
+            // One over the most that are read, so that the sink can tell there were more.
+            for (int i = 0; i < keys.Count && tags.Count <= MaxTags; i++)
             {
                 tags[strings[checked((int)keys[i])]] = strings[checked((int)values[i])];
             }
@@ -452,11 +487,6 @@ internal static class OsmPbf
                 }
             }
 
-            if (deltas.Count > MaxWayNodes)
-            {
-                throw new InvalidDataException("A way has too many nodes.");
-            }
-
             long at = 0;
             sink.Way(id, [.. deltas.Select(delta => at += delta)], Tags(keys, values));
         }
@@ -517,6 +547,11 @@ internal static class OsmPbf
             var packed = new Message(Bytes());
             while (packed._at < packed.Length)
             {
+                if (into.Count >= MaxNumbers)
+                {
+                    throw new InvalidDataException("A block of the PBF file has too long a list.");
+                }
+
                 into.Add(signed ? packed.Signed() : (long)packed.Varint());
             }
         }

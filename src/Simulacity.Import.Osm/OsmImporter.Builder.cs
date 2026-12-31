@@ -59,6 +59,7 @@ public static partial class OsmImporter
         public void ReadWays()
         {
             double width = projection.Width, height = projection.Height;
+            double network = 0;
             foreach (OsmWay way in data.Ways.OrderBy(way => way.Id))
             {
                 // Water, buildings and land use are taken later.
@@ -70,7 +71,8 @@ public static partial class OsmImporter
                 // Said once for all, so that the report is about the area and not the whole file.
                 if (!Reaches(way))
                 {
-                    report.Drop("ways wholly outside the area");
+                    report.Drop(!way.Nodes.Any(data.Nodes.ContainsKey)
+                        ? "ways whose nodes the file lacks" : "ways wholly outside the area");
                     continue;
                 }
 
@@ -107,7 +109,8 @@ public static partial class OsmImporter
                 End();
                 if (runs.Count == 0)
                 {
-                    report.Drop("ways wholly outside the area");
+                    report.Drop(missing ? "ways too little of which is in the file to draw"
+                        : way.Nodes.Distinct().Skip(1).Any() ? "ways wholly outside the area" : "ways of fewer than two nodes");
                     continue;
                 }
 
@@ -123,6 +126,12 @@ public static partial class OsmImporter
                 }
 
                 _runs.AddRange(runs.Select(points => new Run(tags, points)));
+                network += runs.Sum(points => new Run(tags, points).PlanLength);
+                if (network > options.Limits.NetworkMetres)
+                {
+                    throw new ArgumentException(FormattableString.Invariant(
+                        $"The area has more than {options.Limits.NetworkMetres / 1000:N0} km of roads and paths: take a smaller area."));
+                }
 
                 // Liang-Barsky: the part of a straight piece inside the area, as fractions along it.
                 void Add(Vertex a, Vertex b)
@@ -288,12 +297,24 @@ public static partial class OsmImporter
             // Points along the slopes, so that they can be bent.
             foreach (Run run in structures)
             {
+                // The points made are numbered from the run's end to its start, a piece at a time.
+                var made = new List<Vertex>[run.Points.Count];
                 for (int i = run.Points.Count - 1; i > 0; i--)
                 {
                     Vertex a = run.Points[i - 1], b = run.Points[i];
                     int parts = 2 * (int)Math.Ceiling(Plan(a, b) / (2 * RampStep)); // Even, to have a point in the middle.
-                    run.Points.InsertRange(i, Enumerable.Range(1, Math.Max(0, parts - 1)).Select(k => Between(a, b, (double)k / parts)));
+                    made[i] = [.. Enumerable.Range(1, Math.Max(0, parts - 1)).Select(k => Between(a, b, (double)k / parts))];
                 }
+
+                List<Vertex> points = [run.Points[0]];
+                for (int i = 1; i < run.Points.Count; i++)
+                {
+                    points.AddRange(made[i]);
+                    points.Add(run.Points[i]);
+                }
+
+                run.Points.Clear();
+                run.Points.AddRange(points);
             }
 
             var links = new Dictionary<Vertex, List<(Vertex To, double Metres, int Level)>>();
@@ -407,12 +428,18 @@ public static partial class OsmImporter
             {
                 while (parent.TryGetValue(vertex, out Vertex? up))
                 {
+                    if (parent.TryGetValue(up, out Vertex? further))
+                    {
+                        parent[vertex] = further;
+                    }
+
                     vertex = up;
                 }
 
                 return vertex;
             }
 
+            var merged = new HashSet<Run>(ReferenceEqualityComparer.Instance);
             foreach (Run run in _runs.Where(run => run.PlanLength < options.ShortestSegment))
             {
                 Vertex a = Root(run.Points[0]), b = Root(run.Points[^1]);
@@ -429,6 +456,7 @@ public static partial class OsmImporter
 
                 (Vertex keep, Vertex gone) = a.Id > 0 && (b.Id < 0 || a.Id < b.Id) ? (a, b) : (b, a);
                 parent[gone] = keep;
+                merged.Add(run);
                 keep.Crossing ??= gone.Crossing;
                 report.Change("very short pieces taken out, their two ends made one node");
             }
@@ -440,14 +468,20 @@ public static partial class OsmImporter
                 run.Points[0] = first;
                 run.Points[^1] = last;
 
-                // Points the moved ends have left on top of themselves.
+                // Points the moved ends have left on top of themselves, taken out from the end.
+                List<Vertex> apart = [run.Points[^1]];
                 for (int i = run.Points.Count - 2; i > 0; i--)
                 {
-                    if (Plan(run.Points[i], run.Points[i + 1]) < 0.05 || Plan(run.Points[i], run.Points[i - 1]) < 0.05)
+                    if (Plan(run.Points[i], apart[^1]) >= 0.05 && Plan(run.Points[i], run.Points[i - 1]) >= 0.05)
                     {
-                        run.Points.RemoveAt(i);
+                        apart.Add(run.Points[i]);
                     }
                 }
+
+                apart.Add(run.Points[0]);
+                apart.Reverse();
+                run.Points.Clear();
+                run.Points.AddRange(apart);
 
                 if (first != last)
                 {
@@ -455,14 +489,18 @@ public static partial class OsmImporter
                     {
                         kept.Add(run);
                     }
+                    else
+                    {
+                        report.Drop("pieces with no length on the map");
+                    }
 
                     continue;
                 }
 
                 if (run.PlanLength < options.ShortestSegment * 2)
                 {
-                    // Those taken out for being short have been counted already.
-                    if (run.PlanLength >= options.ShortestSegment)
+                    // Those whose ends were made one node for being short have been counted already.
+                    if (!merged.Contains(run))
                     {
                         report.Drop("tiny loops");
                     }
@@ -691,6 +729,9 @@ public static partial class OsmImporter
             var crossings = marked.Where(vertex => roadEnds.GetValueOrDefault(vertex) == 2)
                 .Select(vertex => new CrossingData(index[vertex], vertex.Crossing!.Value)).ToList();
             report.Note("marked crossings between junctions", crossings.Count);
+            report.Drop(
+                "marked crossings at junctions, road ends or on paths, where only a crossing between two roads means anything",
+                marked.Count - crossings.Count);
             int At(params string[] values) => _vertices.Keys.Count(id =>
                 data.Nodes.TryGetValue(id, out OsmNode? node) && IsInside(node)
                 && node.Tags?.GetValueOrDefault("highway") is { } value && values.Contains(value));
@@ -706,13 +747,17 @@ public static partial class OsmImporter
         private static List<Vertex> Thinned(List<Vertex> points)
         {
             const double Tolerance = 0.1;
+
+            // A point is kept at least this often, so that a long straight line costs no more than its length. No
+            // way drawn by hand, and no ramp, has so many points in a straight line.
+            const int Longest = 500;
             var kept = new List<Vertex> { points[0] };
             int from = 0;
             for (int i = 2; i < points.Count; i++)
             {
                 for (int k = from + 1; k < i; k++)
                 {
-                    if (Off(points[k], points[from], points[i]) > Tolerance)
+                    if (i - from > Longest || Off(points[k], points[from], points[i]) > Tolerance)
                     {
                         from = i - 1;
                         kept.Add(points[from]);

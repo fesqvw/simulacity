@@ -235,6 +235,13 @@ internal sealed record WayTags(RoadKind Kind)
     private static (int Forward, int Backward) LanesOf(IReadOnlyDictionary<string, string> tags, string highway, ImportReport report)
     {
         int oneWay = OneWayOf(tags, highway, report);
+        if (new[] { "lanes", "lanes:forward", "lanes:backward" }.Any(key =>
+                int.TryParse(tags.GetValueOrDefault(key), NumberStyles.None, CultureInfo.InvariantCulture, out int stated)
+                && stated > (key == "lanes" && oneWay == 0 ? 8 : 4)))
+        {
+            report.Change("roads with more than 4 lanes one way, given 4");
+        }
+
         if (tags.GetValueOrDefault("junction") is "roundabout" or "circular")
         {
             report.Note("roundabout ways, imported with no priority of their own (not supported yet)");
