@@ -51,8 +51,11 @@ public class JunctionFuzzTests(ITestOutputHelper output)
     private void Run(int pitch, int lanes, bool fast, bool buses = false, bool trams = false)
     {
         int gaveUp = 0, trips = 0, visits = 0, shared = 0;
-        for (int seed = 0; seed < (fast ? 30 : 60); seed++)
+        var totals = new object();
+        Seeds.Run(Enumerable.Range(0, fast ? 30 : 60), seed =>
         {
+            // This seed's share of the totals, added to them at the end.
+            int lost = 0, sent = 0, passed = 0, met = 0;
             var random = new Random(seed);
             var world = new World(new LandGrid(100, 100, 10));
             NodeId[] nodes = RandomRoads(world, random, pitch, lanes);
@@ -80,7 +83,7 @@ public class JunctionFuzzTests(ITestOutputHelper output)
                 AgentKind kind = i % 5 != 0 ? AgentKind.Vehicle : buses ? AgentKind.Bus : trams ? AgentKind.Tram : AgentKind.Vehicle;
                 Agent agent = technique.AddAgent(world, kind, nodes[random.Next(nodes.Length)], speed);
                 technique.Send(world, agent, nodes[random.Next(nodes.Length)]);
-                trips += agent.State == AgentState.Travelling ? 1 : 0;
+                sent += agent.State == AgentState.Travelling ? 1 : 0;
                 vehicles.Add(agent);
             }
 
@@ -117,10 +120,10 @@ public class JunctionFuzzTests(ITestOutputHelper output)
 
                             // A junction far off may not have had its lanes chosen, but this one is being passed.
                             End? from = InLane(step, fromArm), to = InLane(step + 1, toArm);
-                            visits++;
+                            passed++;
                             foreach (var other in list)
                             {
-                                shared++;
+                                met++;
                                 Assert.False(
                                     Cross(world.Roads, node, (from, to), (other.In, other.Out)),
                                     $"seed {seed} tick {tick}: {agent.Id} and {other.Agent.Id} cross at {node}");
@@ -136,16 +139,23 @@ public class JunctionFuzzTests(ITestOutputHelper output)
                 {
                     foreach (Agent agent in vehicles.Where(v => v.State != AgentState.Travelling && random.Next(5) == 0))
                     {
-                        gaveUp += agent.GaveUp ? 1 : 0;
+                        lost += agent.GaveUp ? 1 : 0;
                         technique.Send(world, agent, nodes[random.Next(nodes.Length)]);
-                        trips += agent.State == AgentState.Travelling ? 1 : 0;
+                        sent += agent.State == AgentState.Travelling ? 1 : 0;
                     }
                 }
             }
 
-            gaveUp += vehicles.Count(v => v.GaveUp);
+            lost += vehicles.Count(v => v.GaveUp);
             Assert.True(vehicles.All(v => v.State != AgentState.Travelling), $"seed {seed}: still travelling");
-        }
+            lock (totals)
+            {
+                gaveUp += lost;
+                trips += sent;
+                visits += passed;
+                shared += met;
+            }
+        });
 
         output.WriteLine($"{trips} trips, {gaveUp} given up, {visits} junction visits, {shared} pairs sharing");
 

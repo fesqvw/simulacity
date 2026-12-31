@@ -64,10 +64,14 @@ public class DrivingFuzzTests(ITestOutputHelper output)
         int pitch, int lanes, int hardStopsAllowed, bool fast, bool buses = false, bool trams = false, int[]? seeds = null)
     {
         long moves = 0;
-        var hardStops = new List<string>();
+        var found = new SortedDictionary<int, List<string>>();
         int trips = 0, gaveUp = 0, lines = 0, onRed = 0;
-        foreach (int seed in seeds ?? [.. Enumerable.Range(0, fast ? 40 : 80)])
+        Seeds.Run(seeds ?? [.. Enumerable.Range(0, fast ? 40 : 80)], seed =>
         {
+            // This seed's share of the totals, added to them at the end.
+            long moved = 0;
+            var stopped = new List<string>();
+            int sent = 0, lost = 0, crossings = 0, amber = 0;
             var random = new Random(seed);
             var world = new World(new LandGrid(100, 100, 10));
             NodeId[] nodes = JunctionFuzzTests.RandomRoads(world, random, pitch, lanes);
@@ -96,7 +100,7 @@ public class DrivingFuzzTests(ITestOutputHelper output)
                 AgentKind kind = i % 5 != 0 ? AgentKind.Vehicle : buses ? AgentKind.Bus : trams ? AgentKind.Tram : AgentKind.Vehicle;
                 Agent agent = technique.AddAgent(world, kind, nodes[random.Next(nodes.Length)], speed);
                 technique.Send(world, agent, nodes[random.Next(nodes.Length)]);
-                trips += agent.State == AgentState.Travelling ? 1 : 0;
+                sent += agent.State == AgentState.Travelling ? 1 : 0;
                 vehicles.Add(agent);
             }
 
@@ -135,14 +139,14 @@ public class DrivingFuzzTests(ITestOutputHelper output)
                     if (travelling)
                     {
                         // One that has arrived has left the road, at the little speed CorneringTests checks it has braked to.
-                        moves++;
+                        moved++;
 
                         // One whose way changed with a limit can find itself right behind a standing vehicle, the
                         // exception the technique allows for. With cars alone these seeds happen not to.
                         bool rerouted = (buses || trams) && tick % 97 == 50 && agent.Route != routeBefore;
                         if (!rerouted && velocity - agent.Velocity > (BrakingOf(agent) * dt) + 1e-6)
                         {
-                            hardStops.Add($"seed {seed} tick {tick} dt {dt}: {agent.Id} {agent.Kind} went from {velocity:F2} to {agent.Velocity:F2} m/s at step {agent.StepIndex} d {agent.DistanceOnStep:F2} was {distance:F2} len {step.Length:F1} seg {step.Segment} node {step.To} lane {laneBefore}; holds {string.Join(",", agent.Holds.Select(h => $"{h.Node}:{h.ToNode:F1}"))}; near " + string.Join(" | ", vehicles.Where(o => o != agent && o.State == AgentState.Travelling && o.Position.DistanceTo(agent.Position) < 45).Select(o => $"{o.Id} {o.Kind} v {o.Velocity:F2} seg {o.Route!.Steps[o.StepIndex].Segment}{(o.Route.Steps[o.StepIndex].Forward ? "f" : "b")} d {o.DistanceOnStep:F1}/{o.Route.Steps[o.StepIndex].Length:F1} holds {string.Join(",", o.Holds.Select(h => $"{h.Node}:{h.ToNode:F1}"))}")) + $" my way {(step.Forward ? "f" : "b")} next {(agent.StepIndex + 1 < agent.Route!.Steps.Count ? agent.Route.Steps[agent.StepIndex+1].Segment.ToString() : "-")}");
+                            stopped.Add($"seed {seed} tick {tick} dt {dt}: {agent.Id} {agent.Kind} went from {velocity:F2} to {agent.Velocity:F2} m/s at step {agent.StepIndex} d {agent.DistanceOnStep:F2} was {distance:F2} len {step.Length:F1} seg {step.Segment} node {step.To} lane {laneBefore}; holds {string.Join(",", agent.Holds.Select(h => $"{h.Node}:{h.ToNode:F1}"))}; near " + string.Join(" | ", vehicles.Where(o => o != agent && o.State == AgentState.Travelling && o.Position.DistanceTo(agent.Position) < 45).Select(o => $"{o.Id} {o.Kind} v {o.Velocity:F2} seg {o.Route!.Steps[o.StepIndex].Segment}{(o.Route.Steps[o.StepIndex].Forward ? "f" : "b")} d {o.DistanceOnStep:F1}/{o.Route.Steps[o.StepIndex].Length:F1} holds {string.Join(",", o.Holds.Select(h => $"{h.Node}:{h.ToNode:F1}"))}")) + $" my way {(step.Forward ? "f" : "b")} next {(agent.StepIndex + 1 < agent.Route!.Steps.Count ? agent.Route.Steps[agent.StepIndex+1].Segment.ToString() : "-")}");
                         }
                     }
 
@@ -162,12 +166,12 @@ public class DrivingFuzzTests(ITestOutputHelper output)
                         continue;
                     }
 
-                    lines++;
+                    crossings++;
                     // The lane it went on from, which it may have moved to in this step.
                     int lane = agent.Planned.Count > 0 ? agent.Planned[0] : laneBefore;
                     if (!junction.IsGreen(arm, lane, signal, time))
                     {
-                        onRed += junction.IsAmber(arm, lane, signal, time) ? 0 : 1;
+                        amber += junction.IsAmber(arm, lane, signal, time) ? 0 : 1;
                         double braked = Math.Max(0, velocity - (BrakingOf(agent) * dt));
                         Assert.True(
                             StopsWithin(braked, stop, dt, BrakingOf(agent)) is false,
@@ -179,17 +183,31 @@ public class DrivingFuzzTests(ITestOutputHelper output)
                 {
                     foreach (Agent agent in vehicles.Where(v => v.State != AgentState.Travelling && random.Next(5) == 0))
                     {
-                        gaveUp += agent.GaveUp ? 1 : 0;
+                        lost += agent.GaveUp ? 1 : 0;
                         technique.Send(world, agent, nodes[random.Next(nodes.Length)]);
-                        trips += agent.State == AgentState.Travelling ? 1 : 0;
+                        sent += agent.State == AgentState.Travelling ? 1 : 0;
                     }
                 }
             }
 
-            gaveUp += vehicles.Count(v => v.GaveUp);
+            lost += vehicles.Count(v => v.GaveUp);
             Assert.True(vehicles.All(v => v.State != AgentState.Travelling), $"seed {seed}: still travelling");
-        }
 
+            lock (found)
+            {
+                moves += moved;
+                trips += sent;
+                gaveUp += lost;
+                lines += crossings;
+                onRed += amber;
+                if (stopped.Count > 0)
+                {
+                    found[seed] = stopped;
+                }
+            }
+        });
+
+        var hardStops = found.Values.SelectMany(stops => stops).ToList();
         output.WriteLine($"{trips} trips, {gaveUp} given up, {moves} moves, {lines} signalled stop lines crossed, {onRed} of them after amber");
         Assert.True(hardStops.Count <= hardStopsAllowed, string.Join(Environment.NewLine, hardStops));
         Assert.True(seeds is not null || (moves > 500_000 && lines > 1000), $"{moves} moves, {lines} lines");

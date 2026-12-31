@@ -265,8 +265,11 @@ public class CrossingTests : InterpreterTest
     public void No_vehicle_drives_on_to_a_crossing_with_a_person_in_its_half_and_everyone_gets_through(int pitch, int lanes)
     {
         int entries = 0, vehiclesLeft = 0, gaveUp = 0, trips = 0;
-        for (int seed = 0; seed < 25; seed++)
+        var totals = new object();
+        Seeds.Run(Enumerable.Range(0, 25), seed =>
         {
+            // This seed's share of the totals, added to them at the end.
+            int driven = 0, sent = 0;
             var random = new Random(seed);
             var world = new World(new LandGrid(100, 100, 10));
             NodeId[] nodes = JunctionFuzzTests.RandomRoads(world, random, pitch, lanes);
@@ -286,7 +289,7 @@ public class CrossingTests : InterpreterTest
                     foreach (Agent agent in vehicles.Concat(people).Where(a => a.State != AgentState.Travelling && random.Next(5) == 0))
                     {
                         technique.Send(world, agent, nodes[random.Next(nodes.Length)]);
-                        trips += agent.Kind == AgentKind.Vehicle && agent.State == AgentState.Travelling ? 1 : 0;
+                        sent += agent.Kind == AgentKind.Vehicle && agent.State == AgentState.Travelling ? 1 : 0;
                     }
                 }
 
@@ -313,7 +316,7 @@ public class CrossingTests : InterpreterTest
                             && (agent.StepIndex > step || (agent.StepIndex == step && agent.DistanceOnStep > near));
                         if (was && isNow)
                         {
-                            entries++;
+                            driven++;
                             Assert.False(
                                 occupied.Any(on => on.Item1 == (node, segment) && IsInTheWay(world.Roads, on.Item2, route.Steps[step])),
                                 $"seed {seed} tick {tick}: {agent.Id} at {node}");
@@ -322,9 +325,14 @@ public class CrossingTests : InterpreterTest
                 }
             }
 
-            vehiclesLeft += vehicles.Count(v => v.State == AgentState.Travelling);
-            gaveUp += vehicles.Count(v => v.GaveUp);
-        }
+            lock (totals)
+            {
+                entries += driven;
+                trips += sent;
+                vehiclesLeft += vehicles.Count(v => v.State == AgentState.Travelling);
+                gaveUp += vehicles.Count(v => v.GaveUp);
+            }
+        });
 
         Assert.True(entries > 1000, $"{entries} crossings driven over");
         Assert.Equal(0, vehiclesLeft);
