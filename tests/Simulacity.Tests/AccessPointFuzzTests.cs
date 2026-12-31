@@ -23,11 +23,15 @@ public class AccessPointFuzzTests(ITestOutputHelper output)
     [InlineData(40, 1, 0)]
     public void Pulling_out_and_arriving_keep_the_spacing_and_bound_the_braking(int pitch, int lanes, int hardStopsAllowed)
     {
-        var hardStops = new List<string>();
+        var found = new SortedDictionary<int, List<string>>();
         int trips = 0, gaveUp = 0, atPoint = 0;
         long moves = 0;
-        for (int seed = 0; seed < 40; seed++)
+        Seeds.Run(Enumerable.Range(0, 40), seed =>
         {
+            // This seed's share of the totals, added to them at the end.
+            var stopped = new List<string>();
+            int sent = 0, lost = 0, there = 0;
+            long moved = 0;
             var random = new Random(seed);
             var world = new World(new LandGrid(100, 100, 10));
             JunctionFuzzTests.RandomRoads(world, random, pitch, lanes);
@@ -40,7 +44,7 @@ public class AccessPointFuzzTests(ITestOutputHelper output)
                 RoadPoint to = places[random.Next(places.Length)];
                 if (technique.Send(world, agent, to))
                 {
-                    trips++;
+                    sent++;
                     goals[agent] = to;
                 }
             }
@@ -78,10 +82,10 @@ public class AccessPointFuzzTests(ITestOutputHelper output)
                 {
                     if (agent.State == AgentState.Travelling)
                     {
-                        moves++;
+                        moved++;
                         if (velocity - agent.Velocity > Braking + 1e-6)
                         {
-                            hardStops.Add($"seed {seed} tick {tick}: {agent.Id} went from {velocity:F2} to {agent.Velocity:F2} m/s");
+                            stopped.Add($"seed {seed} tick {tick}: {agent.Id} went from {velocity:F2} to {agent.Velocity:F2} m/s");
                         }
                     }
                 }
@@ -92,14 +96,14 @@ public class AccessPointFuzzTests(ITestOutputHelper output)
                     {
                         if (agent.GaveUp)
                         {
-                            gaveUp++;
+                            lost++;
                         }
                         else
                         {
                             Assert.Equal(AgentState.Arrived, agent.State);
                             Assert.Equal(goal, agent.At);
                             Assert.True(agent.Position.DistanceTo(goal.PositionIn(world.Roads)) < 1e-6);
-                            atPoint++;
+                            there++;
                         }
                     }
 
@@ -111,8 +115,21 @@ public class AccessPointFuzzTests(ITestOutputHelper output)
             }
 
             Assert.True(vehicles.All(v => v.State != AgentState.Travelling), $"seed {seed}: still travelling");
-        }
 
+            lock (found)
+            {
+                trips += sent;
+                gaveUp += lost;
+                atPoint += there;
+                moves += moved;
+                if (stopped.Count > 0)
+                {
+                    found[seed] = stopped;
+                }
+            }
+        });
+
+        var hardStops = found.Values.SelectMany(stops => stops).ToList();
         output.WriteLine($"{trips} trips, {atPoint} arrived, {gaveUp} given up, {moves} moves, {hardStops.Count} hard stops");
         Assert.True(hardStops.Count <= hardStopsAllowed, string.Join(Environment.NewLine, hardStops.Take(20)));
         Assert.True(atPoint > 5000, $"{atPoint} arrived");

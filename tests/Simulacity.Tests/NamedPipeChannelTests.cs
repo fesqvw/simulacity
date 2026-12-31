@@ -7,6 +7,7 @@ namespace Simulacity.Tests;
 /// <summary>
 /// End-to-end tests of the named-pipe render channel, covering the start-order rules in decision 0005.
 /// </summary>
+[Collection(TimingCollection.Name)]
 public class NamedPipeChannelTests
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);

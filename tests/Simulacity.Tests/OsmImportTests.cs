@@ -143,6 +143,18 @@ public class OsmImportTests
     }
 
     [Fact]
+    public void A_road_whose_one_way_direction_changes_with_the_time_of_day_is_left_out()
+    {
+        ImportResult result = new OsmFixture()
+            .Node(1, 100, 100).Node(2, 400, 100).Node(3, 400, 400)
+            .Way("highway=residential;oneway=reversible", 1, 2).Way(Street, 2, 3).Way(Street, 3, 1)
+            .Import();
+
+        Assert.Equal(2, Load(result).Roads.Segments.Count);
+        Assert.Equal(1, Dropped(result, "roads whose one-way direction changes with the time of day"));
+    }
+
+    [Fact]
     public void A_motorway_is_one_way_with_two_lanes_and_buses_against_the_traffic_are_reported()
     {
         ImportResult result = new OsmFixture()

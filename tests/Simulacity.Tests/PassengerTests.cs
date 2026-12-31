@@ -127,13 +127,17 @@ public class PassengerTests : InterpreterTest
         Assert.Equal(3, Running.CarriedOn(World.Transit.Lines.First().Id));
     }
 
-    [Fact]
-    public async Task Getting_on_and_off_makes_the_bus_wait_longer()
+    // A bus waits 5 s, a second more for each who gets on and half a second for each who gets off, and never over
+    // 40 s (decision 0050).
+    [Theory]
+    [InlineData(12, 17, 11)]
+    [InlineData(50, 40, 30)]
+    public async Task Getting_on_and_off_makes_the_bus_wait_longer(int riders, int boarding, int alighting)
     {
         await StopsAsync();
-        await RunAllAsync("line bus 1 West Mid East every=200");
+        await RunAllAsync("line bus 1 West Mid East every=200 capacity=60");
         Simulation.Step();
-        Agent[] people = [.. Enumerable.Range(0, 12).Select(_ => Person())];
+        Agent[] people = [.. Enumerable.Range(0, riders).Select(_ => Person())];
         var waits = new Dictionary<string, int>();
 
         RunToArrival(people, each: _ =>
@@ -145,8 +149,10 @@ public class PassengerTests : InterpreterTest
             }
         });
 
-        Assert.Contains(waits, wait => wait.Key.EndsWith("West", StringComparison.Ordinal) && wait.Value >= 15);
-        Assert.All(waits.Values, wait => Assert.True(wait <= TransitSystem.MaxDwellSeconds + 1, $"{wait} s"));
+        int Longest(string stop) => waits.Where(wait => wait.Key.EndsWith(stop, StringComparison.Ordinal)).Max(wait => wait.Value);
+        Assert.InRange(Longest("West"), boarding - 1, boarding + 1);
+        Assert.InRange(Longest("East"), alighting - 1, alighting + 1);
+        Assert.All(waits.Values, wait => Assert.True(wait <= 41, $"{wait} s"));
     }
 
     [Fact]

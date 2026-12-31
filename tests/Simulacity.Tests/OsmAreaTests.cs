@@ -9,6 +9,7 @@ using Simulacity.Import.Osm;
 
 namespace Simulacity.Tests;
 
+[Collection(TimingCollection.Name)]
 public class OsmAreaTests
 {
     private const string Street = "highway=residential";
