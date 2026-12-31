@@ -9,8 +9,7 @@ using Simulacity.Core.Roads;
 namespace Simulacity.Tests;
 
 /// <summary>
-/// Reproductions of bugs found in review of routing, commuters and the agent state machine. Each is skipped
-/// so the suite stays green: remove the Skip when the bug is fixed.
+/// Reproductions of bugs found by review of routing, commuters and the agent state machine (all since fixed).
 /// </summary>
 public class ReviewProbeRoutingDemandTests
 {
