@@ -180,14 +180,11 @@ Fix clear bugs; bring judgement calls to the owner.
 - [x] Renderers, simulator and pipes, and world, transit and saved maps: fixed and merged on the work branch
 - [x] Both merged sets tested together (1,401 tests) and on `main`; the split-road repro no longer sticks; 0065 marked as partly replaced
 - [ ] Review the test suite
+- [x] Unusable stops suspend their lines, roads are limited to the map and 1,000 m (0075), a second simulator is refused (0076) and imports are capped and report what they drop (0077)
 
-Judgement calls waiting for the owner, with the reviewer's recommendation:
+Judgement calls left for now:
 
-- Import: PBF has no overall size cap (cap kept nodes and tags); ways of 100,000 nodes hit quadratic steps (cap at about 10,000); buildings centred outside the area and outlines with over 2,000 loose ends are dropped silently (report them)
-- Later edits can leave bus and tram stops on a railway or where `AddStop` would refuse (suspend the lines)
 - `World.Load` only warns about level crossings `AddRoad` would refuse (keep the warning for now)
-- A second simulator takes over the pipe (refuse or warn); a pipe that can't be created crashes on exit (report it at startup)
-- Road points far off the map are accepted and can exhaust the 3D renderer's memory (limit them in Core)
 - `AgentAnimator` is too tangled (split parking first); the driving code is hard to follow (leave for now)
 - Commuters without a car drive when a walk is cut, and one still at work at midnight skips a morning (keep for now)
 - Possible slow spots, not measured: pulling out, level crossings and passenger queues (profile first)
