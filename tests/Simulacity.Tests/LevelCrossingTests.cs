@@ -286,6 +286,39 @@ public class LevelCrossingTests : InterpreterTest
         Assert.DoesNotContain(Running.Rail.Trains, train => train.Standing > 120);
     }
 
+    // A barrier is no jam, so those at it and behind them don't count the time towards going another way or giving up.
+    [Fact]
+    public async Task Waiting_at_a_barrier_is_not_being_jammed()
+    {
+        await RunAllAsync(
+            "road 20,400 1980,400", $"rail {Rail},30 {Rail},770", "road 960,40 960,200", "road 960,600 960,760",
+            $"station North {Rail},680", $"station South {Rail},120", "line train 1 South North return every=30");
+        NodeId west = Node(20, Road), east = Node(1980, Road);
+        LevelCrossing crossing = Assert.Single(World.Roads.LevelCrossings);
+        int stood = 0;
+        for (int tick = 0; tick < 600; tick++)
+        {
+            if (tick < 400 && tick % 10 == 0)
+            {
+                Simulation.SendAgent(Simulation.AddAgent(AgentKind.Vehicle, west), east);
+            }
+
+            Simulation.Step();
+            bool shut = ((AgentTechnique)Simulation.Technique).LevelCrossingStateOf(World.Roads, crossing) != LevelCrossingState.Open;
+            foreach (Agent car in Simulation.Agents.Where(
+                agent => agent is { Kind: AgentKind.Vehicle, State: AgentState.Travelling, Velocity: < 0.1, IsPullingOut: false }))
+            {
+                if (shut && car.Position.X is > 900 and < Rail)
+                {
+                    stood++;
+                    Assert.Equal(0, car.WaitingSeconds);
+                }
+            }
+        }
+
+        Assert.True(stood > 20, $"Vehicles stood at the barriers for only {stood} s.");
+    }
+
     [Fact]
     public async Task The_renderers_are_told_of_the_barriers_and_draw_them()
     {
