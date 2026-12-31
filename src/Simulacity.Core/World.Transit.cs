@@ -61,6 +61,12 @@ public sealed partial class World
             throw new ArgumentException($"There is no road {at.Segment}.");
         }
 
+        // NaN would pass every check of how far along it is.
+        if (!(at.Offset >= 0 && at.Offset <= Roads.LengthOf(at.Segment)))
+        {
+            throw new ArgumentException($"That place is off the ends of road {at.Segment}.");
+        }
+
         RoadSegment segment = Roads.GetSegment(at.Segment);
         if (IsStation(mode))
         {

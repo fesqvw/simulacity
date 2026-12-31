@@ -150,11 +150,12 @@ public class RoadMeetingFixTests : RoadNetworkTest
         world.SetLand(5, 0, 5, 9, LandType.Water);
         var watch = Stopwatch.StartNew();
 
-        Assert.Throws<ArgumentException>(
-            () => world.AddRoad(Node(world, -1e8, 15, 0), Node(world, 1e8, 15, 0)));
-        RoadSegment bridge = Assert.Single(world.AddRoad(Node(world, -1e8, 35, 5), Node(world, 1e8, 35, 5)).Segments);
+        // World.AddRoad now refuses roads this far out (decision 0075), but the network takes them, and what
+        // reads its roads must still stay quick.
+        Assert.True(RoadProfile.TryFindGroundLevelWater(world.Land, [new Point3(-1e8, 15, 0), new Point3(1e8, 15, 0)], out _));
+        RoadSegment bridge = Assert.Single(world.Roads.AddRoad(Node(world, -1e8, 35, 5), Node(world, 1e8, 35, 5)).Segments);
         IReadOnlyList<RoadStretch> stretches = world.StretchesOf(bridge.Id);
-        world.AddRoad(Node(world, 15, -1e8, 5), Node(world, 1e8, 1e8, 5));
+        world.Roads.AddRoad(Node(world, 15, -1e8, 5), Node(world, 1e8, 1e8, 5));
         world.SetCornerElevation(0, 0, 1);
 
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"took {watch.Elapsed}");

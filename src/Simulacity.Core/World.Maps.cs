@@ -158,7 +158,7 @@ public sealed partial class World
 
         NodeId[] nodes = [.. data.Nodes.Select(node =>
         {
-            RequirePoint(node.Position);
+            world.CheckReach(node.Position);
             return world.Roads.AddNode(node.Position).Id;
         })];
         NodeId NodeAt(int index) => index >= 0 && index < nodes.Length
@@ -168,7 +168,7 @@ public sealed partial class World
         {
             foreach (Point3 point in segment.Inner)
             {
-                RequirePoint(point);
+                world.CheckReach(point);
             }
 
             Require(segment.SpeedLimit is null or (> 0 and <= 1000), "A speed limit is out of range.");
@@ -236,10 +236,6 @@ public sealed partial class World
             throw new ArgumentException(message);
         }
     }
-
-    private static void RequirePoint(Point3 point) => Require(
-        Math.Abs(point.X) <= MaxCoordinate && Math.Abs(point.Y) <= MaxCoordinate && Math.Abs(point.Z) <= MaxCoordinate,
-        "A position is out of range.");
 
     // Segments and buildings are in the order they were added, so an ID less one is the index in the data.
     private List<MapIssue> FindIssues()
