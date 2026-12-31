@@ -29,7 +29,8 @@ jobs:
           global-json-file: global.json
       # The Godot project builds from NuGet, with no editor, and warnings are errors (Directory.Build.props).
       - run: dotnet build
-      - run: dotnet test --no-build
+      # Optimised, the traffic tests run several times faster and check the same things (there is no Debug-only code).
+      - run: dotnet test -c Release
 
   godot:
     name: Godot smoke test and export

@@ -50,6 +50,7 @@ Simulacity is written in C# / .NET, and a Godot front end is planned. You need t
 ```sh
 dotnet build   # build everything
 dotnet test    # run the tests
+dotnet test -c Release    # ...several times faster, as CI does: the traffic fuzz tests are heavy
 ```
 
 The simulation runs as two programs, each in its own terminal:
