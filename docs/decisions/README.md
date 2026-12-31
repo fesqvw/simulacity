@@ -75,7 +75,7 @@ Don't edit an accepted decision to change it. Write a new record and set the old
 | [0061](0061-waiting-on-crossings.md) | Vehicles still wait on the crossing where stop lines can't move back | Accepted |
 | [0062](0062-setting-off-the-other-way.md) | A vehicle long unable to pull out tries the other way along the road | Accepted |
 | [0063](0063-replanning-without-hard-stops.md) | A new way is taken only if the vehicle can still stop on it | Accepted |
-| [0065](0065-level-crossings.md) | Level crossings | Accepted |
+| [0065](0065-level-crossings.md) | Level crossings | Accepted (partly replaced by 0073) |
 | [0066](0066-sharing-rail-junctions.md) | Trains that don't cross share a junction | Accepted |
 | [0067](0067-one-way-roads.md) | One-way roads | Accepted |
 | [0068](0068-console-close-up.md) | A close-up view in the console renderer | Accepted |

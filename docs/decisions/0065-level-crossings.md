@@ -1,6 +1,6 @@
 # 0065. Level crossings: worked out from the geometry, with barriers interlocked with the trains
 
-- **Status:** Accepted
+- **Status:** Accepted; trams may now cross railways ([0073](0073-giving-way-to-waiting-trains-and-trams-over-crossings.md))
 - **Date:** 2026-12-29
 
 Decided without the owner, who asked for the limits of the simulation to be worked on. It replaces the "no level crossings" point of [0051](0051-rail.md).

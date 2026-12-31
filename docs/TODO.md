@@ -178,10 +178,8 @@ Fix clear bugs; bring judgement calls to the owner.
 
 - [x] OpenStreetMap importer, and Agents, Routing, Walking and Demand: fixed, tested and on `main`
 - [x] Renderers, simulator and pipes, and world, transit and saved maps: fixed and merged on the work branch
-- [ ] Run the full tests on the branch with both of those merged, then push to `main`
-- [ ] Check that the starting-map repro no longer sticks: `step 25`, `tramway 140,60 200,180`, `step 16` ("There is no segment s16"); add a test for a road split behind a vehicle at the very start of the next one
-- [ ] Review the test suite (stopped before reporting)
-- [ ] Mark 0065 as partly replaced by 0073
+- [x] Both merged sets tested together (1,401 tests) and on `main`; the split-road repro no longer sticks; 0065 marked as partly replaced
+- [ ] Review the test suite
 
 Judgement calls waiting for the owner, with the reviewer's recommendation:
 
