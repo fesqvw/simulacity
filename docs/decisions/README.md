@@ -85,4 +85,5 @@ Don't edit an accepted decision to change it. Write a new record and set the old
 | [0072](0072-importing-water-and-buildings.md) | Importing water and buildings | Accepted |
 | [0073](0073-giving-way-to-waiting-trains-and-trams-over-crossings.md) | Giving way to waiting trains, and trams over crossings | Accepted |
 | [0074](0074-cars-drawn-smaller.md) | Cars are drawn smaller than the room they take | Accepted |
+| [0075](0075-unusable-stops-and-off-map-roads.md) | Unusable stops suspend their lines; roads stay near the map | Accepted |
 | [0076](0076-one-simulator-per-pipe.md) | One simulator per render pipe | Accepted |
