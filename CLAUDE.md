@@ -65,6 +65,7 @@ A `SimulationSnapshot` is the full drawable state of the world (land, terrain he
 ```sh
 dotnet build                                          # build the solution
 dotnet test                                           # run all tests
+dotnet test -c Release                                # ...several times faster, as CI does
 dotnet run --project src/Simulacity.Simulator         # run the simulator with the starting map (reads commands from stdin)
 dotnet run --project src/Simulacity.Simulator -- --empty   # ...or with an empty map (or --map <file>)
 dotnet run --project src/Simulacity.Simulator -- --import <file.osm[.pbf]> --bbox <s,w,n,e>   # ...or with real streets

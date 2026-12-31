@@ -161,7 +161,7 @@ public class JunctionFuzzTests(ITestOutputHelper output)
 
         // The test would be pointless without traffic at junctions, or if giving up were how it got through.
         Assert.True(visits > (fast ? 3000 : 10000) && shared > (fast ? 150 : 500), $"{visits} visits, {shared} shared");
-        Assert.True(gaveUp < trips / 50, $"{gaveUp} of {trips} trips given up");
+        Assert.True(gaveUp < trips / 100, $"{gaveUp} of {trips} trips given up");
     }
 
     // A jittered grid of nodes joined to some neighbours, with diagonals that cross, stubs a few metres long,

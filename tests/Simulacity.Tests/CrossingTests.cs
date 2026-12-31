@@ -336,7 +336,7 @@ public class CrossingTests : InterpreterTest
 
         Assert.True(entries > 1000, $"{entries} crossings driven over");
         Assert.Equal(0, vehiclesLeft);
-        Assert.True(gaveUp < trips / 50, $"{gaveUp} of {trips} trips given up");
+        Assert.True(gaveUp < trips / 100, $"{gaveUp} of {trips} trips given up");
     }
 
     // Whether a person on a crossing is on the side of the road a vehicle keeps to, or has yet to get to it.

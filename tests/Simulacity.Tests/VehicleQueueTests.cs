@@ -74,6 +74,35 @@ public class VehicleQueueTests
         Assert.False(car.IsBlocked);
     }
 
+    // Vehicles leave the start of the street one behind another, and one waiting to pull out at _n[1] has no gap
+    // until, having waited long enough, it claims its lane and they leave room for it.
+    [Fact]
+    public void One_that_has_waited_long_to_set_off_is_let_into_a_busy_street()
+    {
+        // With real braking: those that can stop at once never make anyone wait to pull out.
+        var technique = new AgentTechnique();
+        List<Agent> stream = [.. Enumerable.Range(0, 150).Select(_ => technique.AddAgent(_world, AgentKind.Vehicle, _n[0], 14))];
+        Assert.All(stream, a => Assert.True(technique.Send(_world, a, _n[5])));
+        for (int i = 0; i < 20; i++)
+        {
+            technique.Step(_world, 0.5);
+        }
+
+        Agent car = technique.AddAgent(_world, AgentKind.Vehicle, _n[1], 14);
+        Assert.True(technique.Send(_world, car, _n[5]));
+        technique.Step(_world, 0.5);
+        Assert.True(car.IsWaitingToSetOff);
+
+        // A few seconds past its patience. Left to the gaps in this stream it would wait about a minute.
+        for (int i = 0; i < 40 && car.IsWaitingToSetOff; i++)
+        {
+            technique.Step(_world, 0.5);
+        }
+
+        Assert.False(car.IsWaitingToSetOff);
+        Assert.Contains(stream, a => a.State == AgentState.Travelling && a.StepIndex == 0); // Still coming.
+    }
+
     [Fact]
     public void A_follower_stops_the_minimum_spacing_behind_a_stopped_leader()
     {

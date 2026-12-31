@@ -117,12 +117,12 @@ public class DrivingFuzzTests(ITestOutputHelper output)
                 }
 
                 var before = vehicles.Where(v => v.State == AgentState.Travelling)
-                    .Select(v => (Agent: v, v.Velocity, v.DistanceOnStep, Step: v.Route!.Steps[v.StepIndex], v.Lane, v.Route)).ToList();
+                    .Select(v => (Agent: v, v.Velocity, v.DistanceOnStep, Step: v.Route!.Steps[v.StepIndex], v.Lane)).ToList();
                 double time = tick * dt;
                 technique.Step(world, dt);
                 spacing.Observe(vehicles, world.Roads);
 
-                foreach (var (agent, velocity, distance, step, laneBefore, routeBefore) in before)
+                foreach (var (agent, velocity, distance, step, laneBefore) in before)
                 {
                     bool travelling = agent.State == AgentState.Travelling;
                     if (agent.GaveUp)
@@ -141,10 +141,7 @@ public class DrivingFuzzTests(ITestOutputHelper output)
                         // One that has arrived has left the road, at the little speed CorneringTests checks it has braked to.
                         moved++;
 
-                        // One whose way changed with a limit can find itself right behind a standing vehicle, the
-                        // exception the technique allows for. With cars alone these seeds happen not to.
-                        bool rerouted = (buses || trams) && tick % 97 == 50 && agent.Route != routeBefore;
-                        if (!rerouted && velocity - agent.Velocity > (BrakingOf(agent) * dt) + 1e-6)
+                        if (velocity - agent.Velocity > (BrakingOf(agent) * dt) + 1e-6)
                         {
                             stopped.Add($"seed {seed} tick {tick} dt {dt}: {agent.Id} {agent.Kind} went from {velocity:F2} to {agent.Velocity:F2} m/s at step {agent.StepIndex} d {agent.DistanceOnStep:F2} was {distance:F2} len {step.Length:F1} seg {step.Segment} node {step.To} lane {laneBefore}; holds {string.Join(",", agent.Holds.Select(h => $"{h.Node}:{h.ToNode:F1}"))}; near " + string.Join(" | ", vehicles.Where(o => o != agent && o.State == AgentState.Travelling && o.Position.DistanceTo(agent.Position) < 45).Select(o => $"{o.Id} {o.Kind} v {o.Velocity:F2} seg {o.Route!.Steps[o.StepIndex].Segment}{(o.Route.Steps[o.StepIndex].Forward ? "f" : "b")} d {o.DistanceOnStep:F1}/{o.Route.Steps[o.StepIndex].Length:F1} holds {string.Join(",", o.Holds.Select(h => $"{h.Node}:{h.ToNode:F1}"))}")) + $" my way {(step.Forward ? "f" : "b")} next {(agent.StepIndex + 1 < agent.Route!.Steps.Count ? agent.Route.Steps[agent.StepIndex+1].Segment.ToString() : "-")}");
                         }
@@ -211,7 +208,7 @@ public class DrivingFuzzTests(ITestOutputHelper output)
         output.WriteLine($"{trips} trips, {gaveUp} given up, {moves} moves, {lines} signalled stop lines crossed, {onRed} of them after amber");
         Assert.True(hardStops.Count <= hardStopsAllowed, string.Join(Environment.NewLine, hardStops));
         Assert.True(seeds is not null || (moves > 500_000 && lines > 1000), $"{moves} moves, {lines} lines");
-        Assert.True(gaveUp < trips / 50, $"{gaveUp} of {trips} trips given up");
+        Assert.True(gaveUp < trips / 100, $"{gaveUp} of {trips} trips given up");
     }
 
     private static double BrakingOf(Agent agent) =>

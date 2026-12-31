@@ -133,7 +133,7 @@ public class AccessPointFuzzTests(ITestOutputHelper output)
         output.WriteLine($"{trips} trips, {atPoint} arrived, {gaveUp} given up, {moves} moves, {hardStops.Count} hard stops");
         Assert.True(hardStops.Count <= hardStopsAllowed, string.Join(Environment.NewLine, hardStops.Take(20)));
         Assert.True(atPoint > 5000, $"{atPoint} arrived");
-        Assert.True(gaveUp < trips / 50, $"{gaveUp} of {trips} trips given up");
+        Assert.True(gaveUp < trips / 100, $"{gaveUp} of {trips} trips given up");
     }
 
     // A few places on each road, clear of its ends as access points are.
