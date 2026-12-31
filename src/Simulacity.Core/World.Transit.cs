@@ -61,6 +61,12 @@ public sealed partial class World
             throw new ArgumentException($"There is no road {at.Segment}.");
         }
 
+        // NaN would pass every check of how far along it is.
+        if (!(at.Offset >= 0 && at.Offset <= Roads.LengthOf(at.Segment)))
+        {
+            throw new ArgumentException($"That place is off the ends of road {at.Segment}.");
+        }
+
         RoadSegment segment = Roads.GetSegment(at.Segment);
         if (IsStation(mode))
         {
@@ -73,8 +79,7 @@ public sealed partial class World
             {
                 if (EntranceOf(at, way) is null)
                 {
-                    throw new ArgumentException(FormattableString.Invariant(
-                        $"There is no pavement or footpath within {StationReach:0} m to get to the station from."));
+                    throw new ArgumentException(NoWayIn);
                 }
             }
 
@@ -82,11 +87,45 @@ public sealed partial class World
             return both ? [Platform(forward), Platform(!forward)] : [Platform(forward)];
         }
 
+        if (RoadStopProblem(at, forward, mode, both) is { } refusal)
+        {
+            throw new ArgumentException(refusal);
+        }
+
+        // The side of the road that is on a vehicle's right, so that it needn't cross to pull out.
+        Stop Add(bool way) => Transit.Add(name, at with { OnLeft = !way }, way, mode);
+        return both ? [Add(forward), Add(!forward)] : [Add(forward)];
+    }
+
+    private static readonly string NoWayIn = FormattableString.Invariant(
+        $"There is no pavement or footpath within {StationReach:0} m to get to the station from.");
+
+    // How far a stop may be past a limit and still be at it: splitting its road works its place out again.
+    private const double Rounding = 1e-6;
+
+    /// <summary>
+    /// Why a stop that is there now couldn't be added as things are, or <see langword="null"/> if it could. Later
+    /// edits can bring that about, and the lines that call at it are then suspended (decision 0075).
+    /// </summary>
+    internal string? StopProblem(Stop stop)
+    {
+        if (!IsStation(stop.Mode))
+        {
+            return RoadStopProblem(stop.At, stop.Forward, stop.Mode, both: false);
+        }
+
+        return PlatformProblem(stop.At, stop.Mode) ?? (EntranceOf(stop.At, stop.Forward) is null ? NoWayIn : null);
+    }
+
+    // The rules for a bus or tram stop on a road that exists, for adding one and for whether one can still be used.
+    private string? RoadStopProblem(RoadPoint at, bool forward, TransitMode mode, bool both)
+    {
+        RoadSegment segment = Roads.GetSegment(at.Segment);
         if (mode == TransitMode.Tram)
         {
             if (!segment.CarriesTrams)
             {
-                throw new ArgumentException($"A tram stop needs track: road {at.Segment} has none.");
+                return $"A tram stop needs track: road {at.Segment} has none.";
             }
         }
         else if (segment.Kind != RoadKind.Road)
@@ -97,22 +136,23 @@ public sealed partial class World
                 RoadKind.Rail => "railway",
                 _ => "footpath",
             };
-            throw new ArgumentException($"A stop needs a road, not a {instead}.");
+            return $"A stop needs a road, not a {instead}.";
         }
 
         // A tram halts in its lane, so one that has just gone over the tracks needs all its length beyond them.
         double Beyond(bool way) => mode == TransitMode.Tram && (both || way == forward) ? TramStopClearance : StopClearOfTracks;
-        if (Roads.TrackZonesOn(at.Segment).Any(zone => at.Offset > zone.From - Beyond(false) && at.Offset < zone.To + Beyond(true)))
+        if (Roads.TrackZonesOn(at.Segment).Any(zone => at.Offset > zone.From - Beyond(false) + Rounding
+            && at.Offset < zone.To + Beyond(true) - Rounding))
         {
-            throw new ArgumentException(FormattableString.Invariant(
-                $"A stop has to be {StopClearOfTracks:0} m or more clear of the tracks of a level crossing, and a tram stop {TramStopClearance:0} m or more beyond them."));
+            return FormattableString.Invariant(
+                $"A stop has to be {StopClearOfTracks:0} m or more clear of the tracks of a level crossing, and a tram stop {TramStopClearance:0} m or more beyond them.");
         }
 
         if (!segment.CanDrive(forward) || (both && !segment.CanDrive(!forward)))
         {
-            throw new ArgumentException(both
+            return both
                 ? $"Road {at.Segment} is one-way, so it takes one stop, facing the way it goes."
-                : $"Road {at.Segment} is one-way the other way, so nothing would pass the stop.");
+                : $"Road {at.Segment} is one-way the other way, so nothing would pass the stop.";
         }
 
         double length = Roads.LengthOf(at.Segment);
@@ -123,22 +163,20 @@ public sealed partial class World
         double Clearance(bool atStart) => Junctions(atStart) + (mode != TransitMode.Tram ? StopClearance
             : both || atStart == forward ? TramStopClearance : TramStopAhead);
         double low = Clearance(true), high = length - Clearance(false);
-        if (at.Offset < low || at.Offset > high)
+        if (at.Offset < low - Rounding || at.Offset > high + Rounding)
         {
-            throw new ArgumentException(low > high
+            return low > high
                 ? FormattableString.Invariant($"Road {at.Segment} is too short for a stop: it is {length:0.#} m and needs {low + length - high:0.#}.")
-                : FormattableString.Invariant($"A stop on road {at.Segment} has to be {low:0.#} to {high:0.#} m along it, clear of its ends; this is {at.Offset:0.#} m."));
+                : FormattableString.Invariant($"A stop on road {at.Segment} has to be {low:0.#} to {high:0.#} m along it, clear of its ends; this is {at.Offset:0.#} m.");
         }
 
         Point3 where = Polyline.SampleAt(Roads.PolylineOf(at.Segment), at.Offset).Position;
         if (RoadProfile.LevelAt(Land, where) != RoadLevel.Ground)
         {
-            throw new ArgumentException("A stop can't be on a bridge or in a tunnel yet.");
+            return "A stop can't be on a bridge or in a tunnel yet.";
         }
 
-        // The side of the road that is on a vehicle's right, so that it needn't cross to pull out.
-        Stop Add(bool way) => Transit.Add(name, at with { OnLeft = !way }, way, mode);
-        return both ? [Add(forward), Add(!forward)] : [Add(forward)];
+        return null;
     }
 
     /// <summary>Whether a mode's stops are stations, on the railway and reached on foot from the street.</summary>
@@ -310,6 +348,14 @@ public sealed partial class World
             }
 
             patterns.Add([.. back.Select(s => s.Id)]);
+        }
+
+        foreach (Stop stop in patterns.SelectMany(pattern => pattern).Select(id => Transit.Find(id)!))
+        {
+            if (StopProblem(stop) is { } problem)
+            {
+                throw new ArgumentException($"No line can call at {stop.Name} as things are. {problem}");
+            }
         }
 
         return Transit.Add(name, mode, patterns, intervalSeconds, capacity);

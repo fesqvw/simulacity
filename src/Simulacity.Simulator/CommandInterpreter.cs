@@ -181,7 +181,8 @@ public sealed partial class CommandInterpreter(
         An agent command can name a node by its position instead, as x,y[,z], where a node already is.
         'run' only works when typed, not in a map script. Map scripts shouldn't 'step' either, so the city starts at tick 0.
         Land cells and corners are counted from 0 at the south-west corner of the map.
-        Numbers of metres can be up to 10000000 either way, and speed limits are 0.1 to 500 km/h.
+        Numbers of metres can be up to 10000000 either way, and speed limits are 0.1 to 500 km/h. Roads,
+        paths and railways can reach 1000 m beyond the edges of the map, at heights up to 10000 m either way.
         In a map script, each line is a command. A # at the start of a line or after a space starts a comment.
         """;
 
@@ -257,7 +258,7 @@ public sealed partial class CommandInterpreter(
             return await RunScriptAsync(lines, Path.GetFileName(path), cancellationToken).ConfigureAwait(false);
         }
 
-        Outcome outcome = LoadSavedMap(path);
+        Outcome outcome = NotingLines(() => LoadSavedMap(path));
         if (outcome.Changed)
         {
             await PublishAsync(cancellationToken).ConfigureAwait(false);
@@ -290,7 +291,7 @@ public sealed partial class CommandInterpreter(
 
         try
         {
-            return (Dispatch(command, words[1..]), command == "quit");
+            return (NotingLines(() => Dispatch(command, words[1..])), command == "quit");
         }
 #pragma warning disable CA1031 // No command input may end the simulator (decision 0027).
         catch (Exception exception)
@@ -561,7 +562,16 @@ public sealed partial class CommandInterpreter(
             return Fail($"Node {existing.Id} is already at {FormatPoint(existing.Position)}. Two nodes in the same place can't be joined by a road (decision 0016).");
         }
 
-        RoadNode node = World.Roads.AddNode(position);
+        RoadNode node;
+        try
+        {
+            node = World.AddNode(position);
+        }
+        catch (ArgumentException exception)
+        {
+            return Fail(exception.Message);
+        }
+
         return Ok($"Added node {node.Id} at {FormatPoint(node.Position)}.", changed: true);
     }
 
@@ -1614,7 +1624,15 @@ public sealed partial class CommandInterpreter(
                 return Fail($"There is no road node at {FormatPoint(point)}. Type 'roads' to list them.");
             }
 
-            node = World.Roads.AddNode(point);
+            try
+            {
+                node = World.AddNode(point);
+            }
+            catch (ArgumentException exception)
+            {
+                return Fail(exception.Message);
+            }
+
             addedNodes.Add(node);
         }
 

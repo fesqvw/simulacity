@@ -294,6 +294,41 @@ public sealed partial class CommandInterpreter
         return text.ToString();
     }
 
+    // Runs a command, and says which lines it suspended or set running again, whatever kind of edit it was.
+    private Outcome NotingLines(Func<Outcome> command)
+    {
+        Guid world = World.Id;
+        Dictionary<LineId, bool> before = World.Transit.Lines.ToDictionary(line => line.Id, IsSuspended);
+        Outcome outcome = command();
+        if (!outcome.Changed)
+        {
+            return outcome;
+        }
+
+        // Vehicles of a line that can't run go at once, putting down whoever is aboard.
+        Simulation.Transit?.Tidy();
+        var text = new StringBuilder(outcome.Output);
+        foreach (Line line in World.Transit.Lines)
+        {
+            bool was = World.Id == world && before.GetValueOrDefault(line.Id);
+            if (World.Transit.Check(line).Suspended is { } why)
+            {
+                if (!was)
+                {
+                    text.AppendLine().Append(CultureInfo.InvariantCulture, $"Line {line.Name} is suspended: {why}.");
+                }
+            }
+            else if (was)
+            {
+                text.AppendLine().Append(CultureInfo.InvariantCulture, $"Line {line.Name} is running again.");
+            }
+        }
+
+        return outcome with { Output = text.ToString() };
+
+        bool IsSuspended(Line line) => World.Transit.Check(line).Suspended is not null;
+    }
+
     // A line's vehicles are run by it alone.
     private Outcome? OwnedByLine(Agent agent) =>
         Simulation.Transit?.Owns(agent) == true

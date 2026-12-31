@@ -52,6 +52,34 @@ public sealed partial class World(LandGrid land)
     /// </summary>
     public long Version => Land.Version + Roads.Version + Buildings.Version;
 
+    /// <summary>How far beyond the edges of the land a road can reach, in metres (decision 0075).</summary>
+    public const double OffMapMargin = 1000;
+
+    /// <summary>The highest and, below 0, the lowest a road can be, in metres (decision 0075).</summary>
+    public const double MaxRoadHeight = 10_000;
+
+    /// <summary>Adds a road node, on the map or within <see cref="OffMapMargin"/> of it.</summary>
+    /// <exception cref="ArgumentException">The position is farther off, or isn't finite. Nothing is changed.</exception>
+    public RoadNode AddNode(Point3 position)
+    {
+        CheckReach(position);
+        return Roads.AddNode(position);
+    }
+
+    // Renderers build what they draw along the whole of a road, so one reaching far away would exhaust their memory.
+    private void CheckReach(Point3 point)
+    {
+        double east = (Land.Width * Land.CellSize) + OffMapMargin, north = (Land.Height * Land.CellSize) + OffMapMargin;
+
+        // Said this way round so that NaN is refused too.
+        if (!(point.X >= -OffMapMargin && point.X <= east && point.Y >= -OffMapMargin && point.Y <= north
+            && Math.Abs(point.Z) <= MaxRoadHeight))
+        {
+            throw new ArgumentException(FormattableString.Invariant(
+                $"({point.X:0.##}, {point.Y:0.##}, {point.Z:0.##}) is too far off the map: roads can reach {OffMapMargin:0} m beyond its edges, x from {-OffMapMargin:0} to {east:0.##} and y from {-OffMapMargin:0} to {north:0.##}, at heights up to {MaxRoadHeight:0} m either way."));
+        }
+    }
+
     /// <summary>
     /// Adds a road and joins it to the roads it crosses at the same height (decision 0011). Where it
     /// runs above or below the terrain it's a bridge or a tunnel (decision 0012).
@@ -79,6 +107,11 @@ public sealed partial class World(LandGrid land)
         {
             IReadOnlyList<Point3> polyline = (shape ?? PolylineShape.Straight)
                 .ToPolyline(Roads.GetNode(start).Position, Roads.GetNode(end).Position);
+            foreach (Point3 point in polyline)
+            {
+                CheckReach(point);
+            }
+
             CheckRoad(polyline, "The road", lanesForward, lanesBackward);
             if (kind == RoadKind.Rail)
             {

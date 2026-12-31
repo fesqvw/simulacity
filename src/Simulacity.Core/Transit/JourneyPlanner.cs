@@ -114,7 +114,8 @@ public sealed class JourneyPlanner
     {
         RoadNetwork roads = _world.Roads;
         WalkNetwork walk = _technique.WalkFor(roads);
-        if (_graph is null || _graph.Walk != walk || _graph.TransitVersion != _world.TransitVersion)
+        if (_graph is null || _graph.Walk != walk || _graph.TransitVersion != _world.TransitVersion
+            || _graph.LandVersion != _world.LandVersion)
         {
             _graph = new Graph(_world, walk);
         }
@@ -303,6 +304,7 @@ public sealed class JourneyPlanner
             Walk = walk;
             Roads = world.Roads;
             TransitVersion = world.TransitVersion;
+            LandVersion = world.LandVersion;
 
             var onEdge = new Dictionary<int, List<(int Vertex, double At)>>();
             int vertex = walk.Nodes.Count;
@@ -397,6 +399,8 @@ public sealed class JourneyPlanner
         public RoadNetwork Roads { get; }
 
         public long TransitVersion { get; }
+
+        public long LandVersion { get; }
 
         /// <summary>The places on a walk edge: its ends and the stops beside it, each with how far along it is.</summary>
         public IReadOnlyList<(int Vertex, double At)> On(WalkEdge edge) => _on[edge.Id];
