@@ -6,6 +6,9 @@ namespace Simulacity.Import.Osm;
 /// </summary>
 internal sealed class Polygon
 {
+    /// <summary>An outline with more ends to join up than this isn't closed: each is compared with every other.</summary>
+    public const int MostLooseEnds = 2000;
+
     private readonly List<(double Ax, double Ay, double Bx, double By)> _edges = [];
 
     private Polygon()
@@ -15,6 +18,12 @@ internal sealed class Polygon
     public double South { get; private set; } = double.PositiveInfinity;
 
     public double North { get; private set; } = double.NegativeInfinity;
+
+    public double West { get; private set; } = double.PositiveInfinity;
+
+    public double East { get; private set; } = double.NegativeInfinity;
+
+    public int Edges => _edges.Count;
 
     /// <summary>The area in square metres, holes taken off.</summary>
     public double Area { get; private set; }
@@ -29,10 +38,13 @@ internal sealed class Polygon
     /// Makes an area from pieces of its outline, each a list of points and whether it is part of a hole. Pieces that
     /// share an end are joined. Ends left over, where the file lacks a part, as at the edge of an extract, are joined
     /// to the nearest other one, which closes a lake cut off there and two banks of a river. Returns
-    /// <see langword="null"/> if there is no area.
+    /// <see langword="null"/> if there is no area, or if there are too many loose ends, which
+    /// <paramref name="tooBroken"/> then says. <paramref name="spend"/> is told of the work done.
     /// </summary>
-    public static Polygon? From(IEnumerable<(List<(long Id, double X, double Y)> Points, bool Hole)> pieces)
+    public static Polygon? From(
+        IEnumerable<(List<(long Id, double X, double Y)> Points, bool Hole)> pieces, Action<long> spend, out bool tooBroken)
     {
+        tooBroken = false;
         var chains = new List<(List<(long Id, double X, double Y)> Points, bool Hole)>();
         var open = new Dictionary<long, List<int>>(); // Which open chains end at a node.
         var gone = new HashSet<int>();
@@ -49,9 +61,19 @@ internal sealed class Polygon
                 chain.AddRange((next[0].Id == chain[^1].Id ? next : Enumerable.Reverse(next)).Skip(1).ToList());
             }
 
-            while (chain[0].Id != chain[^1].Id && TakeAt(chain[0].Id) is { } before)
+            // What goes before is gathered last first, and put together once.
+            var befores = new List<List<(long Id, double X, double Y)>>();
+            long head = chain[0].Id;
+            while (head != chain[^1].Id && TakeAt(head) is { } before)
             {
-                chain.InsertRange(0, (before[^1].Id == chain[0].Id ? before : Enumerable.Reverse(before)).SkipLast(1).ToList());
+                befores.Add((before[^1].Id == head ? before : Enumerable.Reverse(before)).SkipLast(1).ToList());
+                head = befores[^1][0].Id;
+            }
+
+            if (befores.Count > 0)
+            {
+                befores.Reverse();
+                chain = [.. befores.SelectMany(before => before), .. chain];
             }
 
             int at = chains.Count;
@@ -72,6 +94,7 @@ internal sealed class Polygon
                 return null;
             }
 
+            spend(list.Count);
             int index = list[0];
             List<(long Id, double X, double Y)> taken = chains[index].Points;
             Ends(taken[0].Id).Remove(index);
@@ -136,57 +159,57 @@ internal sealed class Polygon
 
         // Greedily, the nearest pair of ends first.
         var pairs = new List<(double Square, int A, int B)>();
-        if (ends.Count <= 2000)
+        if (ends.Count > MostLooseEnds)
         {
-            for (int a = 0; a < ends.Count; a++)
-            {
-                for (int b = a + 1; b < ends.Count; b++)
-                {
-                    double dx = ends[a].X - ends[b].X, dy = ends[a].Y - ends[b].Y;
-                    pairs.Add(((dx * dx) + (dy * dy), a, b));
-                }
-            }
-
-            // End 2k is the start of an open chain and 2k + 1 its end.
-            var partner = new int[ends.Count];
-            var joined = new HashSet<int>();
-            foreach ((_, int a, int b) in pairs.OrderBy(pair => pair.Square).ThenBy(pair => pair.A).ThenBy(pair => pair.B))
-            {
-                if (!joined.Contains(a) && !joined.Contains(b))
-                {
-                    joined.Add(a);
-                    joined.Add(b);
-                    polygon.Edge(ends[a].X, ends[a].Y, ends[b].X, ends[b].Y);
-                    (partner[a], partner[b]) = (b, a);
-                }
-            }
-
-            // The rings so closed count towards the area and the middle like any other.
-            var walked = new HashSet<int>();
-            for (int seed = 0; seed < ends.Count; seed += 2)
-            {
-                var ring = new List<(double X, double Y)>();
-                bool hole = true;
-                for (int end = seed; walked.Add(end / 2); end = partner[end ^ 1])
-                {
-                    (List<(long Id, double X, double Y)> chain, bool inner) = chains[ends[end].Chain];
-                    hole &= inner;
-                    IEnumerable<(long Id, double X, double Y)> along = end % 2 == 0 ? chain : Enumerable.Reverse(chain);
-                    ring.AddRange(along.Select(point => (point.X, point.Y)));
-                }
-
-                if (ring.Count > 0)
-                {
-                    Ring(ring, hole);
-                }
-            }
-
-            polygon.Closed = ends.Count / 2;
-        }
-        else
-        {
+            tooBroken = true;
             return null;
         }
+
+        spend((long)ends.Count * ends.Count / 2 * 20); // Each pair is kept and sorted, which is slow work.
+        for (int a = 0; a < ends.Count; a++)
+        {
+            for (int b = a + 1; b < ends.Count; b++)
+            {
+                double dx = ends[a].X - ends[b].X, dy = ends[a].Y - ends[b].Y;
+                pairs.Add(((dx * dx) + (dy * dy), a, b));
+            }
+        }
+
+        // End 2k is the start of an open chain and 2k + 1 its end.
+        var partner = new int[ends.Count];
+        var joined = new HashSet<int>();
+        foreach ((_, int a, int b) in pairs.OrderBy(pair => pair.Square).ThenBy(pair => pair.A).ThenBy(pair => pair.B))
+        {
+            if (!joined.Contains(a) && !joined.Contains(b))
+            {
+                joined.Add(a);
+                joined.Add(b);
+                polygon.Edge(ends[a].X, ends[a].Y, ends[b].X, ends[b].Y);
+                (partner[a], partner[b]) = (b, a);
+            }
+        }
+
+        // The rings so closed count towards the area and the middle like any other.
+        var walked = new HashSet<int>();
+        for (int seed = 0; seed < ends.Count; seed += 2)
+        {
+            var ring = new List<(double X, double Y)>();
+            bool hole = true;
+            for (int end = seed; walked.Add(end / 2); end = partner[end ^ 1])
+            {
+                (List<(long Id, double X, double Y)> chain, bool inner) = chains[ends[end].Chain];
+                hole &= inner;
+                IEnumerable<(long Id, double X, double Y)> along = end % 2 == 0 ? chain : Enumerable.Reverse(chain);
+                ring.AddRange(along.Select(point => (point.X, point.Y)));
+            }
+
+            if (ring.Count > 0)
+            {
+                Ring(ring, hole);
+            }
+        }
+
+        polygon.Closed = ends.Count / 2;
 
         if (polygon._edges.Count < 3)
         {
@@ -201,18 +224,21 @@ internal sealed class Polygon
     private void Edge(double ax, double ay, double bx, double by)
     {
         _edges.Add((ax, ay, bx, by));
+        West = Math.Min(West, Math.Min(ax, bx));
+        East = Math.Max(East, Math.Max(ax, bx));
         South = Math.Min(South, Math.Min(ay, by));
         North = Math.Max(North, Math.Max(ay, by));
     }
 
     /// <summary>The cells of a grid whose middles are inside, row by row from the south.</summary>
-    public IEnumerable<(int X, int Y)> Cells(int width, int height, double size)
+    public IEnumerable<(int X, int Y)> Cells(int width, int height, double size, Action<long> spend)
     {
         int first = (int)Math.Clamp(Math.Ceiling((South / size) - 0.5), 0, height);
         int last = (int)Math.Clamp(Math.Floor((North / size) - 0.5), -1, height - 1);
         var crossings = new List<double>();
         for (int y = first; y <= last; y++)
         {
+            spend(_edges.Count);
             double middle = (y + 0.5) * size;
             crossings.Clear();
             foreach ((double ax, double ay, double bx, double by) in _edges)
@@ -228,6 +254,7 @@ internal sealed class Polygon
             {
                 int from = (int)Math.Clamp(Math.Ceiling((crossings[i - 1] / size) - 0.5), 0, width);
                 int to = (int)Math.Clamp(Math.Floor((crossings[i] / size) - 0.5), -1, width - 1);
+                spend(10L * Math.Max(0, to - from + 1)); // What is done with a cell costs far more than an edge.
                 for (int x = from; x <= to; x++)
                 {
                     yield return (x, y);

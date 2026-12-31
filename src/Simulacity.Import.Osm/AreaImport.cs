@@ -9,7 +9,7 @@ using Simulacity.Core.Roads;
 namespace Simulacity.Import.Osm;
 
 /// <summary>Adds water and buildings to a map of roads (decision 0072).</summary>
-internal sealed class AreaImport(OsmData data, Projection projection, ImportReport report)
+internal sealed class AreaImport(OsmData data, Projection projection, ImportReport report, OsmLimits limits)
 {
     // A footprint smaller than this is a shed or a porch, in square metres.
     private const double SmallestBuilding = 30;
@@ -23,6 +23,18 @@ internal sealed class AreaImport(OsmData data, Projection projection, ImportRepo
     private const double UsualLevels = 2;
 
     private readonly Dictionary<long, OsmWay> _ways = data.Ways.GroupBy(way => way.Id).ToDictionary(g => g.Key, g => g.First());
+
+    private long _work;
+
+    // Counts the steps taken, and gives up on areas that would take for ever to work out.
+    private void Spend(long steps)
+    {
+        if ((_work += steps) > limits.AreaWork)
+        {
+            throw new ArgumentException(
+                "The areas of water, buildings and land use, and the waterways, are too many or too large to work out: take a smaller area, or larger cells.");
+        }
+    }
 
     public MapData AddTo(MapData map)
     {
@@ -46,7 +58,7 @@ internal sealed class AreaImport(OsmData data, Projection projection, ImportRepo
 
     // The multipolygons and closed ways whose tags pass, as areas. A way round a multipolygon is taken only with it.
     private IEnumerable<(long Id, IReadOnlyDictionary<string, string> Tags, Polygon Area)> Areas(
-        Func<IReadOnlyDictionary<string, string>, bool> wanted)
+        string what, Func<IReadOnlyDictionary<string, string>, bool> wanted)
     {
         var used = new HashSet<long>();
         foreach (OsmRelation relation in data.Areas.Where(relation => wanted(relation.Tags)).OrderBy(relation => relation.Id))
@@ -70,7 +82,7 @@ internal sealed class AreaImport(OsmData data, Projection projection, ImportRepo
                 pieces.AddRange(PointsOf(way).Select(points => (points, hole)));
             }
 
-            if (Polygon.From(pieces) is { } area)
+            if (AreaOf(what, pieces) is { } area)
             {
                 yield return (relation.Id, relation.Tags, area);
             }
@@ -78,17 +90,42 @@ internal sealed class AreaImport(OsmData data, Projection projection, ImportRepo
 
         foreach (OsmWay way in data.Ways.OrderBy(way => way.Id))
         {
-            if (wanted(way.Tags) && !used.Contains(way.Id) && way.Nodes.Count >= 4 && way.Nodes[0] == way.Nodes[^1]
-                && Polygon.From(PointsOf(way).Select(points => (points, false))) is { } area)
+            if (!wanted(way.Tags) || used.Contains(way.Id))
+            {
+                continue;
+            }
+
+            if (way.Nodes.Count < 4 || way.Nodes[0] != way.Nodes[^1])
+            {
+                report.Drop($"ways of {what} that are not closed outlines");
+            }
+            else if (AreaOf(what, PointsOf(way).Select(points => (points, false))) is { } area)
             {
                 yield return (way.Id, way.Tags, area);
             }
         }
     }
 
+    private Polygon? AreaOf(string what, IEnumerable<(List<(long Id, double X, double Y)> Points, bool Hole)> pieces)
+    {
+        Polygon? area = Polygon.From(pieces, Spend, out bool tooBroken);
+        if (tooBroken)
+        {
+            report.Drop(string.Create(
+                CultureInfo.InvariantCulture, $"outlines of {what} with more than {Polygon.MostLooseEnds:N0} loose ends"));
+        }
+        else if (area is null)
+        {
+            report.Drop($"outlines of {what} that enclose nothing, or that the file has too little of");
+        }
+
+        return area;
+    }
+
     // A way's points in metres, broken where the file lacks a node.
     private IEnumerable<List<(long Id, double X, double Y)>> PointsOf(OsmWay way)
     {
+        Spend(way.Nodes.Count);
         var points = new List<(long, double, double)>();
         foreach (long id in way.Nodes)
         {
@@ -185,16 +222,27 @@ internal sealed class AreaImport(OsmData data, Projection projection, ImportRepo
     private void Flood(LandGrid grid, HashSet<(int X, int Y)> trodden)
     {
         double size = grid.CellSize;
-        foreach ((_, _, Polygon area) in Areas(AreaTags.IsWater))
+        double width = grid.Width * size, height = grid.Height * size;
+        foreach ((_, _, Polygon area) in Areas("water", AreaTags.IsWater))
         {
+            if (area.East < 0 || area.West > width || area.North < 0 || area.South > height)
+            {
+                report.Drop("areas of water wholly outside the area");
+                continue;
+            }
+
             bool any = false;
-            foreach ((int x, int y) in area.Cells(grid.Width, grid.Height, size))
+            foreach ((int x, int y) in area.Cells(grid.Width, grid.Height, size, Spend))
             {
                 grid[x, y] = LandType.Water;
                 any = true;
             }
 
-            if (any)
+            if (!any)
+            {
+                report.Drop("areas of water too small or thin to cover the middle of a cell");
+            }
+            else
             {
                 report.Note("areas of water");
                 report.Note("outlines of water closed where the file lacks part of them", area.Closed);
@@ -203,22 +251,43 @@ internal sealed class AreaImport(OsmData data, Projection projection, ImportRepo
 
         foreach (OsmWay way in data.Ways.Where(way => AreaTags.IsWaterway(way.Tags)).OrderBy(way => way.Id))
         {
-            if (AreaTags.WidthOf(way.Tags) is not { } width)
+            if (AreaTags.WidthOf(way.Tags) is not { } across)
             {
                 report.Drop("waterways underground, dry at times, or narrow and of no stated width");
                 continue;
             }
 
-            foreach (List<(long Id, double X, double Y)> points in PointsOf(way))
+            List<List<(long Id, double X, double Y)>> parts = [.. PointsOf(way).Where(points => points.Count > 1)];
+            if (parts.Count == 0)
+            {
+                report.Drop("waterways too little of which is in the file to draw");
+                continue;
+            }
+
+            double reach = across / 2;
+            if (parts.SelectMany(points => points).All(p => p.X < -reach) || parts.SelectMany(points => points).All(p => p.X > width + reach)
+                || parts.SelectMany(points => points).All(p => p.Y < -reach) || parts.SelectMany(points => points).All(p => p.Y > height + reach))
+            {
+                report.Drop("waterways wholly outside the area");
+                continue;
+            }
+
+            if (way.Nodes.Any(id => !data.Nodes.ContainsKey(id)))
+            {
+                report.Change("waterways broken where the file lacks one of their nodes");
+            }
+
+            foreach (List<(long Id, double X, double Y)> points in parts)
             {
                 for (int i = 1; i < points.Count; i++)
                 {
-                    Line(grid, points[i - 1].X, points[i - 1].Y, points[i].X, points[i].Y, width / 2);
+                    Line(grid, points[i - 1].X, points[i - 1].Y, points[i].X, points[i].Y, reach);
                 }
 
                 Point3[] middle = [.. points.Select(point => new Point3(point.X, point.Y, 0))];
-                foreach (Point3 point in Along(middle, size / 4, (grid.Width * size, grid.Height * size)))
+                foreach (Point3 point in Along(middle, size / 4, (width, height)))
                 {
+                    Spend(1);
                     if (CellBy(grid, trodden, point) is (int x, int y))
                     {
                         grid[x, y] = LandType.Water;
@@ -260,7 +329,7 @@ internal sealed class AreaImport(OsmData data, Projection projection, ImportRepo
         return best;
     }
 
-    private static void Line(LandGrid grid, double ax, double ay, double bx, double by, double reach)
+    private void Line(LandGrid grid, double ax, double ay, double bx, double by, double reach)
     {
         double size = grid.CellSize, dx = bx - ax, dy = by - ay, square = (dx * dx) + (dy * dy);
         int west = (int)Math.Clamp(Math.Floor((Math.Min(ax, bx) - reach) / size), 0, grid.Width);
@@ -279,6 +348,7 @@ internal sealed class AreaImport(OsmData data, Projection projection, ImportRepo
             double high = Math.Max(ay + (dy * from), ay + (dy * to)) + reach;
             int south = (int)Math.Clamp(Math.Floor(low / size), 0, grid.Height);
             int north = (int)Math.Clamp(Math.Floor(high / size), -1, grid.Height - 1);
+            Spend(1 + Math.Max(0, north - south + 1));
             for (int y = south; y <= north; y++)
             {
                 double px = (x + 0.5) * size, py = (y + 0.5) * size;
@@ -300,10 +370,15 @@ internal sealed class AreaImport(OsmData data, Projection projection, ImportRepo
         foreach (SegmentData segment in map.Segments)
         {
             Point3[] line = [map.Nodes[segment.Start].Position, .. segment.Inner, map.Nodes[segment.End].Position];
-            while (RoadProfile.TryFindGroundLevelWater(grid, line, out Point3 where) && grid.TryGetCell(where, out int x, out int y))
+            // A piece at a time, so that each cell found costs a look along one piece and not the whole road.
+            for (int i = 1; i < line.Length; i++)
             {
-                grid[x, y] = LandType.Ground;
-                drained++;
+                Point3[] piece = [line[i - 1], line[i]];
+                while (RoadProfile.TryFindGroundLevelWater(grid, piece, out Point3 where) && grid.TryGetCell(where, out int x, out int y))
+                {
+                    grid[x, y] = LandType.Ground;
+                    drained++;
+                }
             }
         }
 
@@ -333,18 +408,21 @@ internal sealed class AreaImport(OsmData data, Projection projection, ImportRepo
     // built on, takes the cell of its middle, or one next to that; several small ones share a cell and make one.
     private List<BuildingData> Build(MapData map)
     {
-        var uses = Areas(tags => AreaTags.LandUse(tags) is not null)
+        var uses = Areas("land use", tags => AreaTags.LandUse(tags) is not null)
             .Select(area => (Type: AreaTags.LandUse(area.Tags)!.Value, area.Area))
             .OrderBy(use => use.Area.Area)
             .ToList();
         var footprints = new List<Footprint>();
-        foreach ((long id, IReadOnlyDictionary<string, string> tags, Polygon area) in Areas(AreaTags.IsBuilding))
+        foreach ((long id, IReadOnlyDictionary<string, string> tags, Polygon area) in Areas("buildings", AreaTags.IsBuilding))
         {
             (double x, double y) = area.Centre;
             if (x < 0 || y < 0 || x >= projection.Width || y >= projection.Height)
             {
+                report.Drop("buildings centred outside the area");
                 continue;
             }
+
+            report.Change("outlines of buildings closed where the file lacks part of them", area.Closed > 0 ? 1 : 0);
 
             if (AreaTags.IsOutbuilding(tags) || area.Area < SmallestBuilding)
             {
@@ -354,7 +432,13 @@ internal sealed class AreaImport(OsmData data, Projection projection, ImportRepo
 
             if (AreaTags.TypeOf(tags) is not { } type)
             {
-                type = uses.FirstOrDefault(use => use.Area.Contains(x, y)) is { Area: not null } use ? use.Type : BuildingType.Residential;
+                type = uses.FirstOrDefault(use => Inside(use.Area)) is { Area: not null } use ? use.Type : BuildingType.Residential;
+                bool Inside(Polygon land)
+                {
+                    Spend(y < land.South || y > land.North ? 1 : land.Edges);
+                    return land.Contains(x, y);
+                }
+
                 report.Note("buildings that don't say what they are for, typed by the land use round them, else homes");
             }
 
@@ -393,7 +477,7 @@ internal sealed class AreaImport(OsmData data, Projection projection, ImportRepo
         footprints = [.. footprints.OrderByDescending(f => f.Area.Area).ThenBy(f => f.Id)];
         foreach (Footprint footprint in footprints)
         {
-            List<(int X, int Y)> cells = [.. footprint.Area.Cells(width, height, size).Where(cell => Free(cell.X, cell.Y))];
+            List<(int X, int Y)> cells = [.. footprint.Area.Cells(width, height, size, Spend).Where(cell => Free(cell.X, cell.Y))];
             foreach ((int X, int Y) cell in cells)
             {
                 Take(cell, footprint.Type, footprint.Floor / cells.Count);

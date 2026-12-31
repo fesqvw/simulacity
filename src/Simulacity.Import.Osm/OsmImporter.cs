@@ -25,6 +25,9 @@ public sealed record ImportOptions
 
     /// <summary>A part of the network with less road and path than this, joined to nothing else, is dropped, in metres.</summary>
     public double SmallestPart { get; init; } = 100;
+
+    /// <summary>How much is taken on before the import is refused.</summary>
+    public OsmLimits Limits { get; init; } = new();
 }
 
 /// <summary>An imported map and what was done to make it.</summary>
@@ -69,7 +72,14 @@ public static partial class OsmImporter
                 $"{projection.Width / 1000:0.#} by {projection.Height / 1000:0.#} km is too big for cells of {options.CellSize} m: take a smaller area."));
         }
 
-        report.Drop("relations in the file (turn restrictions, routes and the like are not imported yet)", data.Relations - data.Areas.Count);
+        foreach ((string what, int count) in data.Skipped)
+        {
+            report.Drop(what, count);
+        }
+
+        report.Drop(
+            "relations in the file (turn restrictions, routes and the like are not imported yet)",
+            data.Relations - data.Areas.Count - data.LargeAreas);
 
         var builder = new Builder(data, options, projection, report);
         builder.ReadWays();
@@ -85,7 +95,9 @@ public static partial class OsmImporter
             throw new ArgumentException($"There are no roads or paths to import in {box}.");
         }
 
-        map = new AreaImport(data, projection, report).AddTo(map) with
+        // Before anything makes a world of it, which compares whatever lies near together.
+        Crowding.Check(map, options.Limits);
+        map = new AreaImport(data, projection, report, options.Limits).AddTo(map) with
         {
             Info = new MapInfo(Attribution, $"{options.Source}, area {box}"),
         };
