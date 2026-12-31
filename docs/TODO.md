@@ -172,14 +172,15 @@ These are things to keep in mind, not tasks.
 - The geometry model was reworked several times ("feeling it does not make sense"). Settle the geometry and topology model early, in a decision record.
 - Road intersections (bounding boxes, a spatial index such as a BVH, segment intersection) were the next hard problem. Plan for it.
 
-## Review phase (paused)
+## Review phase
 
 Fix clear bugs; bring judgement calls to the owner.
 
 - [x] OpenStreetMap importer, and Agents, Routing, Walking and Demand: fixed, tested and on `main`
 - [x] Renderers, simulator and pipes, and world, transit and saved maps: fixed and merged on the work branch
 - [x] Both merged sets tested together (1,401 tests) and on `main`; the split-road repro no longer sticks; 0065 marked as partly replaced
-- [ ] Review the test suite
+- [x] Review the test suite: faster, CI runs it in Release, gaps filled (1,463 tests)
+- [ ] Cover the lane claim of a vehicle that waited too long to set off (nothing fails without it)
 - [x] Unusable stops suspend their lines, roads are limited to the map and 1,000 m (0075), a second simulator is refused (0076) and imports are capped and report what they drop (0077)
 
 Judgement calls left for now:
